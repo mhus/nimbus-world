@@ -8,10 +8,14 @@ import de.mhus.nimbus.world.shared.util.ModelSelector;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.Cursor;
+import org.springframework.data.redis.core.ScanOptions;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -108,6 +112,22 @@ public class WSessionService {
                 ownerId,
                 effectiveTtl.toHours());
         return session;
+    }
+
+    /**
+     * All stored sessions. Uses SCAN, meant for administration, not for frequent calls.
+     */
+    public List<WSession> findAll() {
+        String prefix = key("");
+        var options = ScanOptions.scanOptions()
+                .match(prefix + "*")
+                .count(props.getCleanupScanCount())
+                .build();
+        Set<String> ids = new HashSet<>(); // SCAN may return a key more than once
+        try (Cursor<String> cursor = redis.scan(options)) {
+            cursor.forEachRemaining(key -> ids.add(key.substring(prefix.length())));
+        }
+        return ids.stream().flatMap(id -> get(id).stream()).toList();
     }
 
     public Optional<WSession> get(String id) {

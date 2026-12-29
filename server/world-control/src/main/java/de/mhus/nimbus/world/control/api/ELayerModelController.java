@@ -511,6 +511,9 @@ public class ELayerModelController extends BaseEditorController {
                     toDto(transformed),
                     "message",
                     "Model center auto-adjusted successfully"));
+        } catch (IllegalArgumentException e) {
+            log.warn("Cannot transform model: modelId={} reason={}", id, e.getMessage());
+            return bad(e.getMessage());
         } catch (Exception e) {
             log.error("Failed to transform model: modelId={}", id, e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -612,6 +615,9 @@ public class ELayerModelController extends BaseEditorController {
                     toDto(transformed),
                     "message",
                     "Model center manually adjusted successfully"));
+        } catch (IllegalArgumentException e) {
+            log.warn("Cannot transform model: modelId={} reason={}", id, e.getMessage());
+            return bad(e.getMessage());
         } catch (Exception e) {
             log.error("Failed to transform model: modelId={}", id, e);
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -852,7 +858,7 @@ public class ELayerModelController extends BaseEditorController {
             return notFound("model not found");
         }
 
-        layerService.deleteModelById(id);
+        layerService.removeModel(id, true);
 
         log.info("Deleted layer model: id={}", id);
         return ResponseEntity.noContent().build();

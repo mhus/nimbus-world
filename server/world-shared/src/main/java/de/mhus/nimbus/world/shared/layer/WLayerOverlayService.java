@@ -34,6 +34,7 @@ public class WLayerOverlayService {
     private final WLayerService layerService;
     private final WLayerTerrainRepository terrainRepository;
     private final WLayerModelRepository modelRepository;
+    private final LayerModelResolver modelResolver;
     private final StorageService storageService;
     private final ObjectMapper objectMapper;
     private final WWorldService worldService;
@@ -379,51 +380,32 @@ public class WLayerOverlayService {
 
         // Process each model (already sorted by order)
         for (WLayerModel model : models) {
-            if (model.getContent() == null || model.getContent().isEmpty()) {
+            // The terrain of a transferred model is known, it has no block in other chunks
+            List<String> terrainChunks = model.getTerrainChunks();
+            if (terrainChunks != null && !terrainChunks.isEmpty() && !terrainChunks.contains(chunkKey)) {
                 continue;
             }
 
-            // Get mount point from model
-            int mountX = model.getMountX();
-            int mountY = model.getMountY();
-            int mountZ = model.getMountZ();
-
             // Overlay blocks that fall within chunk bounds
             int overlaidCount = 0;
-            for (LayerBlock layerBlock : model.getContent()) {
-                if (layerBlock.getBlock() == null || layerBlock.getBlock().getPosition() == null) {
+            for (LayerBlock layerBlock : modelResolver.resolveWorldBlocks(model)) {
+                Block worldBlock = layerBlock.getBlock();
+                Vector3Int position = worldBlock.getPosition();
+                if (position.getX() < chunkMinX
+                        || position.getX() > chunkMaxX
+                        || position.getZ() < chunkMinZ
+                        || position.getZ() > chunkMaxZ) {
                     continue;
                 }
-
-                Block relativeBlock = layerBlock.getBlock();
-
-                // Calculate world position
-                int worldX = mountX + (int) relativeBlock.getPosition().getX();
-                int worldY = mountY + (int) relativeBlock.getPosition().getY();
-                int worldZ = mountZ + (int) relativeBlock.getPosition().getZ();
-
-                // Check if within chunk bounds
-                if (worldX >= chunkMinX && worldX <= chunkMaxX && worldZ >= chunkMinZ && worldZ <= chunkMaxZ) {
-
-                    Vector3Int worldPos = new Vector3Int();
-                    worldPos.setX(worldX);
-                    worldPos.setY(worldY);
-                    worldPos.setZ(worldZ);
-                    String key = blockKey(worldPos);
-
-                    // Create block with world coordinates
-                    Block worldBlock = cloneBlock(relativeBlock);
-                    worldBlock.setPosition(worldPos);
-
-                    blockMap.put(key, worldBlock);
-                    blockLayers.put(key, layer.getName() + ":" + model.getName());
-                    if (layerBlock.getGroup() != null) {
-                        blockGroups.put(key, layerBlock.getGroup());
-                    } else {
-                        blockGroups.remove(key);
-                    }
-                    overlaidCount++;
+                String key = blockKey(position);
+                blockMap.put(key, worldBlock);
+                blockLayers.put(key, layer.getName() + ":" + model.getName());
+                if (layerBlock.getGroup() != null) {
+                    blockGroups.put(key, layerBlock.getGroup());
+                } else {
+                    blockGroups.remove(key);
                 }
+                overlaidCount++;
             }
 
             totalOverlaidCount += overlaidCount;
@@ -442,18 +424,6 @@ public class WLayerOverlayService {
      */
     private String blockKey(Vector3Int pos) {
         return pos.getX() + "," + pos.getY() + "," + pos.getZ();
-    }
-
-    /**
-     * Deep copy block using Jackson.
-     */
-    private Block cloneBlock(Block source) {
-        try {
-            return objectMapper.readValue(objectMapper.writeValueAsString(source), Block.class);
-        } catch (Exception e) {
-            log.error("Failed to clone block", e);
-            return source; // Fallback
-        }
     }
 
     /**

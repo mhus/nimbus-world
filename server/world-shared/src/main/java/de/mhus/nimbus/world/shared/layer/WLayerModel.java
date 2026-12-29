@@ -143,6 +143,13 @@ public class WLayerModel implements Identifiable {
     @Builder.Default
     private Map<String, String> groups = new HashMap<>();
 
+    /**
+     * Terrain chunks that contain blocks of this model, maintained by the terrain
+     * generation. Empty if the model was not transferred yet, null if unknown.
+     */
+    @TypeScript(ignore = true)
+    private List<String> terrainChunks;
+
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -164,8 +171,8 @@ public class WLayerModel implements Identifiable {
 
     /**
      * Get block positions as a stream.
-     * Returns world coordinates (mount point + relative position).
-     * Streams directly from block data without creating intermediate collections.
+     * Returns world coordinates (relative position rotated and moved to the mount point).
+     * Only own blocks, without those of a referenced model. Streams directly from block data without creating intermediate collections.
      *
      * @return Stream of block positions as int arrays [x, y, z, groupIdHash, x-org, y-org, z-org]
      */
@@ -174,6 +181,7 @@ public class WLayerModel implements Identifiable {
             return Stream.empty();
         }
 
+        ModelTransform transform = ModelTransform.of(this);
         return content.stream()
                 .filter(layerBlock -> layerBlock.getBlock() != null)
                 .filter(layerBlock -> layerBlock.getBlock().getPosition() != null)
@@ -184,10 +192,11 @@ public class WLayerModel implements Identifiable {
                     int groupIdHash = layerBlock.getGroup() != null
                             ? layerBlock.getGroup().hashCode()
                             : 0;
+                    var worldPos = transform.toWorld(relativePos);
                     return new int[] {
-                        mountX + relativePos.getX(),
-                        mountY + relativePos.getY(),
-                        mountZ + relativePos.getZ(),
+                        worldPos.getX(),
+                        worldPos.getY(),
+                        worldPos.getZ(),
                         groupIdHash,
                         relativePos.getX(),
                         relativePos.getY(),

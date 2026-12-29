@@ -64,85 +64,6 @@ public class LayerModelTools implements McpToolBean {
         return Map.of("blocks", blockDtos, "count", blockDtos.size());
     }
 
-    @Tool(name = "add_layer_blocks", description = "Add blocks to a MODEL layer")
-    public Map<String, Object> addLayerBlocks(
-            @ToolParam(description = "World ID") String worldId,
-            @ToolParam(description = "Layer ID (must be MODEL type)") String layerId,
-            @ToolParam(description = "Array of blocks to add with x, y, z, blockId, and optional group")
-                    List<BlockRequest> blocks) {
-        log.debug("MCP: Add layer blocks: worldId={}, layerId={}, count={}", worldId, layerId, blocks.size());
-
-        WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
-
-        if (Strings.isBlank(layerId)) {
-            throw new McpToolException("layerId is required");
-        }
-
-        if (blocks == null || blocks.isEmpty()) {
-            throw new McpToolException("blocks required");
-        }
-
-        Optional<WLayer> layerOpt = layerService.findById(layerId);
-        if (layerOpt.isEmpty() || !layerOpt.get().getWorldId().equals(worldId)) {
-            throw new McpToolException("layer not found");
-        }
-
-        WLayer layer = layerOpt.get();
-        if (layer.getLayerType() != LayerType.MODEL) {
-            throw new McpToolException("operation only supported for MODEL layers");
-        }
-
-        // Ensure layerDataId exists
-        if (layer.getLayerDataId() == null) {
-            layer.setLayerDataId(UUID.randomUUID().toString());
-            layer.touchUpdate();
-            layerService.save(layer);
-        }
-
-        // Load or create model
-        WLayerModel model = layerService
-                .findFirstModelByLayerDataId(layer.getLayerDataId())
-                .orElseGet(() -> {
-                    WLayerModel newModel = WLayerModel.builder()
-                            .worldId(worldId)
-                            .layerDataId(layer.getLayerDataId())
-                            .content(new ArrayList<>())
-                            .build();
-                    newModel.touchCreate();
-                    return newModel;
-                });
-
-        // Convert request blocks to LayerBlocks
-        List<LayerBlock> newBlocks = blocks.stream()
-                .map(b -> {
-                    de.mhus.nimbus.generated.types.Vector3Int pos = new de.mhus.nimbus.generated.types.Vector3Int();
-                    pos.setX(b.x());
-                    pos.setY(b.y());
-                    pos.setZ(b.z());
-
-                    Block block = Block.builder()
-                            .position(pos)
-                            .blockTypeId(b.blockId())
-                            .build();
-
-                    return LayerBlock.builder().block(block).group(b.group()).build();
-                })
-                .collect(Collectors.toList());
-
-        // Add to existing blocks
-        List<LayerBlock> allBlocks = new ArrayList<>(model.getContent());
-        allBlocks.addAll(newBlocks);
-        model.setContent(allBlocks);
-        model.touchUpdate();
-
-        layerService.saveModel(model);
-
-        log.info("MCP: Added {} blocks to layer: id={}", newBlocks.size(), layerId);
-        return Map.of(
-                "added", newBlocks.size(),
-                "total", allBlocks.size());
-    }
-
     @Tool(
             name = "import_layer_model",
             description =
@@ -167,7 +88,10 @@ public class LayerModelTools implements McpToolBean {
             @ToolParam(description = "Groups map", required = false) Map<String, String> groups,
             @ToolParam(description = "Key-value metadata (e.g. style, kind)", required = false)
                     Map<String, String> parameters,
-            @ToolParam(description = "Array of blocks (same format as add_layer_blocks)", required = false)
+            @ToolParam(
+                            description =
+                                    "Array of blocks (x, y, z relative to the mount point, blockId, optional group)",
+                            required = false)
                     List<BlockRequest> blocks) {
         log.debug("MCP: Import layer model: worldId={}, layerId={}", worldId, layerId);
 
@@ -246,6 +170,7 @@ public class LayerModelTools implements McpToolBean {
 
         model.touchCreate();
         WLayerModel saved = layerService.saveModel(model);
+        int chunks = transferToTerrain(saved);
 
         log.info(
                 "MCP: Imported layer model: id={}, name={}, blocks={}",
@@ -254,9 +179,14 @@ public class LayerModelTools implements McpToolBean {
                 saved.getContent().size());
 
         return Map.of(
-                "id", saved.getId(),
-                "name", saved.getName() != null ? saved.getName() : "",
-                "blocks", saved.getContent().size());
+                "id",
+                saved.getId(),
+                "name",
+                saved.getName() != null ? saved.getName() : "",
+                "blocks",
+                saved.getContent().size(),
+                "chunks",
+                chunks);
     }
 
     @Tool(
@@ -362,6 +292,7 @@ public class LayerModelTools implements McpToolBean {
 
         sourceModel.touchCreate();
         WLayerModel saved = layerService.saveModel(sourceModel);
+        int chunks = transferToTerrain(saved);
 
         log.info(
                 "MCP: Imported layer model from JSON: id={}, name={}, blocks={}",
@@ -370,9 +301,14 @@ public class LayerModelTools implements McpToolBean {
                 saved.getContent().size());
 
         return Map.of(
-                "id", saved.getId(),
-                "name", saved.getName() != null ? saved.getName() : "",
-                "blocks", saved.getContent().size());
+                "id",
+                saved.getId(),
+                "name",
+                saved.getName() != null ? saved.getName() : "",
+                "blocks",
+                saved.getContent().size(),
+                "chunks",
+                chunks);
     }
 
     @Tool(
@@ -429,6 +365,18 @@ public class LayerModelTools implements McpToolBean {
         }
 
         return Map.of("touched", touched, "layerId", layerId);
+    }
+
+    /**
+     * Make a saved model visible in its world. Collections hold templates only and
+     * have no terrain.
+     *
+     * @return number of written chunks
+     */
+    private int transferToTerrain(WLayerModel model) {
+        boolean collection =
+                WorldId.of(model.getWorldId()).map(WorldId::isCollection).orElse(true);
+        return collection ? 0 : Math.max(0, layerService.transferModelToTerrain(model.getId(), true));
     }
 
     private Map<String, Object> toLayerBlockDto(LayerBlock layerBlock) {

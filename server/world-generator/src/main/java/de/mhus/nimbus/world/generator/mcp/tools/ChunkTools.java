@@ -69,7 +69,7 @@ public class ChunkTools implements McpToolBean {
         result.put("exists", true);
         result.put("metadata", toChunkMetadataDto(chunk));
 
-        Optional<ChunkData> chunkDataOpt = chunkService.loadChunkData(wid, chunkKey, false);
+        Optional<ChunkData> chunkDataOpt = loadChunkData(wid, chunkKey, epoch);
         if (chunkDataOpt.isEmpty()) {
             result.put("storageDataLoaded", false);
             result.put("message", "WChunk entity exists but storage data could not be loaded");
@@ -110,7 +110,9 @@ public class ChunkTools implements McpToolBean {
             @ToolParam(description = "World ID") String worldId,
             @ToolParam(description = "World X coordinate") int x,
             @ToolParam(description = "World Y coordinate") int y,
-            @ToolParam(description = "World Z coordinate") int z) {
+            @ToolParam(description = "World Z coordinate") int z,
+            @ToolParam(description = "Epoch number, default: first chunk version found", required = false)
+                    Integer epoch) {
         log.debug("MCP: Get block at: worldId={}, x={}, y={}, z={}", worldId, x, y, z);
 
         var wid = WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
@@ -132,7 +134,7 @@ public class ChunkTools implements McpToolBean {
         result.put("cx", cx);
         result.put("cz", cz);
 
-        Optional<ChunkData> chunkDataOpt = chunkService.loadChunkData(wid, chunkKey, false);
+        Optional<ChunkData> chunkDataOpt = loadChunkData(wid, chunkKey, epoch);
         if (chunkDataOpt.isEmpty()) {
             result.put("found", false);
             result.put("message", "Chunk " + chunkKey + " not found or has no storage data");
@@ -284,6 +286,12 @@ public class ChunkTools implements McpToolBean {
 
         chunkService.removeServerInfo(wid, x, y, z);
         return Map.of("x", x, "y", y, "z", z, "status", "removed");
+    }
+
+    private Optional<ChunkData> loadChunkData(WorldId worldId, String chunkKey, Integer epoch) {
+        return epoch == null
+                ? chunkService.loadChunkData(worldId, chunkKey, false)
+                : chunkService.loadChunkData(worldId, chunkKey, false, epoch);
     }
 
     private Map<String, Object> toChunkMetadataDto(WChunk chunk) {

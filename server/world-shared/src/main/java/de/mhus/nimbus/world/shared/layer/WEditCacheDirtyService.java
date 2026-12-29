@@ -486,21 +486,20 @@ public class WEditCacheDirtyService {
         // Transform and merge each cached block
         int added = 0;
         int updated = 0;
+        ModelTransform transform = ModelTransform.of(model);
         for (WEditCache cache : cachedBlocks) {
             de.mhus.nimbus.generated.types.Block block = cache.getBlock().getBlock();
 
-            // Transform world coordinates to layer-relative coordinates
-            de.mhus.nimbus.generated.types.Vector3Int relativePos = worldToLayerCoordinates(
-                    cache.getX(),
-                    cache.getY(),
-                    cache.getZ(),
-                    model.getMountX(),
-                    model.getMountY(),
-                    model.getMountZ(),
-                    model.getRotation());
-
-            // Create new block with relative position
-            de.mhus.nimbus.generated.types.Block transformedBlock = cloneBlockWithPosition(block, relativePos);
+            // Transform to model coordinates, the inverse of the terrain generation
+            de.mhus.nimbus.generated.types.Block worldBlock = cloneBlockWithPosition(
+                    block,
+                    de.mhus.nimbus.generated.types.Vector3Int.builder()
+                            .x(cache.getX())
+                            .y(cache.getY())
+                            .z(cache.getZ())
+                            .build());
+            de.mhus.nimbus.generated.types.Block transformedBlock = transform.toLocal(worldBlock);
+            de.mhus.nimbus.generated.types.Vector3Int relativePos = transformedBlock.getPosition();
 
             // Create LayerBlock
             LayerBlock layerBlock = LayerBlock.builder()
@@ -533,63 +532,6 @@ public class WEditCacheDirtyService {
                 added,
                 updated,
                 newContent.size());
-    }
-
-    /**
-     * Transform world coordinates to layer-relative coordinates.
-     * Applies inverse rotation to account for layer model rotation.
-     *
-     * @param worldX World X coordinate
-     * @param worldY World Y coordinate
-     * @param worldZ World Z coordinate
-     * @param mountX Layer mount X coordinate
-     * @param mountY Layer mount Y coordinate
-     * @param mountZ Layer mount Z coordinate
-     * @param rotation Layer rotation (0-3, in 90-degree steps)
-     * @return Relative coordinates
-     */
-    private de.mhus.nimbus.generated.types.Vector3Int worldToLayerCoordinates(
-            int worldX, int worldY, int worldZ, int mountX, int mountY, int mountZ, int rotation) {
-
-        // 1. Subtract mount point to get offset from mount
-        int offsetX = worldX - mountX;
-        int offsetY = worldY - mountY;
-        int offsetZ = worldZ - mountZ;
-
-        // 2. Apply inverse rotation
-        int[] rotated = applyInverseRotation(offsetX, offsetZ, rotation);
-
-        // 3. Create relative position
-        de.mhus.nimbus.generated.types.Vector3Int relativePos = new de.mhus.nimbus.generated.types.Vector3Int();
-        relativePos.setX(rotated[0]);
-        relativePos.setY(offsetY); // Y is not affected by rotation
-        relativePos.setZ(rotated[1]);
-
-        return relativePos;
-    }
-
-    /**
-     * Apply inverse rotation to coordinates.
-     * Inverse of the rotation applied when rendering blocks.
-     *
-     * @param x X coordinate
-     * @param z Z coordinate
-     * @param rotation Rotation in 90-degree steps (0-3)
-     * @return Inverse rotated coordinates [x, z]
-     */
-    private int[] applyInverseRotation(int x, int z, int rotation) {
-        // Normalize rotation to 0-3
-        int rot = rotation % 4;
-        if (rot < 0) rot += 4;
-
-        // Inverse rotation: apply opposite rotation
-        return switch (rot) {
-            case 0 -> new int[] {x, z}; // No rotation
-            case 1 -> new int[] {z, -x}; // 90° counter-clockwise (inverse of 90° CW)
-            case 2 -> new int[] {-x, -z}; // 180° (inverse of 180°)
-            case 3 -> new int[] {-z, x}; // 270° counter-clockwise (inverse of 270° CW)
-            default -> new int[] {x, z};
-        };
     }
 
     /**

@@ -29,6 +29,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -57,6 +58,8 @@ public class WLayerService implements StorageProvider {
     private final WLayerRepository layerRepository;
     private final WLayerTerrainRepository terrainRepository;
     private final WLayerModelRepository modelRepository;
+    private final LayerModelResolver modelResolver;
+    private final WLayerModelChangeService modelChangeService;
     private final WDirtyChunkService dirtyChunkService;
     private final StorageService storageService;
     private final ObjectMapper objectMapper;
@@ -197,6 +200,7 @@ public class WLayerService implements StorageProvider {
             deleteTerrainData(layer.getWorldId(), layer.getLayerDataId());
         } else if (layer.getLayerType() == LayerType.MODEL) {
             modelRepository.deleteByLayerDataId(layer.getLayerDataId());
+            modelChangeService.deleteByLayerDataId(layer.getLayerDataId());
         }
 
         // Delete layer
@@ -388,6 +392,7 @@ public class WLayerService implements StorageProvider {
                 deleteTerrainData(layer.getWorldId(), layer.getLayerDataId());
             } else if (layer.getLayerType() == LayerType.MODEL) {
                 modelRepository.deleteByLayerDataId(layer.getLayerDataId());
+                modelChangeService.deleteByLayerDataId(layer.getLayerDataId());
             }
 
             // Delete layer
@@ -701,6 +706,27 @@ public class WLayerService implements StorageProvider {
                 .toList();
     }
 
+    /**
+     * Find which of the given positions have a block in the terrain of a layer.
+     */
+    @Transactional(readOnly = true)
+    public Set<de.mhus.nimbus.generated.types.Vector3Int> findTerrainPositions(
+            WLayer layer, Collection<de.mhus.nimbus.generated.types.Vector3Int> positions) {
+        int chunkSize = chunkSizeOf(layer.getWorldId());
+        Map<String, Set<de.mhus.nimbus.generated.types.Vector3Int>> positionsByChunk = positions.stream()
+                .collect(Collectors.groupingBy(position -> chunkKeyOf(position, chunkSize), Collectors.toSet()));
+        Set<de.mhus.nimbus.generated.types.Vector3Int> found = new HashSet<>();
+        positionsByChunk.forEach((chunkKey, wanted) -> loadTerrainChunk(
+                        layer.getWorldId(), layer.getLayerDataId(), chunkKey)
+                .map(LayerChunkData::getBlocks)
+                .ifPresent(blocks -> blocks.stream()
+                        .filter(block -> block.getBlock() != null)
+                        .map(block -> block.getBlock().getPosition())
+                        .filter(wanted::contains)
+                        .forEach(found::add)));
+        return found;
+    }
+
     // ==================== TERRAIN GENERATION FROM MODEL ====================
 
     /**
@@ -742,89 +768,42 @@ public class WLayerService implements StorageProvider {
         var deletedChunks = deleteTerrainData(layer.getWorldId(), layerDataId);
         log.debug("Deleted existing terrain data for layer: layerDataId={}", layerDataId);
 
-        // Step 2: Load all WLayerModel for this layer (sorted by order)
-        List<WLayerModel> models = modelRepository.findByLayerDataIdOrderByOrder(layerDataId);
+        // Step 2: Regenerate the chunks of all models
+        Set<String> affectedChunks = writeModelTerrain(layer, null);
 
-        if (models.isEmpty()) {
-            log.info("No models found for layer recreation: layerDataId={}", layerDataId);
-            // Clear affected chunks since there are no models
-            layer.setAffectedChunks(new ArrayList<>());
-            layer.touchUpdate();
-            layerRepository.save(layer);
-            return 0;
-        }
-
-        log.debug("Found {} models for layer recreation: layerDataId={}", models.size(), layerDataId);
-
-        // Step 3: Calculate all affected chunks from all models
-        Set<String> allAffectedChunks = new HashSet<>();
-
-        for (WLayerModel model : models) {
-            Set<String> modelChunks = calculateAffectedChunks(model);
-            allAffectedChunks.addAll(modelChunks);
-            log.trace("Model {} affects {} chunks", model.getName(), modelChunks.size());
-        }
-
-        if (allAffectedChunks.isEmpty()) {
-            log.info("No affected chunks calculated for layer: layerDataId={}", layerDataId);
-            // Clear affected chunks
-            layer.setAffectedChunks(new ArrayList<>());
-            layer.touchUpdate();
-            layerRepository.save(layer);
-            return 0;
-        }
-
-        log.debug("Total affected chunks: {}", allAffectedChunks.size());
-
-        // Step 4: Update WLayer.affectedChunks completely (replace, not merge)
-        layer.setAffectedChunks(new ArrayList<>(allAffectedChunks));
+        // Step 3: Update WLayer.affectedChunks completely (replace, not merge)
+        layer.setAffectedChunks(new ArrayList<>(affectedChunks));
         layer.touchUpdate();
         layerRepository.save(layer);
-        log.debug("Updated layer affected chunks: layer={} count={}", layer.getName(), allAffectedChunks.size());
-
-        // Step 5: Recreate terrain for each affected chunk
-        int chunksProcessed = 0;
-        for (String chunkKey : allAffectedChunks) {
-            try {
-                recreateTerrainChunk(layer.getWorldId(), models, layerDataId, chunkKey);
-                chunksProcessed++;
-            } catch (Exception e) {
-                log.error("Failed to recreate terrain chunk: layerDataId={} chunkKey={}", layerDataId, chunkKey, e);
-            }
-        }
 
         log.info(
-                "Recreated MODEL-based layer: layerDataId={} name={} chunks={} deleted={} models={}",
+                "Recreated MODEL-based layer: layerDataId={} name={} chunks={} deleted={}",
                 layerDataId,
                 layer.getName(),
-                chunksProcessed,
-                deletedChunks.size(),
-                models.size());
+                affectedChunks.size(),
+                deletedChunks.size());
 
-        // Step 6: Mark chunks as dirty if requested
+        // Step 4: Mark chunks as dirty if requested, also those that are empty now
         if (markChunksDirty) {
-            allAffectedChunks.addAll(deletedChunks); // Also mark deleted chunks as dirty
+            Set<String> dirtyChunks = new HashSet<>(affectedChunks);
+            dirtyChunks.addAll(deletedChunks);
             dirtyChunkService.markChunksDirty(
-                    layer.getWorldId(), new ArrayList<>(allAffectedChunks), "model_layer_recreated");
+                    layer.getWorldId(), new ArrayList<>(dirtyChunks), "model_layer_recreated");
         }
 
-        return chunksProcessed;
+        return affectedChunks.size();
     }
 
     /**
-     * Recreate WLayerTerrain for specific WLayerModels of a MODEL-based layer.
-     * Used after merging cached changes into WLayerModel to update the terrain representation.
-     *
-     * This method writes the complete affected models into WLayerTerrain:
-     * - Calculates all chunks affected by the given models
-     * - Deletes existing terrain data for those chunks
-     * - Regenerates terrain from ALL models in the layer (respecting order)
-     * - Marks chunks as dirty for client update
+     * Recreate WLayerTerrain for specific models of a MODEL-based layer after they
+     * were changed, moved or rotated. Regenerates all chunks the models covered
+     * before and cover now from ALL models of the layer (respecting order), so
+     * nothing remains at the previous place.
      *
      * @param layerDataId Layer data ID
      * @param affectedModelIds Set of WLayerModel IDs that were modified
      * @param markChunksDirty Whether to mark chunks as dirty after regeneration
-     * @return Number of chunks successfully regenerated
+     * @return Number of regenerated chunks
      */
     @Transactional
     public int recreateTerrainForModels(
@@ -833,432 +812,195 @@ public class WLayerService implements StorageProvider {
             log.debug("No models to regenerate terrain for: layerDataId={}", layerDataId);
             return 0;
         }
-
-        // Get the layer by layerDataId
-        Optional<WLayer> layerOpt = layerRepository.findByWorldIdAndLayerDataId(worldId, layerDataId);
-        if (layerOpt.isEmpty()) {
-            log.warn("Layer not found for terrain regeneration: layerDataId={}", layerDataId);
+        WLayer layer = findModelLayer(worldId, layerDataId).orElse(null);
+        if (layer == null) {
             return 0;
         }
 
-        WLayer layer = layerOpt.get();
-
-        // Verify it's a MODEL layer
-        if (layer.getLayerType() != LayerType.MODEL) {
-            log.warn(
-                    "Cannot regenerate terrain for non-MODEL layer: layerDataId={} type={}",
-                    layerDataId,
-                    layer.getLayerType());
-            return 0;
-        }
-
-        log.info(
-                "Starting terrain regeneration for MODEL layer: layerDataId={} affectedModels={}",
-                layerDataId,
-                affectedModelIds.size());
-
-        // Load all WLayerModel for this layer (sorted by order)
-        List<WLayerModel> allModels = modelRepository.findByLayerDataIdOrderByOrder(layerDataId);
-
-        if (allModels.isEmpty()) {
-            log.info("No models found for terrain regeneration: layerDataId={}", layerDataId);
-            return 0;
-        }
-
-        // Calculate all chunks affected by the modified models
-        Set<String> affectedChunks = new HashSet<>();
-        for (WLayerModel model : allModels) {
-            if (affectedModelIds.contains(model.getId())) {
-                Set<String> modelChunks = calculateAffectedChunks(model);
-                affectedChunks.addAll(modelChunks);
-                log.debug("Model {} affects {} chunks", model.getName(), modelChunks.size());
-            }
-        }
-
-        if (affectedChunks.isEmpty()) {
-            log.info("No affected chunks calculated for terrain regeneration: layerDataId={}", layerDataId);
-            return 0;
-        }
-
-        log.info(
-                "Total affected chunks for terrain regeneration: {} (from {} models)",
-                affectedChunks.size(),
-                affectedModelIds.size());
-
-        // Delete existing terrain data for affected chunks
-        for (String chunkKey : affectedChunks) {
-            try {
-                deleteTerrainChunk(layer.getWorldId(), layerDataId, chunkKey);
-            } catch (Exception e) {
-                log.warn(
-                        "Failed to delete terrain chunk before regeneration: layerDataId={} chunkKey={}",
-                        layerDataId,
-                        chunkKey,
-                        e);
-            }
-        }
-
-        // Recreate terrain for each affected chunk (using ALL models, respecting order)
-        int chunksProcessed = 0;
-        for (String chunkKey : affectedChunks) {
-            try {
-                recreateTerrainChunk(layer.getWorldId(), allModels, layerDataId, chunkKey);
-                chunksProcessed++;
-            } catch (Exception e) {
-                log.error("Failed to recreate terrain chunk: layerDataId={} chunkKey={}", layerDataId, chunkKey, e);
-            }
-        }
-
-        log.info(
-                "Regenerated terrain for MODEL layer: layerDataId={} chunks={}/{}",
-                layerDataId,
-                chunksProcessed,
-                affectedChunks.size());
-
-        // Mark chunks as dirty if requested
-        if (markChunksDirty && chunksProcessed > 0) {
-            dirtyChunkService.markChunksDirty(
-                    layer.getWorldId(), new ArrayList<>(affectedChunks), "model_terrain_regenerated");
-        }
-
-        return chunksProcessed;
-    }
-
-    /**
-     * Recreate a single terrain chunk from all models.
-     * Models are already sorted by order.
-     */
-    private void recreateTerrainChunk(String worldId, List<WLayerModel> models, String layerDataId, String chunkKey) {
-        // Parse chunk coordinates
-        String[] parts = chunkKey.split(":");
-        if (parts.length != 2) {
-            log.warn("Invalid chunk key format: {}", chunkKey);
-            return;
-        }
-        WorldId parsedWorldId = WorldId.of(worldId).orElseThrow();
-        if (parsedWorldId.isInstance() && !parsedWorldId.isEditorInstance()) {
-            throw new IllegalArgumentException("Cannot create layer for player instance worldId");
-        }
-        var world = worldService
-                .getByWorldId(worldId)
-                .orElseThrow(() -> new IllegalArgumentException("World not found: " + worldId));
-        var chunkSize = (byte) world.getPublicData().getChunkSize();
-
-        int cx = Integer.parseInt(parts[0]);
-        int cz = Integer.parseInt(parts[1]);
-
-        // Calculate chunk bounds
-        int chunkMinX = cx * chunkSize;
-        int chunkMaxX = chunkMinX + chunkSize - 1;
-        int chunkMinZ = cz * chunkSize;
-        int chunkMaxZ = chunkMinZ + chunkSize - 1;
-
-        // Build block map from all models (sorted by order)
-        Map<String, LayerBlock> blockMap = new HashMap<>();
-
-        for (WLayerModel model : models) {
-            if (model.getContent() == null || model.getContent().isEmpty()) {
+        int chunkSize = chunkSizeOf(layer.getWorldId());
+        Set<String> chunkKeys = new HashSet<>();
+        for (String modelId : affectedModelIds) {
+            WLayerModel model = modelRepository.findById(modelId).orElse(null);
+            if (model == null || !layerDataId.equals(model.getLayerDataId())) {
+                log.warn("Model not found in layer: modelId={} layerDataId={}", modelId, layerDataId);
                 continue;
             }
-
-            int mountX = model.getMountX();
-            int mountY = model.getMountY();
-            int mountZ = model.getMountZ();
-
-            // Add/overlay model blocks that fall within chunk bounds
-            for (LayerBlock layerBlock : model.getContent()) {
-                if (layerBlock.getBlock() == null || layerBlock.getBlock().getPosition() == null) {
-                    continue;
-                }
-
-                de.mhus.nimbus.generated.types.Block relativeBlock = layerBlock.getBlock();
-
-                // Calculate world position
-                int worldX = mountX + (int) relativeBlock.getPosition().getX();
-                int worldY = mountY + (int) relativeBlock.getPosition().getY();
-                int worldZ = mountZ + (int) relativeBlock.getPosition().getZ();
-
-                // Check if within chunk bounds
-                if (worldX >= chunkMinX && worldX <= chunkMaxX && worldZ >= chunkMinZ && worldZ <= chunkMaxZ) {
-
-                    de.mhus.nimbus.generated.types.Vector3Int worldPos =
-                            new de.mhus.nimbus.generated.types.Vector3Int();
-                    worldPos.setX(worldX);
-                    worldPos.setY(worldY);
-                    worldPos.setZ(worldZ);
-                    String key = blockKey(worldPos);
-
-                    // Create new LayerBlock with world coordinates
-                    LayerBlock newLayerBlock = LayerBlock.builder()
-                            .block(cloneBlockWithPosition(relativeBlock, worldPos))
-                            .group(layerBlock.getGroup())
-                            .metadata(layerBlock.getMetadata())
-                            .build();
-
-                    blockMap.put(key, newLayerBlock);
-                }
+            chunkKeys.addAll(previousTerrainChunks(layer, model));
+            for (LayerBlock block : modelResolver.resolveWorldBlocks(model)) {
+                chunkKeys.add(chunkKeyOf(block, chunkSize));
             }
         }
+        return regenerateModelTerrain(layer, chunkKeys, markChunksDirty);
+    }
 
-        // Save terrain chunk (only if there are blocks)
-        if (!blockMap.isEmpty()) {
-            LayerChunkData chunkData = LayerChunkData.builder()
-                    .blocks(new ArrayList<>(blockMap.values()))
-                    .build();
+    /**
+     * Regenerate the given chunks of a MODEL layer from all its models.
+     */
+    private int regenerateModelTerrain(WLayer layer, Set<String> chunkKeys, boolean markChunksDirty) {
+        if (chunkKeys.isEmpty()) {
+            log.debug("No chunks to regenerate: layerDataId={}", layer.getLayerDataId());
+            return 0;
+        }
+        updateLayerAffectedChunks(layer, chunkKeys);
+        writeModelTerrain(layer, chunkKeys);
+        log.info("Regenerated terrain for MODEL layer: layer={} chunks={}", layer.getName(), chunkKeys.size());
+        if (markChunksDirty) {
+            dirtyChunkService.markChunksDirty(
+                    layer.getWorldId(), new ArrayList<>(chunkKeys), "model_terrain_regenerated");
+        }
+        return chunkKeys.size();
+    }
 
-            if (worldId != null) {
-                saveTerrainChunk(worldId, layerDataId, chunkKey, chunkData);
+    /**
+     * Write the blocks of all models of a layer into its terrain chunks. Chunks
+     * without any block are deleted. Models are loaded one by one.
+     *
+     * @param chunkKeys chunks to write or null for all chunks covered by the models
+     * @return keys of the chunks that contain blocks
+     */
+    private Set<String> writeModelTerrain(WLayer layer, Set<String> chunkKeys) {
+        String worldId = layer.getWorldId();
+        String layerDataId = layer.getLayerDataId();
+        int chunkSize = chunkSizeOf(worldId);
+        Map<String, Map<String, LayerBlock>> chunks = new HashMap<>();
+        boolean complete = chunkKeys == null || chunkKeys.containsAll(findTerrainChunkKeys(worldId, layerDataId));
+
+        for (String modelId : getModelIds(layerDataId)) {
+            WLayerModel model = modelRepository.findById(modelId).orElse(null);
+            if (model == null) {
+                continue;
             }
+            Set<String> modelChunks = new HashSet<>();
+            for (LayerBlock block : modelResolver.resolveWorldBlocks(model)) {
+                String chunkKey = chunkKeyOf(block, chunkSize);
+                if (chunkKeys == null || chunkKeys.contains(chunkKey)) {
+                    chunks.computeIfAbsent(chunkKey, key -> new HashMap<>())
+                            .put(blockKey(block.getBlock().getPosition()), block);
+                    modelChunks.add(chunkKey);
+                }
+            }
+            rememberTerrainChunks(model, complete ? null : chunkKeys, modelChunks);
+        }
+
+        chunks.forEach((chunkKey, blocks) -> saveTerrainChunk(
+                worldId,
+                layerDataId,
+                chunkKey,
+                LayerChunkData.builder()
+                        .blocks(new ArrayList<>(blocks.values()))
+                        .build()));
+        if (chunkKeys != null) {
+            chunkKeys.stream()
+                    .filter(chunkKey -> !chunks.containsKey(chunkKey))
+                    .forEach(chunkKey -> deleteTerrainChunkSilent(worldId, layerDataId, chunkKey));
+        }
+        return chunks.keySet();
+    }
+
+    /**
+     * Store which terrain chunks contain blocks of the model.
+     *
+     * @param writtenChunks chunks that were regenerated, null for the whole layer
+     * @param modelChunks   those of them that contain blocks of the model
+     */
+    private void rememberTerrainChunks(WLayerModel model, Set<String> writtenChunks, Set<String> modelChunks) {
+        Set<String> result = new TreeSet<>(modelChunks);
+        if (writtenChunks != null) {
+            if (model.getTerrainChunks() == null) {
+                return; // May have blocks in other chunks, only a complete recreation knows all
+            }
+            model.getTerrainChunks().stream()
+                    .filter(chunkKey -> !writtenChunks.contains(chunkKey))
+                    .forEach(result::add);
+        }
+        List<String> terrainChunks = new ArrayList<>(result);
+        if (!terrainChunks.equals(model.getTerrainChunks())) {
+            mongoTemplate.updateFirst(
+                    new Query(Criteria.where("_id").is(model.getId())),
+                    new Update().set("terrainChunks", terrainChunks),
+                    WLayerModel.class);
         }
     }
 
     /**
-     * Resolve a reference model ID (format: "worldId/name" or "worldId:branch/name").
-     * Returns the referenced model or empty if not found.
-     *
-     * @param referenceModelId Reference in format "worldId/name" (e.g., "earth616:westview/TownHall")
-     * @return Referenced model or empty
+     * Chunks that may still contain blocks from an earlier state of the model. For
+     * models stored before this was tracked every chunk of the layer may.
      */
-    private Optional<WLayerModel> resolveReferenceModel(String referenceModelId) {
-        if (referenceModelId == null || referenceModelId.isBlank()) {
+    private Collection<String> previousTerrainChunks(WLayer layer, WLayerModel model) {
+        return model.getTerrainChunks() != null
+                ? model.getTerrainChunks()
+                : findTerrainChunkKeys(layer.getWorldId(), layer.getLayerDataId());
+    }
+
+    private Optional<WLayer> findModelLayer(String worldId, String layerDataId) {
+        Optional<WLayer> layer = layerRepository.findByWorldIdAndLayerDataId(worldId, layerDataId);
+        if (layer.isEmpty()) {
+            log.warn("Layer not found: worldId={} layerDataId={}", worldId, layerDataId);
+        } else if (layer.get().getLayerType() != LayerType.MODEL) {
+            log.warn("Layer is not a MODEL layer: worldId={} layerDataId={}", worldId, layerDataId);
             return Optional.empty();
         }
+        return layer;
+    }
 
-        // Parse reference: "worldId/name"
-        int slashIndex = referenceModelId.lastIndexOf('/');
-        if (slashIndex <= 0) {
-            log.warn("Invalid referenceModelId format (expected 'worldId/name'): {}", referenceModelId);
-            return Optional.empty();
-        }
+    private int chunkSizeOf(String worldId) {
+        return worldService
+                .getByWorldId(worldId)
+                .orElseThrow(() -> new IllegalArgumentException("World not found: " + worldId))
+                .getPublicData()
+                .getChunkSize();
+    }
 
-        String worldId = referenceModelId.substring(0, slashIndex);
-        String modelName = referenceModelId.substring(slashIndex + 1);
+    private static String chunkKeyOf(LayerBlock layerBlock, int chunkSize) {
+        return chunkKeyOf(layerBlock.getBlock().getPosition(), chunkSize);
+    }
 
-        // Find model by worldId and name
-        List<WLayerModel> models = modelRepository.findByWorldIdAndName(worldId, modelName);
-        if (models.isEmpty()) {
-            log.warn("Referenced model not found: worldId={} name={}", worldId, modelName);
-            return Optional.empty();
-        }
-
-        if (models.size() > 1) {
-            log.warn(
-                    "Multiple models found for reference (using first): worldId={} name={} count={}",
-                    worldId,
-                    modelName,
-                    models.size());
-        }
-
-        return Optional.of(models.get(0));
+    private static String chunkKeyOf(de.mhus.nimbus.generated.types.Vector3Int position, int chunkSize) {
+        return Math.floorDiv(position.getX(), chunkSize) + ":" + Math.floorDiv(position.getZ(), chunkSize);
     }
 
     /**
-     * Rotate a position around origin by 90-degree steps.
-     * Rotation is around Y-axis (vertical axis).
-     *
-     * @param x        X coordinate
-     * @param z        Z coordinate
-     * @param rotation Rotation in 90-degree steps (0-3)
-     * @return Rotated [x, z] coordinates
-     */
-    private int[] rotatePosition(int x, int z, int rotation) {
-        int normalizedRotation = rotation % 4;
-        return switch (normalizedRotation) {
-            case 1 -> new int[] {-z, x}; // 90 degrees clockwise
-            case 2 -> new int[] {-x, -z}; // 180 degrees
-            case 3 -> new int[] {z, -x}; // 270 degrees clockwise (90 counter-clockwise)
-            default -> new int[] {x, z}; // 0 degrees (no rotation)
-        };
-    }
-
-    /**
-     * Resolve and merge referenced models recursively.
-     * Follows referenceModelId chain up to maxDepth and returns merged content.
-     * Mount points are added together, rotations are accumulated.
-     *
-     * @param model            Current model to resolve
-     * @param depth            Current recursion depth
-     * @param maxDepth         Maximum recursion depth (default 10)
-     * @param mountXOffset     Accumulated mount X offset from parent references
-     * @param mountYOffset     Accumulated mount Y offset from parent references
-     * @param mountZOffset     Accumulated mount Z offset from parent references
-     * @param accumulatedRotation Accumulated rotation from parent references (0-3)
-     * @return List of LayerBlocks with resolved positions
-     */
-    private List<LayerBlock> resolveModelWithReferences(
-            WLayerModel model,
-            int depth,
-            int maxDepth,
-            int mountXOffset,
-            int mountYOffset,
-            int mountZOffset,
-            int accumulatedRotation) {
-        if (depth > maxDepth) {
-            log.warn("Maximum reference depth exceeded: modelId={} depth={}", model.getId(), depth);
-            return new ArrayList<>();
-        }
-
-        List<LayerBlock> result = new ArrayList<>();
-        int currentRotation = (model.getRotation() + accumulatedRotation) % 4;
-
-        // First, resolve reference if present
-        if (model.getReferenceModelId() != null && !model.getReferenceModelId().isBlank()) {
-            Optional<WLayerModel> refModelOpt = resolveReferenceModel(model.getReferenceModelId());
-            if (refModelOpt.isPresent()) {
-                WLayerModel refModel = refModelOpt.get();
-                log.debug(
-                        "Following reference: modelId={} -> refId={} refName={} depth={} rotation={}",
-                        model.getId(),
-                        refModel.getId(),
-                        refModel.getName(),
-                        depth,
-                        currentRotation);
-
-                // At depth 0, don't accumulate the model's own mount here because
-                // transferModelToTerrainChunk() will apply it later. Only accumulate
-                // mount offsets from deeper reference levels (depth > 0).
-                int effectiveMountX = depth == 0 ? 0 : model.getMountX();
-                int effectiveMountY = depth == 0 ? 0 : model.getMountY();
-                int effectiveMountZ = depth == 0 ? 0 : model.getMountZ();
-
-                // Apply current model's rotation to mount offsets before recursing
-                int[] rotatedMount = rotatePosition(effectiveMountX, effectiveMountZ, accumulatedRotation);
-
-                // Recursively resolve reference with accumulated mount offsets and rotation
-                List<LayerBlock> refBlocks = resolveModelWithReferences(
-                        refModel,
-                        depth + 1,
-                        maxDepth,
-                        mountXOffset + rotatedMount[0],
-                        mountYOffset + effectiveMountY,
-                        mountZOffset + rotatedMount[1],
-                        currentRotation);
-                result.addAll(refBlocks);
-            }
-        }
-
-        // Then add this model's own content with accumulated mount offsets and rotation
-        if (model.getContent() != null && !model.getContent().isEmpty()) {
-            for (LayerBlock block : model.getContent()) {
-                if (block.getBlock() == null || block.getBlock().getPosition() == null) {
-                    continue;
-                }
-
-                // Get original position
-                de.mhus.nimbus.generated.types.Vector3Int originalPos =
-                        block.getBlock().getPosition();
-                int x = (int) originalPos.getX();
-                int y = (int) originalPos.getY();
-                int z = (int) originalPos.getZ();
-
-                // Apply accumulated rotation
-                int[] rotated = rotatePosition(x, z, accumulatedRotation);
-
-                // Then add accumulated mount offsets
-                de.mhus.nimbus.generated.types.Vector3Int adjustedPos = new de.mhus.nimbus.generated.types.Vector3Int();
-                adjustedPos.setX(rotated[0] + mountXOffset);
-                adjustedPos.setY(y + mountYOffset);
-                adjustedPos.setZ(rotated[1] + mountZOffset);
-
-                LayerBlock adjustedBlock = LayerBlock.builder()
-                        .block(cloneBlockWithPosition(block.getBlock(), adjustedPos))
-                        .group(block.getGroup())
-                        .metadata(block.getMetadata())
-                        .build();
-
-                result.add(adjustedBlock);
-            }
-        }
-
-        return result;
-    }
-
-    /**
-     * Transfer a single WLayerModel into WLayerTerrain storage.
-     * This method calculates affected chunks, generates terrain data for each chunk,
-     * and optionally marks chunks as dirty.
+     * Transfer a single WLayerModel into WLayerTerrain storage, including the
+     * models it references. Blocks it left behind at an earlier position or
+     * rotation are removed.
      *
      * IMPORTANT: This does NOT happen automatically during DirtyChunk processing.
      * This must be called manually when a model is created or updated.
      *
      * @param modelId           Model document ID to transfer
      * @param markChunksDirty   If true, marks affected chunks as dirty after transfer
-     * @return Number of chunks affected, or -1 if model not found
+     * @return Number of chunks affected, or -1 if model or layer not found
      */
     @Transactional
     public int transferModelToTerrain(String modelId, boolean markChunksDirty) {
-        // Load model
-        Optional<WLayerModel> modelOpt = modelRepository.findById(modelId);
-        if (modelOpt.isEmpty()) {
+        WLayerModel model = findModelSummaryById(modelId).orElse(null);
+        if (model == null) {
             log.warn("Model not found for transfer: id={}", modelId);
             return -1;
         }
-
-        WLayerModel model = modelOpt.get();
-
-        // Get the layer by layerDataId
-        Optional<WLayer> layerOpt =
-                layerRepository.findByWorldIdAndLayerDataId(model.getWorldId(), model.getLayerDataId());
-        if (layerOpt.isEmpty()) {
-            log.warn("Layer not found for model transfer: layerDataId={}", model.getLayerDataId());
+        if (findModelLayer(model.getWorldId(), model.getLayerDataId()).isEmpty()) {
             return -1;
         }
+        return recreateTerrainForModels(model.getWorldId(), model.getLayerDataId(), Set.of(modelId), markChunksDirty);
+    }
 
-        WLayer layer = layerOpt.get();
-
-        // Resolve model with references (max depth 10)
-        // Start with rotation 0 since we want to apply the model's own rotation
-        log.debug("Resolving model with references: modelId={} rotation={}", modelId, model.getRotation());
-        List<LayerBlock> resolvedContent = resolveModelWithReferences(model, 0, 10, 0, 0, 0, 0);
-
-        if (resolvedContent.isEmpty()) {
-            log.debug("Model has no resolved content: modelId={}", modelId);
-            return 0;
+    /**
+     * Delete a model and remove its blocks from the terrain.
+     *
+     * @return true if the model existed
+     */
+    @Transactional
+    public boolean removeModel(String modelId, boolean markChunksDirty) {
+        WLayerModel model = findModelSummaryById(modelId).orElse(null);
+        if (model == null) {
+            return false;
         }
-
-        // Create temporary model with resolved content for chunk calculation
-        WLayerModel resolvedModel = WLayerModel.builder()
-                .worldId(model.getWorldId())
-                .mountX(model.getMountX())
-                .mountY(model.getMountY())
-                .mountZ(model.getMountZ())
-                .content(resolvedContent)
-                .build();
-
-        // Calculate affected chunks from resolved model content
-        Set<String> affectedChunks = calculateAffectedChunks(resolvedModel);
-
-        if (affectedChunks.isEmpty()) {
-            log.debug("Resolved model has no affected chunks: modelId={}", modelId);
-            return 0;
-        }
-
-        // Update WLayer.affectedChunks if needed
-        updateLayerAffectedChunks(layer, affectedChunks);
-
-        // Transfer resolved model blocks to terrain for each affected chunk
-        int chunksProcessed = 0;
-        for (String chunkKey : affectedChunks) {
-            try {
-                transferModelToTerrainChunk(resolvedModel, layer.getLayerDataId(), chunkKey);
-                chunksProcessed++;
-            } catch (Exception e) {
-                log.error("Failed to transfer model to terrain chunk: modelId={} chunkKey={}", modelId, chunkKey, e);
-            }
-        }
-
-        log.info(
-                "Transferred model to terrain: modelId={} name={} chunks={}",
-                modelId,
-                model.getName(),
-                chunksProcessed);
-
-        // Mark chunks as dirty if requested
-        if (markChunksDirty && chunksProcessed > 0) {
-            dirtyChunkService.markChunksDirty(model.getWorldId(), new ArrayList<>(affectedChunks), "model_transferred");
-        }
-
-        return chunksProcessed;
+        modelRepository.deleteById(modelId);
+        findModelLayer(model.getWorldId(), model.getLayerDataId())
+                .ifPresent(layer -> regenerateModelTerrain(
+                        layer, new HashSet<>(previousTerrainChunks(layer, model)), markChunksDirty));
+        log.info("Removed model: id={} name={}", modelId, model.getName());
+        return true;
     }
 
     /**
@@ -1613,6 +1355,14 @@ public class WLayerService implements StorageProvider {
         return Optional.of(saved);
     }
 
+    /** Moving the origin would also move the blocks of the referenced model. */
+    private static void requireNoReference(WLayerModel model) {
+        if (!Strings.isBlank(model.getReferenceModelId())) {
+            throw new IllegalArgumentException(
+                    "The center of a model with a reference cannot be adjusted: " + model.getName());
+        }
+    }
+
     /**
      * Transform a model layer by automatically adjusting the center point.
      * Calculates the average position of all blocks and shifts coordinates so this becomes the new origin.
@@ -1630,6 +1380,7 @@ public class WLayerService implements StorageProvider {
         }
 
         WLayerModel model = modelOpt.get();
+        requireNoReference(model);
 
         // Calculate center point from all blocks
         List<LayerBlock> content = model.getContent();
@@ -1675,9 +1426,15 @@ public class WLayerService implements StorageProvider {
         }
 
         // Adjust mount point in opposite direction to keep world position
-        model.setMountX(model.getMountX() + offsetX);
-        model.setMountY(model.getMountY() + offsetY);
-        model.setMountZ(model.getMountZ() + offsetZ);
+        var mount = ModelTransform.of(model)
+                .toWorld(de.mhus.nimbus.generated.types.Vector3Int.builder()
+                        .x(offsetX)
+                        .y(offsetY)
+                        .z(offsetZ)
+                        .build());
+        model.setMountX(mount.getX());
+        model.setMountY(mount.getY());
+        model.setMountZ(mount.getZ());
 
         model.touchUpdate();
         WLayerModel saved = recalculateAndSave(model);
@@ -1712,6 +1469,7 @@ public class WLayerService implements StorageProvider {
         }
 
         WLayerModel model = modelOpt.get();
+        requireNoReference(model);
 
         List<LayerBlock> content = model.getContent();
         if (content == null || content.isEmpty()) {
@@ -1732,9 +1490,15 @@ public class WLayerService implements StorageProvider {
         }
 
         // Adjust mount point in opposite direction to keep world position
-        model.setMountX(model.getMountX() + offsetX);
-        model.setMountY(model.getMountY() + offsetY);
-        model.setMountZ(model.getMountZ() + offsetZ);
+        var mount = ModelTransform.of(model)
+                .toWorld(de.mhus.nimbus.generated.types.Vector3Int.builder()
+                        .x(offsetX)
+                        .y(offsetY)
+                        .z(offsetZ)
+                        .build());
+        model.setMountX(mount.getX());
+        model.setMountY(mount.getY());
+        model.setMountZ(mount.getZ());
 
         model.touchUpdate();
         WLayerModel saved = recalculateAndSave(model);
@@ -1957,6 +1721,9 @@ public class WLayerService implements StorageProvider {
      * values from schematic bounding boxes.
      */
     private WLayerModel recalculateAndSave(WLayerModel model) {
+        if (model.getId() == null) {
+            model.setTerrainChunks(new ArrayList<>()); // new models are not in the terrain yet
+        }
         List<LayerBlock> content = model.getContent();
         if (content != null && !content.isEmpty()) {
             int minX = Integer.MAX_VALUE, maxX = Integer.MIN_VALUE;
@@ -2384,65 +2151,13 @@ public class WLayerService implements StorageProvider {
     }
 
     /**
-     * Find the LayerBlock in a model at given world coordinates.
-     * Takes rotation into account.
+     * Find the LayerBlock in a model or the models it references at given world
+     * coordinates.
      *
-     * @param model  WLayerModel to search in
-     * @param worldX World X coordinate
-     * @param worldY World Y coordinate
-     * @param worldZ World Z coordinate
-     * @return LayerBlock if found, null otherwise
+     * @return LayerBlock in model coordinates if found, null otherwise
      */
     private LayerBlock findLayerBlockInModel(WLayerModel model, int worldX, int worldY, int worldZ) {
-        if (model.getContent() == null) {
-            return null;
-        }
-
-        for (LayerBlock layerBlock : model.getContent()) {
-            if (layerBlock.getBlock() == null || layerBlock.getBlock().getPosition() == null) {
-                continue;
-            }
-
-            de.mhus.nimbus.generated.types.Vector3Int relativePos =
-                    layerBlock.getBlock().getPosition();
-
-            // Apply rotation to relative position
-            int[] rotatedPos = applyRotation(relativePos.getX(), relativePos.getZ(), model.getRotation());
-
-            // Calculate world position with rotation
-            int blockWorldX = model.getMountX() + rotatedPos[0];
-            int blockWorldY = model.getMountY() + relativePos.getY();
-            int blockWorldZ = model.getMountZ() + rotatedPos[1];
-
-            if (blockWorldX == worldX && blockWorldY == worldY && blockWorldZ == worldZ) {
-                return layerBlock;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Apply rotation to relative coordinates.
-     * Rotation is in 90 degree steps: 0 = no rotation, 1 = 90°, 2 = 180°, 3 = 270°
-     *
-     * @param x        Relative X coordinate
-     * @param z        Relative Z coordinate
-     * @param rotation Rotation in 90 degree steps
-     * @return Rotated coordinates [x, z]
-     */
-    private int[] applyRotation(int x, int z, int rotation) {
-        // Normalize rotation to 0-3
-        int rot = rotation % 4;
-        if (rot < 0) rot += 4;
-
-        return switch (rot) {
-            case 0 -> new int[] {x, z}; // No rotation
-            case 1 -> new int[] {-z, x}; // 90° clockwise
-            case 2 -> new int[] {-x, -z}; // 180°
-            case 3 -> new int[] {z, -x}; // 270° clockwise (= 90° counter-clockwise)
-            default -> new int[] {x, z};
-        };
+        return modelResolver.findBlock(model, worldX, worldY, worldZ).orElse(null);
     }
 
     // ==================== HEX GRID OPERATIONS ====================
@@ -2693,6 +2408,7 @@ public class WLayerService implements StorageProvider {
                 log.debug("Deleting {} model entities for layer {}", models.size(), layer.getName());
 
                 modelRepository.deleteAll(models);
+                modelChangeService.deleteByLayerDataId(layerDataId);
                 modelCount += models.size();
 
             } else if (layer.getLayerType() == LayerType.GROUND) {
@@ -2796,6 +2512,7 @@ public class WLayerService implements StorageProvider {
                             .order(sourceModel.getOrder())
                             .content(sourceModel.getContent())
                             .groups(sourceModel.getGroups())
+                            .terrainChunks(new ArrayList<>()) // terrain of MODEL layers is not duplicated
                             .build();
 
                     targetModel.touchCreate();
@@ -3092,6 +2809,13 @@ public class WLayerService implements StorageProvider {
                 .and("title")
                 .is(doc.getString("title")));
         Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
+        // The terrain belongs to this database, not to the source of the document.
+        doc.remove("terrainChunks");
+        if (existing == null) {
+            doc.put("terrainChunks", new ArrayList<>());
+        } else if (existing.get("terrainChunks") != null) {
+            doc.put("terrainChunks", existing.get("terrainChunks"));
+        }
         doc.remove("_id");
         if (existing != null) {
             doc.put("_id", existing.get("_id"));

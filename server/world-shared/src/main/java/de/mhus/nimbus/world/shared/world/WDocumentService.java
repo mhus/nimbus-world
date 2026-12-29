@@ -1,16 +1,26 @@
 package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.document.DocumentConflictException;
+import de.mhus.nimbus.world.shared.document.DocumentPath;
+import de.mhus.nimbus.world.shared.document.WDocumentSummary;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.bson.Document;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.aggregation.Aggregation;
+import org.springframework.data.mongodb.core.aggregation.AggregationExpression;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -22,6 +32,9 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 @Slf4j
 public class WDocumentService {
+
+    private static final AggregationExpression CONTENT_LENGTH =
+            context -> new Document("$strLenCP", new Document("$ifNull", List.of("$content", "")));
 
     private final WDocumentRepository repository;
     private final MongoTemplate mongoTemplate;
@@ -378,6 +391,146 @@ public class WDocumentService {
         return lookupDocuments(worldId, collection).stream()
                 .map(WDocumentMetadata::fromDocument)
                 .collect(Collectors.toList());
+    }
+
+    // ========== Path addressing and partial updates ==========
+
+    /**
+     * Find a document by its path {@code collection/name}. The documentId is
+     * accepted in place of the name, because the name is optional.
+     */
+    @Transactional(readOnly = true)
+    public Optional<WDocument> findByPath(WorldId worldId, DocumentPath path) {
+        return findByName(worldId, path.collection(), path.name())
+                .or(() -> findByDocumentId(worldId, path.collection(), path.name()));
+    }
+
+    /**
+     * Number of documents per collection, sorted by collection name.
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Long> countByCollection(WorldId worldId) {
+        requireNoPlayerInstance(worldId);
+        Aggregation aggregation = Aggregation.newAggregation(
+                Aggregation.match(Criteria.where("worldId").is(worldId.getId())),
+                Aggregation.group("collection").count().as("count"),
+                Aggregation.sort(Sort.Direction.ASC, "_id"));
+        Map<String, Long> result = new LinkedHashMap<>();
+        for (Document row : mongoTemplate
+                .aggregate(aggregation, WDocument.class, Document.class)
+                .getMappedResults()) {
+            result.put(row.getString("_id"), ((Number) row.get("count")).longValue());
+        }
+        return result;
+    }
+
+    /**
+     * List documents sorted by collection and name, the newest first if a name is
+     * used more than once. The content stays in the database, only its length is
+     * returned.
+     *
+     * @param collection collection name or null for all collections
+     * @param namePrefix prefix of the document name or null
+     * @param limit      maximum number of rows
+     */
+    @Transactional(readOnly = true)
+    public List<WDocumentSummary> findSummaries(WorldId worldId, String collection, String namePrefix, int limit) {
+        requireNoPlayerInstance(worldId);
+        Criteria criteria = Criteria.where("worldId").is(worldId.getId());
+        if (!Strings.isBlank(collection)) {
+            criteria.and("collection").is(collection);
+        }
+        if (!Strings.isBlank(namePrefix)) {
+            criteria.and("name").regex("^" + Pattern.quote(namePrefix));
+        }
+        // Project before sorting, so the sort does not have to hold the contents in memory.
+        Aggregation aggregation = Aggregation.newAggregation(
+                Aggregation.match(criteria),
+                Aggregation.project(
+                                "documentId",
+                                "collection",
+                                "name",
+                                "title",
+                                "type",
+                                "format",
+                                "language",
+                                "summary",
+                                "readOnly",
+                                "createdAt",
+                                "updatedAt")
+                        .and(CONTENT_LENGTH)
+                        .as("contentLength"),
+                Aggregation.sort(Sort.by("collection", "name")
+                        .and(Sort.by(Sort.Direction.DESC, "createdAt"))
+                        .and(Sort.by("documentId"))),
+                Aggregation.limit(limit));
+        return mongoTemplate
+                .aggregate(aggregation, WDocument.class, WDocumentSummary.class)
+                .getMappedResults();
+    }
+
+    /**
+     * Create a document at a path that is not in use yet.
+     */
+    @Transactional
+    public WDocument create(WorldId worldId, DocumentPath path, Consumer<WDocument> initializer) {
+        if (findByPath(worldId, path).isPresent()) {
+            throw new DocumentConflictException("Document '" + path + "' already exists");
+        }
+        WDocument document = WDocument.builder()
+                .worldId(worldId.getId())
+                .collection(path.collection())
+                .documentId(UUID.randomUUID().toString())
+                .name(path.name())
+                .build();
+        initializer.accept(document);
+        document.touchCreate();
+        WDocument saved = repository.save(document);
+        log.debug("Created WDocument: worldId={}, path={}", worldId, path);
+        return saved;
+    }
+
+    /**
+     * Write the editable fields of a loaded document back, but only if nobody
+     * changed the document since it was loaded.
+     *
+     * @throws IllegalStateException     if the document is read-only
+     * @throws DocumentConflictException if the document changed or was deleted meanwhile
+     */
+    @Transactional
+    public void updateIfUnchanged(WDocument document) {
+        if (document.isReadOnly()) {
+            throw new IllegalStateException(
+                    "Document '" + document.getCollection() + "/" + document.getName() + "' is read-only");
+        }
+        Instant loadedAt = document.getUpdatedAt();
+        // MongoDB stores milliseconds; the new timestamp must differ from the loaded one.
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        if (loadedAt != null && !now.isAfter(loadedAt)) {
+            now = loadedAt.plusMillis(1);
+        }
+        Query unchanged = new Query(
+                Criteria.where("_id").is(document.getId()).and("updatedAt").is(loadedAt));
+        Update update = new Update()
+                .set("content", document.getContent())
+                .set("title", document.getTitle())
+                .set("type", document.getType())
+                .set("format", document.getFormat())
+                .set("language", document.getLanguage())
+                .set("summary", document.getSummary())
+                .set("updatedAt", now);
+        if (mongoTemplate.updateFirst(unchanged, update, WDocument.class).getMatchedCount() == 0) {
+            throw new DocumentConflictException("Document '" + document.getCollection() + "/" + document.getName()
+                    + "' was changed by someone else, read it again");
+        }
+        document.setUpdatedAt(now);
+        log.debug("Updated WDocument: worldId={}, documentId={}", document.getWorldId(), document.getDocumentId());
+    }
+
+    private static void requireNoPlayerInstance(WorldId worldId) {
+        if (worldId.isInstance() && !worldId.isEditorInstance()) {
+            throw new IllegalArgumentException("worldId must not be a player instance id");
+        }
     }
 
     // ========== Bulk World Operations (data ownership) ==========
