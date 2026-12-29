@@ -180,7 +180,7 @@ public class ModelTools implements McpToolBean {
         return workspaceService.requireWorld(worldId).getId();
     }
 
-    private static BlockPlacement toPlacement(ModelBlockRequest block) {
+    static BlockPlacement toPlacement(ModelBlockRequest block) {
         return new BlockPlacement(
                 new BlockPosition(block.x(), block.y(), block.z()),
                 block.blockId(),

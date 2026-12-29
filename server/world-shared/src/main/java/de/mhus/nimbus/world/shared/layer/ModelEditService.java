@@ -211,7 +211,7 @@ public class ModelEditService {
         requireEpoch(layer, request.epoch());
         requireRotation(request.rotation());
         if (StringUtils.isNotBlank(request.foundation())) {
-            requireBlockTypes(worldId, Set.of(request.foundation()));
+            BlockTypeCheck.require(blockTypeService, worldId, Set.of(request.foundation()));
         }
         int epoch = epochOf(layer, request.epoch());
         Map<String, List<LayerBlock>> drafts = draftService.findBlocksByModel(layer, epoch);
@@ -436,11 +436,10 @@ public class ModelEditService {
         WLayerModel model = draft.isEmpty()
                 ? requireModel(layer, name)
                 : findModel(layer, name).orElse(null);
-        requireBlockTypes(
+        BlockTypeCheck.require(
+                blockTypeService,
                 worldId,
-                set.stream()
-                        .map(placement -> StringUtils.trimToEmpty(placement.blockId()))
-                        .toList());
+                set.stream().map(BlockPlacement::blockId).toList());
         requireDistinct(set, remove);
 
         Map<Vector3Int, LayerBlock> visible = new HashMap<>();
@@ -487,7 +486,7 @@ public class ModelEditService {
         return new EditResult(state, set.size(), removed, remove.size() - removed);
     }
 
-    private static LayerBlock air(Vector3Int position) {
+    static LayerBlock air(Vector3Int position) {
         return LayerBlock.builder()
                 .block(Block.builder()
                         .position(position)
@@ -566,7 +565,7 @@ public class ModelEditService {
         return layer;
     }
 
-    private static void requireEpoch(WLayer layer, Integer epoch) {
+    static void requireEpoch(WLayer layer, Integer epoch) {
         if (epoch != null && (layer.getEpoches() == null || !layer.getEpoches().contains(epoch))) {
             throw new IllegalArgumentException("Layer " + layer.getName() + " is not visible in epoch " + epoch
                     + ", only in " + layer.getEpoches());
@@ -574,7 +573,7 @@ public class ModelEditService {
     }
 
     /** The requested epoch, otherwise the first one in which the layer is visible. */
-    private static int epochOf(WLayer layer, Integer epoch) {
+    static int epochOf(WLayer layer, Integer epoch) {
         if (epoch != null) {
             return epoch;
         }
@@ -608,19 +607,7 @@ public class ModelEditService {
         }
     }
 
-    private void requireBlockTypes(String worldId, Collection<String> blockIds) {
-        WorldId world = parse(worldId);
-        Set<String> unknown = new TreeSet<>(blockIds);
-        if (unknown.stream().anyMatch(BlockUtil::isAirType)) {
-            throw new IllegalArgumentException("Blocks to set need a blockId other than air, use remove for air");
-        }
-        unknown.removeIf(id -> blockTypeService.findByBlockId(world, id).isPresent());
-        if (!unknown.isEmpty()) {
-            throw new IllegalArgumentException("Unknown block types: " + String.join(", ", unknown));
-        }
-    }
-
-    private static void requireDistinct(List<BlockPlacement> set, List<BlockPosition> remove) {
+    static void requireDistinct(List<BlockPlacement> set, List<BlockPosition> remove) {
         Map<BlockPosition, Integer> positions = new HashMap<>();
         Stream.concat(set.stream().map(BlockPlacement::position), remove.stream())
                 .forEach(position -> positions.merge(position, 1, Integer::sum));
@@ -715,7 +702,7 @@ public class ModelEditService {
                 own ? model.getSizeZ() : null);
     }
 
-    private static Block toBlock(BlockPlacement placement) {
+    static Block toBlock(BlockPlacement placement) {
         boolean directed = placement.pitch() != null || placement.yaw() != null;
         return Block.builder()
                 .position(toVector(placement.position()))
@@ -730,7 +717,7 @@ public class ModelEditService {
                 .build();
     }
 
-    private static Vector3Int toVector(BlockPosition position) {
+    static Vector3Int toVector(BlockPosition position) {
         return Vector3Int.builder()
                 .x(position.x())
                 .y(position.y())
