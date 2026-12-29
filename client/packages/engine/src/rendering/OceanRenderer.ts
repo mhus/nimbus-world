@@ -2,7 +2,7 @@
  * OceanRenderer - Renders ocean water surfaces
  *
  * Creates flat water surfaces on TOP of blocks using Babylon.js WaterMaterial.
- * Each ocean block gets its own separate mesh with animated water effects.
+ * All ocean blocks of a chunk at the same height share one mesh, equal surfaces share one material.
  *
  * Features:
  * - Flat horizontal water surface at block top
@@ -11,27 +11,13 @@
  * - Supports offset, scaling transformations
  */
 
-import { Mesh, MeshBuilder, Texture, Vector2, Color3, type IDisposable } from '@babylonjs/core';
-import { WaterMaterial } from '@babylonjs/materials';
+import { MeshBuilder, Color3 } from '@babylonjs/core';
 import { getLogger, TextureHelper, Shape } from '@nimbus/shared';
 import type { ClientBlock } from '../types';
 import { BlockRenderer } from './BlockRenderer';
 import type { RenderContext } from '../services/RenderService';
 import { RENDERING_GROUPS } from '../config/renderingGroups';
-
-/**
- * Disposable wrapper for WaterMaterial and its render targets
- */
-class WaterMaterialDisposable implements IDisposable {
-  constructor(private material: WaterMaterial) {}
-
-  dispose(): void {
-    // Clear bumpTexture reference BEFORE dispose to prevent WaterMaterial
-    // from disposing the cached texture (it's shared via MaterialService cache)
-    this.material.bumpTexture = null as any;
-    this.material.dispose(true);
-  }
-}
+import type { WaterMaterialPool } from './WaterMaterialPool';
 
 const logger = getLogger('OceanRenderer');
 
@@ -42,6 +28,10 @@ const logger = getLogger('OceanRenderer');
  * Default size: 1x1 unit, positioned at TOP of block.
  */
 export class OceanRenderer extends BlockRenderer {
+  constructor(private readonly waterMaterials: WaterMaterialPool) {
+    super();
+  }
+
   /**
    * OceanRenderer needs separate mesh per block
    * (WaterMaterial needs separate mesh for reflections/refractions)
@@ -230,17 +220,15 @@ export class OceanRenderer extends BlockRenderer {
       }
     );
 
-    // Setup WaterMaterial only once (when mesh is first created)
     if (!plane.material) {
-      const waterMaterial = await this.setupWaterMaterial(
-        plane,
-        sharedMeshName,
+      const lease = this.waterMaterials.acquire({
+        y: waterY,
         bumpTexturePath,
-        waterColor,
-        renderContext
-      );
-      // Track WaterMaterial for disposal (has expensive render targets)
-      renderContext.resourcesToDispose.add(new WaterMaterialDisposable(waterMaterial));
+        color: waterColor,
+      });
+      plane.material = lease.material;
+      plane.isPickable = false;
+      renderContext.resourcesToDispose.add(lease);
     }
 
     // Mesh is already tracked by getOrCreateMesh() - no extra add() needed
@@ -249,78 +237,5 @@ export class OceanRenderer extends BlockRenderer {
       sharedMeshName,
       position: `${block.position.x},${block.position.y},${block.position.z}`,
     });
-  }
-
-  /**
-   * Setup WaterMaterial for ocean mesh
-   *
-   * Called only once when mesh is first created.
-   * Configures WaterMaterial with textures, properties, and render list.
-   *
-   * @param mesh Ocean mesh
-   * @param meshName Mesh name
-   * @param bumpTexturePath Bump texture path
-   * @param waterColor Water color
-   * @param renderContext Render context
-   */
-  private async setupWaterMaterial(
-    mesh: Mesh,
-    meshName: string,
-    bumpTexturePath: string,
-    waterColor: Color3,
-    renderContext: RenderContext
-  ): Promise<WaterMaterial> {
-    const scene = renderContext.renderService.materialService.scene;
-
-    // Create WaterMaterial with render target size
-    const waterMaterial = new WaterMaterial(meshName + '_mat', scene, new Vector2(512, 512));
-
-    // Load bump texture (REQUIRED for WaterMaterial)
-    const bumpTexture = (await renderContext.renderService.materialService.loadTexture(
-      bumpTexturePath
-    )) as Texture;
-
-    if (bumpTexture) {
-      waterMaterial.bumpTexture = bumpTexture;
-    } else {
-      logger.warn('Failed to load bump texture for ocean', { bumpTexturePath });
-    }
-
-    // Configure water properties (adjusted for voxel scale)
-    waterMaterial.windForce = -5; // Reduced for calmer waves
-    waterMaterial.waveHeight = 0.05; // Much smaller for realistic voxel-scale waves
-    waterMaterial.bumpHeight = 0.02; // Reduced bump intensity
-    waterMaterial.waveLength = 0.15; // Slightly longer waves
-    waterMaterial.waterColor = waterColor;
-    waterMaterial.colorBlendFactor = 0.3;
-    waterMaterial.windDirection = new Vector2(1, 1);
-
-    // Disable backface culling for water
-    waterMaterial.backFaceCulling = false;
-
-    // Add all chunk meshes to render list for reflections/refractions
-    const chunkMeshes = renderContext.renderService.getChunkMeshes();
-    for (const chunkMesh of chunkMeshes.values()) {
-      waterMaterial.addToRenderList(chunkMesh);
-    }
-
-    // TODO: Add skybox to render list when available
-    // if (scene.skybox) {
-    //   waterMaterial.addToRenderList(scene.skybox);
-    // }
-
-    // Apply material to mesh
-    mesh.material = waterMaterial;
-
-    // Make water not pickable (optimization)
-    mesh.isPickable = false;
-
-    logger.debug('WaterMaterial setup complete', {
-      meshName,
-      waterColor,
-      chunkMeshesInRenderList: chunkMeshes.size,
-    });
-
-    return waterMaterial;
   }
 }

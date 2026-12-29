@@ -6,6 +6,7 @@
  */
 
 import { Mesh, VertexData, Scene, VertexBuffer } from '@babylonjs/core';
+import type { AbstractMesh, Texture } from '@babylonjs/core';
 import { getLogger, ExceptionHandler, Shape, BlockEffect, FaceFlag, FaceVisibilityHelper } from '@nimbus/shared';
 import type { AppContext } from '../AppContext';
 import type { ClientChunk } from '../types/ClientChunk';
@@ -33,6 +34,7 @@ import { ConnectedRenderer } from '../rendering/ConnectedRenderer';
 import { hasConnectingBlockAtBorder, SIDES } from '../rendering/blockConnections';
 import { FlameRenderer } from '../rendering/FlameRenderer';
 import { OceanRenderer } from '../rendering/OceanRenderer';
+import { WaterMaterialPool } from '../rendering/WaterMaterialPool';
 import { BushRenderer } from '../rendering/BushRenderer';
 import { WaterRenderer } from '../rendering/WaterRenderer';
 import { CampfireRenderer } from '../rendering/CampfireRenderer';
@@ -115,6 +117,7 @@ export class RenderService {
   private thinInstancesRenderer: ThinInstancesRenderer;
   private flameRenderer: FlameRenderer;
   private oceanRenderer: OceanRenderer;
+  private readonly waterMaterials: WaterMaterialPool;
   private bushRenderer: BushRenderer;
   private connectedRenderer: ConnectedRenderer;
   private waterRenderer: WaterRenderer;
@@ -124,6 +127,9 @@ export class RenderService {
   // Chunk meshes: Map<chunkKey, Map<materialKey, Mesh>>
   // Each chunk can have multiple meshes (one per material type)
   private chunkMeshes: Map<string, Map<string, Mesh>> = new Map();
+
+  // The meshes of chunkMeshes, to look them up
+  private readonly renderedMeshes = new Set<AbstractMesh>();
 
   // Render generation per chunk: incremented on each render/unload to cancel stale async renders
   private chunkRenderGeneration: Map<string, number> = new Map();
@@ -163,7 +169,12 @@ export class RenderService {
     this.spriteRenderer = new SpriteRenderer();
     this.thinInstancesRenderer = new ThinInstancesRenderer();
     this.flameRenderer = new FlameRenderer();
-    this.oceanRenderer = new OceanRenderer();
+    this.waterMaterials = new WaterMaterialPool(
+      scene,
+      async path => (await materialService.loadTexture(path)) as Texture | null,
+      mesh => this.renderedMeshes.has(mesh)
+    );
+    this.oceanRenderer = new OceanRenderer(this.waterMaterials);
     this.bushRenderer = new BushRenderer(textureAtlas);
     this.connectedRenderer = new ConnectedRenderer(textureAtlas, (x, y, z) =>
       this.appContext.services.chunk?.getBlockAt(x, y, z)
@@ -602,6 +613,7 @@ export class RenderService {
       // Store chunk meshes (only if this render is still current)
       if (meshMap.size > 0 && this.chunkRenderGeneration.get(chunkKey) === generation) {
         this.chunkMeshes.set(chunkKey, meshMap);
+        meshMap.forEach(mesh => this.renderedMeshes.add(mesh));
 
         // Enable shadow receiving and casting for all chunk meshes
         const envService = this.appContext.services.environment;
@@ -1123,6 +1135,7 @@ export class RenderService {
     const illuminationService = this.appContext.services.illumination;
     for (const mesh of meshMap.values()) {
       illuminationService?.unregisterMesh(mesh);
+      this.renderedMeshes.delete(mesh);
       mesh.dispose();
     }
     meshMap.clear();
@@ -1136,17 +1149,12 @@ export class RenderService {
   }
 
   /**
-   * Get all rendered chunk meshes
-   * Returns flattened map of all meshes (chunkKey_materialKey -> Mesh)
+   * Draw the reflections in the water less often
+   *
+   * @param factor 1 = usual rate, 4 = a quarter of it
    */
-  getChunkMeshes(): Map<string, Mesh> {
-    const flatMap = new Map<string, Mesh>();
-    for (const [chunkKey, meshMap] of this.chunkMeshes) {
-      for (const [materialKey, mesh] of meshMap) {
-        flatMap.set(`${chunkKey}_${materialKey}`, mesh);
-      }
-    }
-    return flatMap;
+  setWaterRefreshReduction(factor: number): void {
+    this.waterMaterials.setRefreshReduction(factor);
   }
 
   /**
@@ -1182,9 +1190,7 @@ export class RenderService {
   dispose(): void {
     // Dispose chunk meshes (Track A: batched material groups)
     for (const meshMap of this.chunkMeshes.values()) {
-      for (const mesh of meshMap.values()) {
-        mesh.dispose();
-      }
+      this.disposeChunkMeshes(meshMap);
     }
     this.chunkMeshes.clear();
 

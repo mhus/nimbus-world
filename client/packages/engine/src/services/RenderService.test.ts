@@ -63,7 +63,8 @@ describe('RenderService', () => {
     const atlas = {
       getTextureUV: async () => ({ u0: 0, v0: 0, u1: 1, v1: 1 }),
     };
-    service = new RenderService({} as never, appContext, materialService, atlas as never);
+    const scene = { onBeforeRenderObservable: { add: jest.fn() } };
+    service = new RenderService(scene as never, appContext, materialService, atlas as never);
     const internal = service as unknown as { createMesh: (name: string) => Mesh };
     internal.createMesh = name => {
       created++;
