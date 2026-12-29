@@ -75,6 +75,26 @@ class WChunkServiceCompressionTest {
     }
 
     @Test
+    void replacedVersionsAreDeletedAfterTheNewOneIsSaved() {
+        WorldId worldId = WorldId.unchecked("test-region:test-world");
+        WChunk old = WChunk.builder().id("old").storageId("storage-old").build();
+        when(repository.findAllByWorldIdAndChunk(worldId.getId(), "0:0")).thenReturn(List.of(old));
+        when(storageService.store(anyString(), any(), anyString(), anyString(), any(InputStream.class)))
+                .thenReturn(new StorageService.StorageInfo(
+                        "storage-new", 1, new Date(), "test-world", "chunk/0:0", "WChunkStorage", null));
+
+        chunkService.replaceChunkVersions(
+                worldId, "0:0", List.of(new WChunkService.ChunkVersion(createTestChunkData(0, 0, 10), List.of(0, 1))));
+
+        var order = inOrder(repository, storageService);
+        order.verify(repository)
+                .save(argThat((WChunk chunk) -> "storage-new".equals(chunk.getStorageId())
+                        && chunk.getEpoches().equals(List.of(0, 1))));
+        order.verify(repository).delete(old);
+        order.verify(storageService).delete("storage-old");
+    }
+
+    @Test
     void testSaveAndLoadCompressedChunk() throws Exception {
         // Given: ChunkData with multiple blocks
         WorldId worldId = WorldId.unchecked("test-region:test-world");

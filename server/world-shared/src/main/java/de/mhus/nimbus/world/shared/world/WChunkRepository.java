@@ -23,7 +23,9 @@ public interface WChunkRepository extends MongoRepository<WChunk, String> {
     void deleteAllByWorldIdAndChunk(String worldId, String chunk);
 
     // Epoch-aware queries
-    Optional<WChunk> findByWorldIdAndChunkAndEpochesContaining(String worldId, String chunk, int epoch);
+    /** The newest version, while a chunk is replaced the old one still exists for a moment. */
+    Optional<WChunk> findFirstByWorldIdAndChunkAndEpochesContainingOrderByUpdatedAtDesc(
+            String worldId, String chunk, int epoch);
 
     List<WChunk> findByWorldIdAndEpochesContaining(String worldId, int epoch);
 }

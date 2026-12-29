@@ -10,6 +10,7 @@ import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WChunkService;
+import de.mhus.nimbus.world.shared.world.WChunkService.ChunkVersion;
 import de.mhus.nimbus.world.shared.world.WEpochMeta;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
@@ -59,8 +60,8 @@ public class ChunkUpdateService {
      * 2. Load ALL enabled layers affecting this chunk (all epochs)
      * 3. For each epoch, determine which layers are active (epoch IN layer.epoches)
      * 4. Group epochs with identical active layer sets
-     * 5. Delete all old WChunks for this chunkKey
-     * 6. For each group: generate chunk from those layers, save with epoches array
+     * 5. For each group: generate chunk from those layers
+     * 6. Replace all old WChunks for this chunkKey by the generated ones, saved with their epoches array
      *
      * If no epochs are defined in WWorld, falls back to single-chunk rendering (backward compatible).
      *
@@ -129,12 +130,9 @@ public class ChunkUpdateService {
             layerGroupToLayers.putIfAbsent(groupKey, activeLayers);
         }
 
-        // 3. Delete all old WChunks for this chunkKey
-        chunkService.deleteAllChunkVersions(wid, chunkKey);
-
-        // 4. For each group: render and save
+        // 3. For each group: render, the old chunks stay available until all are done
         int totalGroups = layerGroupToEpoches.size();
-        int renderedGroups = 0;
+        List<ChunkVersion> versions = new ArrayList<>();
         List<Integer> allRenderedEpoches = new ArrayList<>();
 
         for (var entry : layerGroupToEpoches.entrySet()) {
@@ -158,10 +156,8 @@ public class ChunkUpdateService {
                 continue;
             }
 
-            // Save with epoches assignment
-            chunkService.saveChunkWithEpoches(wid, chunkKey, chunkDataOpt.get(), epoches);
+            versions.add(new ChunkVersion(chunkDataOpt.get(), epoches));
             allRenderedEpoches.addAll(epoches);
-            renderedGroups++;
 
             log.debug(
                     "Rendered chunk for epochs {}: world={} chunk={} layers={} blocks={}",
@@ -174,6 +170,9 @@ public class ChunkUpdateService {
                             : 0);
         }
 
+        // 4. Replace the old chunks
+        chunkService.replaceChunkVersions(wid, chunkKey, versions);
+
         // Publish update event with affected epoches so listeners can filter by session epoch
         publishChunkUpdate(worldId, chunkKey, null, allRenderedEpoches);
 
@@ -181,7 +180,7 @@ public class ChunkUpdateService {
                 "Regenerated chunk with epochs: world={} chunk={} groups={}/{} epochs={}",
                 worldId,
                 chunkKey,
-                renderedGroups,
+                versions.size(),
                 totalGroups,
                 epochMetas.size());
 

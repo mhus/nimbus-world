@@ -112,7 +112,8 @@ public class WChunkService implements StorageProvider {
     @Transactional(readOnly = true)
     public Optional<WChunk> find(WorldId worldId, String chunkKey, int epoch) {
         var lookupWorld = worldId.toBaseWorldId();
-        return repository.findByWorldIdAndChunkAndEpochesContaining(lookupWorld.getId(), chunkKey, epoch);
+        return repository.findFirstByWorldIdAndChunkAndEpochesContainingOrderByUpdatedAtDesc(
+                lookupWorld.getId(), chunkKey, epoch);
     }
 
     /**
@@ -127,8 +128,8 @@ public class WChunkService implements StorageProvider {
         var lookupWorld = worldId.toBaseWorldId();
 
         // Try epoch-specific chunk first
-        Optional<WChunk> chunkOpt =
-                repository.findByWorldIdAndChunkAndEpochesContaining(lookupWorld.getId(), chunkKey, epoch);
+        Optional<WChunk> chunkOpt = repository.findFirstByWorldIdAndChunkAndEpochesContainingOrderByUpdatedAtDesc(
+                lookupWorld.getId(), chunkKey, epoch);
 
         if (chunkOpt.isPresent()) {
             WChunk entity = chunkOpt.get();
@@ -184,7 +185,8 @@ public class WChunkService implements StorageProvider {
         var lookupWorld = worldId.toBaseWorldId();
 
         WChunk chunk = repository
-                .findByWorldIdAndChunkAndEpochesContaining(lookupWorld.getId(), chunkKey, epoch)
+                .findFirstByWorldIdAndChunkAndEpochesContainingOrderByUpdatedAtDesc(
+                        lookupWorld.getId(), chunkKey, epoch)
                 .orElse(null);
 
         if (chunk == null || chunk.getStorageId() == null) {
@@ -518,7 +520,7 @@ public class WChunkService implements StorageProvider {
         String wid = worldId.toBaseWorldId().getId();
 
         WChunk chunk = repository
-                .findByWorldIdAndChunkAndEpochesContaining(wid, chunkKey, epoch)
+                .findFirstByWorldIdAndChunkAndEpochesContainingOrderByUpdatedAtDesc(wid, chunkKey, epoch)
                 .orElse(null);
         if (chunk == null) {
             return false; // already absent for this epoch
@@ -585,8 +587,45 @@ public class WChunkService implements StorageProvider {
     }
 
     /**
+     * A rendered version of a chunk.
+     *
+     * @param epoches epochs the data is valid for
+     */
+    public record ChunkVersion(ChunkData data, List<Integer> epoches) {}
+
+    /**
+     * Replace all epoch variants of a chunk. The new ones are saved before the old ones are deleted, a reader
+     * finds one of them at any time. If saving fails the old ones stay.
+     *
+     * @param versions new versions, the chunk is deleted if there are none
+     */
+    @Transactional
+    public void replaceChunkVersions(WorldId worldId, String chunkKey, List<ChunkVersion> versions) {
+        if (versions.isEmpty()) {
+            deleteAllChunkVersions(worldId, chunkKey);
+            return;
+        }
+        List<WChunk> oldVersions = findAll(worldId, chunkKey);
+        for (ChunkVersion version : versions) {
+            saveChunkWithEpoches(worldId, chunkKey, version.data(), version.epoches());
+        }
+        for (WChunk old : oldVersions) {
+            repository.delete(old);
+            if (old.getStorageId() != null) {
+                safeDeleteExternal(storageService, old.getStorageId());
+            }
+        }
+        log.debug(
+                "Replaced {} chunk versions by {}: chunkKey={} world={}",
+                oldVersions.size(),
+                versions.size(),
+                chunkKey,
+                worldId.getId());
+    }
+
+    /**
      * Delete all epoch variants of a chunk.
-     * Used before re-rendering a chunk with new epoch groupings.
+     * To render a chunk again use {@link #replaceChunkVersions}, readers would miss it in the meantime.
      */
     @Transactional
     public void deleteAllChunkVersions(WorldId worldId, String chunkKey) {
