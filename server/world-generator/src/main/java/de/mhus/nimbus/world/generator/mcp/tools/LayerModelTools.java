@@ -313,7 +313,9 @@ public class LayerModelTools implements McpToolBean {
 
     @Tool(
             name = "touch_layer_model",
-            description = "Touch a layer model to recalculate sizeX/sizeY/sizeZ from actual block positions")
+            description =
+                    "Recalculate the size of a layer model and write its blocks into the world again, e.g. after the "
+                            + "prefab it references was changed")
     public Map<String, Object> touchLayerModel(
             @ToolParam(description = "World ID") String worldId,
             @ToolParam(description = "Layer ID (must be MODEL type)") String layerId,
@@ -344,13 +346,14 @@ public class LayerModelTools implements McpToolBean {
         }
 
         int touched = 0;
+        int chunks = 0;
         if (!Strings.isBlank(modelName)) {
             Optional<WLayerModel> modelOpt =
                     layerService.findModelByLayerDataIdAndName(layer.getLayerDataId(), modelName);
             if (modelOpt.isEmpty()) {
                 throw new McpToolException("model not found: " + modelName);
             }
-            layerService.saveModel(modelOpt.get());
+            chunks = transferToTerrain(layerService.saveModel(modelOpt.get()));
             touched = 1;
         } else {
             // Load only IDs first to avoid heavy memory load, then process one by one
@@ -358,13 +361,13 @@ public class LayerModelTools implements McpToolBean {
             for (String modelId : modelIds) {
                 Optional<WLayerModel> modelOpt = layerService.loadModelById(modelId);
                 if (modelOpt.isPresent()) {
-                    layerService.saveModel(modelOpt.get());
+                    chunks += transferToTerrain(layerService.saveModel(modelOpt.get()));
                     touched++;
                 }
             }
         }
 
-        return Map.of("touched", touched, "layerId", layerId);
+        return Map.of("touched", touched, "chunks", chunks, "layerId", layerId);
     }
 
     /**
