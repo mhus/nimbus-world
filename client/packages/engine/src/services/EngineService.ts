@@ -27,6 +27,7 @@ import { CloudsService } from './CloudsService';
 import { HorizonGradientService } from './HorizonGradientService';
 import { PrecipitationService } from './PrecipitationService';
 import { IlluminationService } from './IlluminationService';
+import { AdaptiveQuality } from './AdaptiveQuality';
 import { WebInputController } from '../input/WebInputController';
 import { TouchController } from '../input/TouchController';
 import { RENDERING_GROUPS } from '../config/renderingGroups';
@@ -81,6 +82,16 @@ export class EngineService {
   private static readonly IDLE_SCALING_LEVEL = 5;
   private isIdleQualityReduced: boolean = false;
   private idleQualityEnabled: boolean = true;
+  // Quality reduction while the picture stutters
+  private static readonly STUTTER_REDUCTIONS = [
+    { waterRefresh: 1, shadowRefreshRate: 1, scaling: 1 },
+    { waterRefresh: 2, shadowRefreshRate: 4, scaling: 1 },
+    { waterRefresh: 4, shadowRefreshRate: 0, scaling: 1 },
+    { waterRefresh: 4, shadowRefreshRate: 0, scaling: 2 },
+  ] as const;
+  private readonly adaptiveQuality = new AdaptiveQuality();
+  private adaptiveQualityEnabled: boolean = true;
+
   private lastCameraYaw: number = 0;
   private lastCameraPitch: number = 0;
   private lastActivityTime: number = Date.now();
@@ -446,6 +457,9 @@ export class EngineService {
         // Idle quality reduction
         this.updateIdleQuality();
 
+        // Quality reduction while the picture stutters
+        this.updateAdaptiveQuality(deltaTime * 1000, currentTime);
+
         // Render scene
         this.scene!.render();
       } catch (error) {
@@ -528,6 +542,7 @@ export class EngineService {
    * Apply settings properties from user settings.
    * screenQuality (0-10): 0 = highest quality (scaling 0.5), 5 = normal (1), 10 = lowest (5)
    * screenQualityIdle (true/false): enable/disable idle quality reduction
+   * screenQualityAdaptive (true/false): enable/disable quality reduction while the picture stutters
    * viewRange (2-4): chunk view distance
    */
   private applySettingsProperties(properties: Record<string, string>): void {
@@ -539,9 +554,7 @@ export class EngineService {
           ? 0.5 + (quality / 5) * 0.5  // 0→0.5, 5→1.0
           : 1 + ((quality - 5) / 5) * 4; // 5→1.0, 10→5.0
         this.appContext.defaultHardwareScaling = scalingLevel;
-        if (this.engine && !this.isIdleQualityReduced) {
-          this.engine.setHardwareScalingLevel(scalingLevel);
-        }
+        this.applyHardwareScaling();
         logger.info('Screen quality applied from settings', { quality, scalingLevel });
       }
     }
@@ -550,11 +563,19 @@ export class EngineService {
       this.idleQualityEnabled = properties.screenQualityIdle === 'true';
       // If idle reduction is disabled and currently reduced, restore immediately
       if (!this.idleQualityEnabled && this.isIdleQualityReduced && this.engine) {
-        this.engine.setHardwareScalingLevel(this.appContext.defaultHardwareScaling);
         this.isIdleQualityReduced = false;
+        this.applyHardwareScaling();
         logger.info('Idle quality reduction disabled, quality restored');
       }
       logger.debug('Idle quality reduction setting', { enabled: this.idleQualityEnabled });
+    }
+
+    if (properties.screenQualityAdaptive !== undefined) {
+      this.adaptiveQualityEnabled = properties.screenQualityAdaptive === 'true';
+      if (!this.adaptiveQualityEnabled) {
+        this.adaptiveQuality.reset();
+        this.applyAdaptiveQuality();
+      }
     }
 
     // Note: viewRange is read at startup via ChunkService config, not dynamically changeable yet
@@ -590,15 +611,58 @@ export class EngineService {
     const idleMs = now - this.lastActivityTime;
 
     if (!this.isIdleQualityReduced && idleMs >= EngineService.IDLE_TIMEOUT_MS) {
-      this.engine.setHardwareScalingLevel(EngineService.IDLE_SCALING_LEVEL);
       this.isIdleQualityReduced = true;
+      this.applyHardwareScaling();
       logger.info('Idle quality reduction activated', { scalingLevel: EngineService.IDLE_SCALING_LEVEL });
     } else if (this.isIdleQualityReduced && idleMs < EngineService.IDLE_TIMEOUT_MS) {
-      const defaultScaling = this.appContext.defaultHardwareScaling;
-      this.engine.setHardwareScalingLevel(defaultScaling);
       this.isIdleQualityReduced = false;
-      logger.info('Quality restored after activity', { scalingLevel: defaultScaling });
+      this.applyHardwareScaling();
+      logger.info('Quality restored after activity', {
+        scalingLevel: this.engine.getHardwareScalingLevel(),
+      });
     }
+  }
+
+  /**
+   * Reduce the quality for a while if the picture stutters
+   *
+   * @param frameMs Time since the last frame
+   * @param now Current time in ms
+   */
+  private updateAdaptiveQuality(frameMs: number, now: number): void {
+    if (!this.adaptiveQualityEnabled) return;
+
+    // Idle has its own reduction, nobody sees the stutter
+    if (this.isIdleQualityReduced) {
+      this.adaptiveQuality.resetWindow();
+      return;
+    }
+
+    if (this.adaptiveQuality.addFrame(frameMs, now)) {
+      this.applyAdaptiveQuality();
+      logger.info('Quality adapted to the frame rate', {
+        reductionLevel: this.adaptiveQuality.level,
+      });
+    }
+  }
+
+  private applyAdaptiveQuality(): void {
+    const reduction = EngineService.STUTTER_REDUCTIONS[this.adaptiveQuality.level];
+    this.renderService?.setWaterRefreshReduction(reduction.waterRefresh);
+    this.environmentService?.setShadowRefreshRate(reduction.shadowRefreshRate);
+    this.applyHardwareScaling();
+  }
+
+  /**
+   * Set the resolution from the user setting and the active reductions
+   */
+  private applyHardwareScaling(): void {
+    const reduction = EngineService.STUTTER_REDUCTIONS[this.adaptiveQuality.level];
+    this.engine?.setHardwareScalingLevel(
+      this.isIdleQualityReduced
+        ? EngineService.IDLE_SCALING_LEVEL
+        : this.appContext.defaultHardwareScaling * reduction.scaling
+    );
   }
 
   /**

@@ -213,6 +213,9 @@ export class EnvironmentService {
   // Shadow system
   private shadowGenerator: ShadowGenerator | CascadedShadowGenerator | null = null;
   private shadowEnabled: boolean = false;
+
+  // Shadows are drawn every n-th frame, 0 = not at all
+  private shadowRefreshRate: number = 1;
   private shadowQuality: 'low' | 'medium' | 'high' = 'low';
   private shadowMaxDistance: number = 50;
 
@@ -589,6 +592,7 @@ export class EnvironmentService {
       cascadedGen.splitFrustum();
 
       this.setShadowDistance(distance);
+      this.applyShadowRefreshRate();
 
       logger.debug('Shadow system initialized', {
         type: 'CascadedShadowGenerator',
@@ -664,6 +668,8 @@ export class EnvironmentService {
         // Set shadow min/max Z for better shadow quality
         this.sunLight.shadowMinZ = 1;
         this.sunLight.shadowMaxZ = 200;
+
+        this.applyShadowRefreshRate();
 
         logger.debug('Shadow generator created successfully', { quality, mapSize });
       } catch (error) {
@@ -801,6 +807,7 @@ export class EnvironmentService {
 
     // Apply quality settings
     this.applyShadowQualitySettings(quality);
+    this.applyShadowRefreshRate();
     this.shadowQuality = quality;
 
     logger.debug('Shadow quality set', { quality });
@@ -865,6 +872,26 @@ export class EnvironmentService {
       lambda,
       numCascades,
     };
+  }
+
+  /**
+   * Set how often the shadows are drawn, to save render time
+   *
+   * @param rate Every n-th frame, 0 = no shadows
+   */
+  setShadowRefreshRate(rate: number): void {
+    this.shadowRefreshRate = rate;
+    this.applyShadowRefreshRate();
+  }
+
+  private applyShadowRefreshRate(): void {
+    const shadowMap = this.shadowGenerator?.getShadowMap();
+    if (!shadowMap || !this.sunLight) return;
+
+    this.sunLight.shadowEnabled = this.shadowRefreshRate > 0;
+    if (this.shadowRefreshRate > 0) {
+      shadowMap.refreshRate = this.shadowRefreshRate;
+    }
   }
 
   /**

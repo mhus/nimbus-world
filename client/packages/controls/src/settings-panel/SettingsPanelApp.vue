@@ -116,6 +116,11 @@
             :value="getProperty('screenQualityIdle', 'true')"
             @update="setProperty('screenQualityIdle', $event)"
           />
+          <ToggleSetting
+            label="Qualitaet bei Ruckeln reduzieren"
+            :value="getProperty('screenQualityAdaptive', 'true')"
+            @update="setProperty('screenQualityAdaptive', $event)"
+          />
           <SelectSetting
             label="Sichtweite"
             :value="getProperty('viewRange', '3')"
