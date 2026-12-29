@@ -25,6 +25,7 @@ import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -171,6 +172,66 @@ class GroundEditServiceTest {
     }
 
     @Test
+    void turnsAStepIntoASlopeWithoutGaps() {
+        ground((x, z) -> x < 5 ? 60 : 61);
+
+        service.drawPath(WORLD, path(2, 10, 8, 10).width(1).build());
+
+        Map<Vector3Int, LayerBlock> blocks = draftedBlocks();
+        // Top corners: y of (-x -z), (+x -z), (+x +z), (-x +z)
+        assertThat(topOffsets(blocks.get(vector(4, 60, 10)))).containsExactly(0f, 0.5f, 0.5f, 0f);
+        assertThat(topOffsets(blocks.get(vector(5, 61, 10)))).containsExactly(-0.5f, 0f, 0f, -0.5f);
+        // The ground next to the path follows at the shared corner only
+        assertThat(blocks.get(vector(4, 60, 9)).getBlock().getBlockTypeId()).isEqualTo("grass");
+        assertThat(topOffsets(blocks.get(vector(4, 60, 9)))).containsExactly(0f, 0f, 0.5f, 0f);
+        assertThat(topOffsets(blocks.get(vector(5, 61, 11)))).containsExactly(-0.5f, 0f, 0f, 0f);
+        assertThat(blocks.get(vector(3, 60, 10)).getBlock().getOffsets()).isNull();
+    }
+
+    @Test
+    void straightensASurfaceThatIsCovered() {
+        List<LayerBlock> uneven = new ArrayList<>();
+        for (int x = 0; x < SIZE; x++) {
+            for (int z = 0; z < SIZE; z++) {
+                LayerBlock block = block(x, 60, z, "grass");
+                block.getBlock().setOffsets(Collections.nCopies(24, -0.2f));
+                uneven.add(block);
+            }
+        }
+        chunk("ground", uneven);
+
+        service.drawPath(
+                WORLD,
+                PathRequest.builder()
+                        .points(List.of(new PathPoint(2, null, 10), new PathPoint(8, 63, 10)))
+                        .width(1)
+                        .block("road")
+                        .build());
+
+        LayerBlock covered = draftedBlocks().get(vector(8, 60, 10));
+        assertThat(covered.getBlock().getBlockTypeId()).isEqualTo("grass");
+        assertThat(covered.getBlock().getOffsets()).isNull();
+    }
+
+    @Test
+    void staysLevelBelowBuildings() {
+        ground((x, z) -> x < 5 ? 60 : 61);
+        chunk("structures", List.of(block(5, 62, 11, "wall")));
+
+        service.drawPath(WORLD, path(2, 10, 8, 10).width(1).build());
+
+        assertThat(topOffsets(draftedBlocks().get(vector(4, 60, 10)))).containsExactly(0f, 0.5f, 0f, 0f);
+    }
+
+    @Test
+    void neverMovesACornerBelowAHigherNeighbour() {
+        assertThat(GroundSmoothing.offset(61, List.of(60, 60, 61, 62))).isZero();
+        assertThat(GroundSmoothing.offset(61, List.of(58, 58, 61, 62))).isZero();
+        assertThat(GroundSmoothing.offset(62, List.of(58, 58, 61, 62))).isEqualTo(-0.5);
+        assertThat(GroundSmoothing.offset(60, List.of(60, 61, 61, 61))).isEqualTo(0.5);
+    }
+
+    @Test
     void avoidsWaterAndRefusesWhatIsNotPossible() {
         Map<GroundColumn, GroundLevel> river = new HashMap<>();
         for (int z = 0; z < SIZE; z++) {
@@ -225,6 +286,18 @@ class GroundEditServiceTest {
     private Map<Vector3Int, String> drafted() {
         verify(draftService).write(any(), eq(0), isNull(), drafted.capture());
         return byPosition(drafted.getValue());
+    }
+
+    private Map<Vector3Int, LayerBlock> draftedBlocks() {
+        verify(draftService).write(any(), eq(0), isNull(), drafted.capture());
+        Map<Vector3Int, LayerBlock> blocks = new HashMap<>();
+        drafted.getValue().forEach(block -> blocks.put(block.getBlock().getPosition(), block));
+        return blocks;
+    }
+
+    private static List<Float> topOffsets(LayerBlock block) {
+        List<Float> offsets = block.getBlock().getOffsets();
+        return List.of(offsets.get(13), offsets.get(16), offsets.get(19), offsets.get(22));
     }
 
     private static Map<Vector3Int, String> byPosition(Collection<LayerBlock> blocks) {

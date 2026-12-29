@@ -6,6 +6,7 @@ import de.mhus.nimbus.generated.types.ChunkData;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.service.ExecutionService;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.layer.FaceVisibilityService;
 import de.mhus.nimbus.world.shared.layer.WEditCache;
 import de.mhus.nimbus.world.shared.layer.WEditCacheService;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
@@ -39,6 +40,7 @@ public class ChunkSenderService {
 
     private final WChunkService chunkService;
     private final WEditCacheService editCacheService;
+    private final FaceVisibilityService faceVisibilityService;
     private final WProgressService progressService;
     private final ExecutionService executionService;
     private final ObjectMapper objectMapper;
@@ -301,7 +303,8 @@ public class ChunkSenderService {
      * 1. Decompressing chunk if compressed (ChunkData.c)
      * 2. Overlaying blocks from WEditCache
      * 3. Removing blocks marked as AIR in overlay
-     * 4. Setting ChunkData.c = null (send uncompressed)
+     * 4. Recalculating the visible faces, drafts can uncover faces of the blocks around them
+     * 5. Setting ChunkData.c = null (send uncompressed)
      *
      * @param worldId World ID
      * @param chunkData ChunkData to modify
@@ -365,6 +368,8 @@ public class ChunkSenderService {
 
             // Rebuild block list
             chunkData.setBlocks(new ArrayList<>(blockIndex.values()));
+            faceVisibilityService.apply(
+                    chunkData.getBlocks(), chunkData.getCx(), chunkData.getCz(), chunkData.getSize(), worldId);
 
             // IMPORTANT: Set c = null to send uncompressed
             chunkData.setC(null);

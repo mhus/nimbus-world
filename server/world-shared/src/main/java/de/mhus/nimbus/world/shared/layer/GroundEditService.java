@@ -234,7 +234,10 @@ public class GroundEditService {
         return new EditResult(layer.getName(), draftEpoch, terrain.changes().size(), removed, remove.size() - removed);
     }
 
-    /** Draft a path that is embedded in the ground and climbs one block per step at most. */
+    /**
+     * Draft a path that is embedded in the ground and climbs one block per step at most.
+     * Its steps and its transition to the ground next to it become slopes.
+     */
     public PathResult drawPath(String worldId, PathRequest request) {
         requireValid(request);
         WLayer layer = requireGroundLayer(worldId, request.layer(), request.epoch());
@@ -273,6 +276,7 @@ public class GroundEditService {
                         vector(column.x(), surface.y(), column.z()),
                         surface.edge() ? request.edge() : request.block(),
                         null)));
+        new GroundSmoothing(terrain).smooth(surfaces.keySet());
         if (!request.preview()) {
             draftService.write(layer, epoch, null, terrain.changes());
         }
