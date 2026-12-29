@@ -1,8 +1,8 @@
 import { GlowLayer } from '@babylonjs/core';
 import { getLogger } from '@nimbus/shared';
-import type { Scene } from '@babylonjs/core';
-import type { Mesh } from '@babylonjs/core';
+import type { Color4, Material, Mesh, Scene, StandardMaterial } from '@babylonjs/core';
 import type { AppContext } from '../AppContext';
+import { RENDERING_GROUPS } from '../config/renderingGroups';
 
 const logger = getLogger('IlluminationService');
 
@@ -13,6 +13,7 @@ const logger = getLogger('IlluminationService');
  * - Creates and manages scene-wide GlowLayer
  * - Tracks meshes with illumination modifiers
  * - Applies selective glow to illuminated blocks
+ * - The rest of the world is drawn black into the glow map, so walls hide the glow behind them
  */
 export class IlluminationService {
   private scene: Scene;
@@ -37,12 +38,37 @@ export class IlluminationService {
     this.glowLayer = new GlowLayer('illuminationGlow', this.scene, {
       mainTextureRatio: 0.5, // Half resolution for performance
       blurKernelSize: 32, // Glow spread amount
+      renderingGroupId: RENDERING_GROUPS.WORLD, // Sky, sun and overlays neither glow nor hide
     });
+
+    // No included-only meshes: they would remove everything else from the glow map,
+    // also what is in front of the light
+    this.glowLayer.customEmissiveColorSelector = (mesh, _subMesh, material, result) =>
+      this.selectGlowColor(mesh as Mesh, material, result);
+
+    // Nothing to draw until the first mesh is registered
+    this.glowLayer.isEnabled = false;
 
     // Configure glow intensity
     this.glowLayer.intensity = 1.0;
 
     logger.info('IlluminationService initialized with GlowLayer');
+  }
+
+  private selectGlowColor(mesh: Mesh, material: Material, result: Color4): void {
+    const { emissiveColor, emissiveTexture } = material as StandardMaterial;
+    if (this.illuminatedMeshes.has(mesh) && emissiveColor) {
+      const level = emissiveTexture?.level ?? 1;
+      result.set(
+        emissiveColor.r * level,
+        emissiveColor.g * level,
+        emissiveColor.b * level,
+        material.alpha
+      );
+      return;
+    }
+    // Black hides the glow behind it, transparent things like glass and water let it through
+    result.set(0, 0, 0, material.needAlphaBlendingForMesh(mesh) ? 0 : 1);
   }
 
   /**
@@ -53,13 +79,11 @@ export class IlluminationService {
    * @param intensity Glow intensity (0-1)
    */
   registerMesh(mesh: Mesh, color: string, intensity: number = 1.0): void {
-    if (!this.glowLayer) return;
+    if (!this.glowLayer || this.illuminatedMeshes.has(mesh)) return;
 
-    // Add mesh to glow layer (selective rendering)
-    this.glowLayer.addIncludedOnlyMesh(mesh);
-
-    // Track for cleanup
     this.illuminatedMeshes.add(mesh);
+    mesh.onDisposeObservable.addOnce(() => this.unregisterMesh(mesh));
+    this.glowLayer.isEnabled = true;
 
     logger.info('Mesh registered for illumination', {
       meshName: mesh.name,
@@ -74,8 +98,8 @@ export class IlluminationService {
   unregisterMesh(mesh: Mesh): void {
     if (!this.glowLayer) return;
 
-    this.glowLayer.removeIncludedOnlyMesh(mesh);
     this.illuminatedMeshes.delete(mesh);
+    this.glowLayer.isEnabled = this.illuminatedMeshes.size > 0;
   }
 
   /**
