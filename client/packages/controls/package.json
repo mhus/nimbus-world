@@ -25,7 +25,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.2.1",
-    "@vitejs/plugin-vue": "^6.0.9",
+    "@vitejs/plugin-vue": "^6.1.2",
     "babylonjs-gltf2interface": "^9.31.0",
     "daisyui": "^5.7.38",
     "postcss": "^8.5.29",
