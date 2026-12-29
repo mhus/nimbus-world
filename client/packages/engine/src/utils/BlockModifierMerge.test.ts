@@ -75,3 +75,30 @@ describe('BlockModifierMerge effect normalization', () => {
     expect(textureEffect(blockType({ textures: { '0': { path: 'x.png', effect: 'NOPE' } } }))).toBeUndefined();
   });
 });
+
+describe('BlockModifierMerge placement defaults', () => {
+  beforeEach(() => {
+    clearModifierCache();
+  });
+
+  it('applies offsets and rotation of the type to every block, not only to the first one', () => {
+    const type = blockType({ offsets: [0, 0.5, 0], rotation: { x: 0, y: 90 } });
+    const first = block();
+    const second = block();
+
+    mergeBlockModifier(appContext, first, type);
+    mergeBlockModifier(appContext, second, type);
+
+    expect(first.offsets).toEqual([0, 0.5, 0]);
+    expect(second.offsets).toEqual([0, 0.5, 0]);
+    expect(second.rotation).toEqual({ x: 0, y: 90 });
+  });
+
+  it('keeps the offsets of the block', () => {
+    const own = { ...block(), offsets: [0, 0.2, 0] } as unknown as Block;
+
+    mergeBlockModifier(appContext, own, blockType({ offsets: [0, 0.5, 0] }));
+
+    expect(own.offsets).toEqual([0, 0.2, 0]);
+  });
+});

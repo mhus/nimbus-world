@@ -243,40 +243,32 @@ export function mergeBlockModifier(
   // If no instance modifiers, check cache
   if (!hasInstanceModifiers) {
     const cacheKey = `${blockType.name}:${status}`;
-    const cached = modifierCache.get(cacheKey);
-    if (cached) {
-      return cached; // Return cached result
+    let result = modifierCache.get(cacheKey);
+    if (!result) {
+      result = performModifierMerge(blockType, status, null);
+      modifierCache.set(cacheKey, result);
     }
-
-    // Not in cache - compute and cache
-    const result = performModifierMerge(blockType, status, null);
-    modifierCache.set(cacheKey, result);
-
-    // overwrite from currentModifier to block if set
-    // IMPORTANT: Only overwrite if block value is not already set (block has priority over modifier)
-    if (result.visibility?.offsets && result.visibility.offsets.length > 0 && !block.offsets) {
-      block.offsets = result.visibility.offsets;
-    }
-    if (result.visibility?.rotation && !block.rotation) {
-      block.rotation = result.visibility.rotation;
-    }
-
+    applyPlacementDefaults(block, result);
     return result;
   }
 
   // Block has custom modifiers - must merge each time (cannot cache)
   const result = performModifierMerge(blockType, status, block.modifiers ?? null);
-
-  // overwrite from currentModifier to block if set
-  // IMPORTANT: Only overwrite if block value is not already set (block has priority over modifier)
-  if (result.visibility?.offsets && result.visibility.offsets.length > 0 && !block.offsets) {
-    block.offsets = result.visibility.offsets;
-  }
-  if (result.visibility?.rotation && !block.rotation) {
-    block.rotation = result.visibility.rotation;
-  }
-
+  applyPlacementDefaults(block, result);
   return result;
+}
+
+/**
+ * Take offsets and rotation of the modifier for a block without its own ones.
+ * Needed for each block, also if the modifier itself comes from the cache.
+ */
+function applyPlacementDefaults(block: Block, modifier: BlockModifier): void {
+  if (modifier.visibility?.offsets && modifier.visibility.offsets.length > 0 && !block.offsets) {
+    block.offsets = modifier.visibility.offsets;
+  }
+  if (modifier.visibility?.rotation && !block.rotation) {
+    block.rotation = modifier.visibility.rotation;
+  }
 }
 
 /**

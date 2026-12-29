@@ -375,9 +375,16 @@ export class StairRenderer extends BlockRenderer {
       corner3[0], corner3[1], corner3[2]
     );
 
-    // Add 4 normals
+    // Add 4 normals, turned with the block: an upside-down stair would be lit from below otherwise
+    const rotation = block.rotation;
+    const turned = rotation?.x || rotation?.y
+      ? Vector3.TransformNormal(
+          new Vector3(normal[0], normal[1], normal[2]),
+          Matrix.RotationYawPitchRoll((rotation.y ?? 0) * Math.PI / 180, (rotation.x ?? 0) * Math.PI / 180, 0)
+        )
+      : new Vector3(normal[0], normal[1], normal[2]);
     for (let i = 0; i < 4; i++) {
-      faceData.normals.push(normal[0], normal[1], normal[2]);
+      faceData.normals.push(turned.x, turned.y, turned.z);
     }
 
     // Add 4 UV coordinates
