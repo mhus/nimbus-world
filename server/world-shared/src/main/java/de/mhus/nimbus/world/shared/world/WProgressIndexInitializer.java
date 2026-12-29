@@ -31,7 +31,8 @@ import org.springframework.stereotype.Component;
  * at the same moment, and both callers would win their claim on their own copy.
  *
  * The index is created here instead of via {@code @CompoundIndex} because automatic index
- * creation is disabled (Spring Data default), so annotations on the entity have no effect.
+ * creation is disabled (Spring Data default), annotations on the entity only lead to indexes
+ * for searching, see {@link de.mhus.nimbus.shared.database.SearchIndexInitializer}.
  * It is partial: only documents of the shared player take part, real player progress is
  * untouched and may keep as many documents per type as it likes.
  *
