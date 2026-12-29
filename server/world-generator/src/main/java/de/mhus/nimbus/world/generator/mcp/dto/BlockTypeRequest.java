@@ -15,7 +15,10 @@ public record BlockTypeRequest(
 
         @ToolParam(required = false) BlockTypeType type,
 
-        @ToolParam(description = "e.g. CUBE, CROSS for plants, STAIR, GLASS", required = false)
+        @ToolParam(
+                description =
+                        "e.g. CUBE, CROSS for plants, STAIR, GLASS. FENCE, POST_WALL and PANE connect to their neighbors",
+                required = false)
         Shape shape,
 
         @ToolParam(

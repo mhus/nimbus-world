@@ -94,6 +94,15 @@ export enum Shape {
 
   /** Bush (multiple intersecting planes for foliage) */
   BUSH = 29,
+
+  /** Post with two rails to each neighbor it connects to */
+  FENCE = 30,
+
+  /** Thick post with a low wall to each neighbor it connects to */
+  POST_WALL = 31,
+
+  /** Thin pane or bars to each neighbor it connects to */
+  PANE = 32,
 }
 
 /**
@@ -130,4 +139,7 @@ export const ShapeNames: Record<Shape, string> = {
   [Shape.WALL]: 'wall',
   [Shape.ITEM]: 'item',
   [Shape.BUSH]: 'bush',
+  [Shape.FENCE]: 'fence',
+  [Shape.POST_WALL]: 'post_wall',
+  [Shape.PANE]: 'pane',
 };

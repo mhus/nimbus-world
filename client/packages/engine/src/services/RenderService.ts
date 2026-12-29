@@ -29,6 +29,8 @@ import { BillboardRenderer } from '../rendering/BillboardRenderer';
 import { ItemRenderer } from '../rendering/ItemRenderer';
 import { SpriteRenderer } from '../rendering/SpriteRenderer';
 import { ThinInstancesRenderer } from '../rendering/ThinInstancesRenderer';
+import { ConnectedRenderer } from '../rendering/ConnectedRenderer';
+import { hasConnectingBlockAtBorder, SIDES } from '../rendering/blockConnections';
 import { FlameRenderer } from '../rendering/FlameRenderer';
 import { OceanRenderer } from '../rendering/OceanRenderer';
 import { BushRenderer } from '../rendering/BushRenderer';
@@ -114,6 +116,7 @@ export class RenderService {
   private flameRenderer: FlameRenderer;
   private oceanRenderer: OceanRenderer;
   private bushRenderer: BushRenderer;
+  private connectedRenderer: ConnectedRenderer;
   private waterRenderer: WaterRenderer;
   private campfireRenderer: CampfireRenderer;
   private wireframeRenderer: WireframeRenderer;
@@ -162,6 +165,9 @@ export class RenderService {
     this.flameRenderer = new FlameRenderer();
     this.oceanRenderer = new OceanRenderer();
     this.bushRenderer = new BushRenderer(textureAtlas);
+    this.connectedRenderer = new ConnectedRenderer(textureAtlas, (x, y, z) =>
+      this.appContext.services.chunk?.getBlockAt(x, y, z)
+    );
     this.waterRenderer = new WaterRenderer(textureAtlas);
     this.campfireRenderer = new CampfireRenderer();
     this.wireframeRenderer = new WireframeRenderer();
@@ -215,6 +221,7 @@ export class RenderService {
     const cz = clientChunk.cz;
 
     logger.debug('Chunk loaded, rendering', { cx, cz });
+    this.refreshConnectionsOfNeighbors(cx, cz);
 
     this.renderChunk(clientChunk).catch((error) => {
       ExceptionHandler.handle(error, 'RenderService.onChunkLoaded', {
@@ -233,12 +240,35 @@ export class RenderService {
 
     logger.debug('Chunk updated, re-rendering', { cx, cz, blockCount: clientChunk.blocks.size });
 
+    this.refreshConnectionsOfNeighbors(cx, cz);
+    this.redrawChunk(clientChunk);
+  }
+
+  /**
+   * Fences, walls and panes at the border of a neighbor chunk connect to blocks of this one,
+   * which may have been missing or different when they were drawn.
+   */
+  private refreshConnectionsOfNeighbors(cx: number, cz: number): void {
+    const chunkSize = this.appContext.worldInfo?.chunkSize || 32;
+    for (const side of SIDES) {
+      const neighbor = this.appContext.services.chunk?.getChunk(cx + side.x, cz + side.z);
+      if (neighbor && hasConnectingBlockAtBorder(neighbor.blocks.values(), side, chunkSize)) {
+        this.redrawChunk(neighbor);
+      }
+    }
+  }
+
+  /** Draw a chunk again with its current ClientBlocks */
+  private redrawChunk(clientChunk: ClientChunk): void {
+    const cx = clientChunk.cx;
+    const cz = clientChunk.cz;
+
     // Remove old mesh first
     this.unloadChunk(cx, cz);
 
     // Re-render chunk with updated ClientBlocks
     this.renderChunk(clientChunk).catch((error) => {
-      ExceptionHandler.handle(error, 'RenderService.onChunkUpdated', {
+      ExceptionHandler.handle(error, 'RenderService.redrawChunk', {
         cx,
         cz,
       });
@@ -689,6 +719,10 @@ export class RenderService {
         return this.oceanRenderer;
       case Shape.BUSH:
         return this.bushRenderer;
+      case Shape.FENCE:
+      case Shape.POST_WALL:
+      case Shape.PANE:
+        return this.connectedRenderer;
       case Shape.WATER:
         return this.waterRenderer;
       case Shape.CAMPFIRE:

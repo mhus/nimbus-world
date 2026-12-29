@@ -3174,7 +3174,7 @@
     "interfaces" : [ ],
     "enums" : [ {
       "name" : "Shape",
-      "values" : [ "INVISIBLE", "CUBE", "CROSS", "HASH", "MODEL", "GLASS", "GLASS_FLAT", "FLAT", "SPHERE", "CYLINDER", "WIREFRAME", "STEPS", "STAIR", "BILLBOARD", "SPRITE", "FLAME", "OCEAN", "CAMPFIRE", "OCEAN_MAELSTROM", "RIVER", "RIVER_WATERFALL", "RIVER_WATERFALL_WHIRLPOOL", "WATER", "LAVA", "FOG", "THIN_INSTANCES", "WALL", "FLIPBOX", "ITEM", "BUSH" ],
+      "values" : [ "INVISIBLE", "CUBE", "CROSS", "HASH", "MODEL", "GLASS", "GLASS_FLAT", "FLAT", "SPHERE", "CYLINDER", "WIREFRAME", "STEPS", "STAIR", "BILLBOARD", "SPRITE", "FLAME", "OCEAN", "CAMPFIRE", "OCEAN_MAELSTROM", "RIVER", "RIVER_WATERFALL", "RIVER_WATERFALL_WHIRLPOOL", "WATER", "LAVA", "FOG", "THIN_INSTANCES", "WALL", "FLIPBOX", "ITEM", "BUSH", "FENCE", "POST_WALL", "PANE" ],
       "enumValues" : [ {
         "name" : "INVISIBLE",
         "value" : "0"
@@ -3265,6 +3265,15 @@
       }, {
         "name" : "BUSH",
         "value" : "29"
+      }, {
+        "name" : "FENCE",
+        "value" : "30"
+      }, {
+        "name" : "POST_WALL",
+        "value" : "31"
+      }, {
+        "name" : "PANE",
+        "value" : "32"
       } ]
     } ],
     "classes" : [ ],
