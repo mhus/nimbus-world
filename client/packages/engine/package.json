@@ -33,7 +33,7 @@
     "@babylonjs/core": "^9.31.0",
     "@babylonjs/gui": "^9.25.0",
     "@babylonjs/loaders": "^9.31.0",
-    "@babylonjs/materials": "^9.25.0",
+    "@babylonjs/materials": "^9.40.0",
     "@nimbus/shared": "workspace:*",
     "dotenv": "^18.0.8",
     "fflate": "^0.8.3"

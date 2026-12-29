@@ -97,8 +97,8 @@ importers:
         specifier: ^9.31.0
         version: 9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.31.0)
       '@babylonjs/materials':
-        specifier: ^9.25.0
-        version: 9.27.1(@babylonjs/core@9.31.0)
+        specifier: ^9.40.0
+        version: 9.40.0(@babylonjs/core@9.31.0)
       '@nimbus/shared':
         specifier: workspace:*
         version: link:../shared
@@ -340,8 +340,8 @@ packages:
       '@babylonjs/core': ^9.0.0
       babylonjs-gltf2interface: ^9.0.0
 
-  '@babylonjs/materials@9.27.1':
-    resolution: {integrity: sha512-+/d9xe94nucJC9/z6ZD+pMu12sqYr5M9UmGCoNB0AWMfg5fWitzZNcJDnY3dBXTaahaOWT5qmoTOrzU1Yb50SA==}
+  '@babylonjs/materials@9.40.0':
+    resolution: {integrity: sha512-DP1EtrbTmtLK3yH3ipnWJkUh2Hc/8xPrsNxAcaR7NqgEqMR7bGmcRM9ORBLQ0EwVC/UbNi7K7q60oOjHM5+Gjw==}
     peerDependencies:
       '@babylonjs/core': ^9.0.0
 
@@ -2995,7 +2995,7 @@ snapshots:
       '@babylonjs/core': 9.31.0
       babylonjs-gltf2interface: 9.31.0
 
-  '@babylonjs/materials@9.27.1(@babylonjs/core@9.31.0)':
+  '@babylonjs/materials@9.40.0(@babylonjs/core@9.31.0)':
     dependencies:
       '@babylonjs/core': 9.31.0
 
