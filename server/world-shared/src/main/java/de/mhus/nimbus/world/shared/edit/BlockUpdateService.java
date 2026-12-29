@@ -1,12 +1,17 @@
 package de.mhus.nimbus.world.shared.edit;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.engine.EngineMapper;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.redis.BlockUpdateBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -54,6 +59,47 @@ public class BlockUpdateService {
      */
     public boolean sendBlockUpdate(String worldId, String sessionId, Block block, String meta) {
         return sendBlockUpdate(worldId, sessionId, block, null, meta);
+    }
+
+    /**
+     * Send many block updates of one source, one broadcast for each chunk.
+     *
+     * @param world  World or world instance whose editors get the update
+     * @param blocks Blocks at their world position
+     * @param source Source information, e.g. "layerDataId:modelName"
+     * @return true if all broadcasts were sent
+     */
+    public boolean sendBlockUpdates(WWorld world, Collection<Block> blocks, String source) {
+        Map<String, List<Block>> blocksByChunk = blocks.stream()
+                .collect(Collectors.groupingBy(block -> world.getChunkKey(
+                        block.getPosition().getX(), block.getPosition().getZ())));
+        boolean sent = true;
+        for (List<Block> chunkBlocks : blocksByChunk.values()) {
+            sent &= broadcastChunk(world, chunkBlocks, source);
+        }
+        return sent;
+    }
+
+    private boolean broadcastChunk(WWorld world, List<Block> blocks, String source) {
+        Vector3Int position = blocks.getFirst().getPosition();
+        try {
+            BlockUpdateBroadcastMessage broadcast = BlockUpdateBroadcastMessage.builder()
+                    .worldId(world.getWorldId())
+                    .blockJson(objectMapper.writeValueAsString(blocks))
+                    .targetAudience(BlockUpdateBroadcastMessage.AUDIENCE_EDITOR)
+                    .originatingSessionId("")
+                    .cx(world.getChunkX(position.getX()))
+                    .cz(world.getChunkZ(position.getZ()))
+                    .source(source)
+                    .build();
+            String baseWorldId =
+                    WorldId.unchecked(world.getWorldId()).toBaseWorldId().getId();
+            redisMessaging.publish(baseWorldId, "b.u", objectMapper.writeValueAsString(broadcast));
+            return true;
+        } catch (Exception e) {
+            log.error("Failed to broadcast {} block updates: world={}", blocks.size(), world.getWorldId(), e);
+            return false;
+        }
     }
 
     /**

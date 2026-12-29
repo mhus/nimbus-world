@@ -14,6 +14,8 @@ spring:
           Start with workspace_set to select the world, then omit worldId in all other tools.
           Documents are addressed by path 'collection/name'. For long documents use doc_outline or
           doc_grep first and doc_read for the lines you need; change them with doc_edit.
+          Blocks set with model_place and model_edit_blocks are drafts that only editors see. Let the user
+          look at them and call draft_commit only when asked to.
   mongodb:
     uri: ${MONGODB_URI:mongodb://root:example@localhost:27017/world?authSource=admin}
     database: world

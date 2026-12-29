@@ -177,7 +177,8 @@ public class ChunkTools implements McpToolBean {
         }
 
         // Check EditCache for uncommitted edits
-        List<WEditCache> editCacheEntries = editCacheService.findByWorldIdAndPosition(worldId, x, y, z);
+        List<WEditCache> editCacheEntries = editCacheService.findByWorldIdAndPosition(
+                WorldId.worldWithInstance(wid.getId(), "e-" + (epoch == null ? 0 : epoch)), x, y, z);
         if (!editCacheEntries.isEmpty()) {
             List<Map<String, Object>> cacheBlocks = editCacheEntries.stream()
                     .map(entry -> {

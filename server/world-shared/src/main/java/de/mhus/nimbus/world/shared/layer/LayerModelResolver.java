@@ -41,12 +41,6 @@ class LayerModelResolver {
         return blocks.values();
     }
 
-    /** Blocks the model takes over from its references, by position in model coordinates. */
-    Map<Vector3Int, LayerBlock> resolveReferencedBlocks(WLayerModel model) {
-        List<WLayerModel> chain = referenceChain(model);
-        return merge(chain.subList(1, chain.size()));
-    }
-
     /** Blocks by position in model coordinates, earlier models replace later ones. */
     private static Map<Vector3Int, LayerBlock> merge(List<WLayerModel> chain) {
         Map<Vector3Int, LayerBlock> blocks = new LinkedHashMap<>();

@@ -3,17 +3,20 @@ package de.mhus.nimbus.world.shared.layer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.storage.StorageService;
+import de.mhus.nimbus.world.shared.edit.BlockUpdateService;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPlacement;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.Bounds;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.PlaceRequest;
 import de.mhus.nimbus.world.shared.layer.WLayerModelChange.Action;
+import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
 import de.mhus.nimbus.world.shared.world.GroundSurveyService;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
@@ -47,6 +50,7 @@ import tools.jackson.databind.ObjectMapper;
 class ModelUndoIntegrationTest {
 
     private static final String WORLD = "earth:town";
+    private static final String EDITOR_WORLD = "earth:town::e-0";
     private static final String REGION = "@region:earth";
     private static final String LAYER = "structures";
 
@@ -59,6 +63,9 @@ class ModelUndoIntegrationTest {
         WLayerModelChangeService.class,
         ModelEditService.class,
         ModelSitePlanner.class,
+        EditDraftService.class,
+        WEditCacheService.class,
+        WEditCacheDirtyService.class,
         ObjectMapper.class
     })
     static class TestConfig {}
@@ -70,6 +77,12 @@ class ModelUndoIntegrationTest {
     static void setProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.mongodb.uri", mongoDBContainer::getReplicaSetUrl);
     }
+
+    @MockitoBean
+    private BlockUpdateService blockUpdateService;
+
+    @MockitoBean
+    private WorldRedisLockService lockService;
 
     @MockitoBean
     private WDirtyChunkService dirtyChunkService;
@@ -101,6 +114,12 @@ class ModelUndoIntegrationTest {
     @Autowired
     private ModelEditService service;
 
+    @Autowired
+    private EditDraftService draftService;
+
+    @Autowired
+    private WEditCacheService cacheService;
+
     @BeforeEach
     void setUp() {
         mongoTemplate.getDb().drop();
@@ -109,6 +128,12 @@ class ModelUndoIntegrationTest {
         info.setChunkSize(16);
         when(world.getPublicData()).thenReturn(info);
         when(worldService.getByWorldId(WORLD)).thenReturn(Optional.of(world));
+        WWorld editorWorld = Mockito.mock(WWorld.class);
+        when(editorWorld.getWorldId()).thenReturn(EDITOR_WORLD);
+        when(editorWorld.getChunkKey(anyInt(), anyInt()))
+                .thenAnswer(call -> Math.floorDiv(call.<Integer>getArgument(0), 16) + ":"
+                        + Math.floorDiv(call.<Integer>getArgument(1), 16));
+        when(worldService.getByWorldId(EDITOR_WORLD)).thenReturn(Optional.of(editorWorld));
         StorageService.StorageInfo stored = Mockito.mock(StorageService.StorageInfo.class);
         when(stored.id()).thenReturn("stored");
         when(storageService.store(any(), any(), any(), any(), any())).thenReturn(stored);
@@ -172,6 +197,52 @@ class ModelUndoIntegrationTest {
     }
 
     @Test
+    void draftsStayOutOfTheLayerUntilTheCommit() {
+        service.place(
+                WORLD,
+                LAYER,
+                PlaceRequest.builder().prefab("mill").x(0).y(0).z(0).build());
+
+        assertThat(service.listModels(WORLD, LAYER)).isEmpty();
+        assertThat(chunks()).isEmpty();
+        assertThat(service.listChanges(WORLD, LAYER, null)).isEmpty();
+        var draft = draftService.list(WORLD, 0).getFirst();
+        assertThat(draft.model()).isEqualTo("mill");
+        assertThat(draft.blocks()).isEqualTo(1);
+        assertThat(draftService.list(WORLD, 1)).isEmpty();
+        assertThat(cacheService.countByBaseWorldIdAndLayerDataId(WORLD, "town-data"))
+                .isEqualTo(1);
+
+        commit();
+        assertThat(draftService.list(WORLD, 0)).isEmpty();
+        assertThat(service.listModels(WORLD, LAYER).getFirst().name()).isEqualTo("mill");
+        assertThat(chunks()).containsExactly("0:0");
+        assertThatThrownBy(this::commit).hasMessageContaining("No uncommitted blocks");
+    }
+
+    @Test
+    void discardsTheDraftOfOneModelOnly() {
+        for (String name : List.of("first", "second")) {
+            service.place(
+                    WORLD,
+                    LAYER,
+                    PlaceRequest.builder()
+                            .prefab("mill")
+                            .name(name)
+                            .x(0)
+                            .y(0)
+                            .z(0)
+                            .build());
+        }
+
+        assertThat(draftService.discard(WORLD, LAYER, "first", 0)).isEqualTo(1);
+
+        assertThat(draftService.list(WORLD, 0))
+                .extracting(EditDraftService.DraftInfo::model)
+                .containsExactly("second");
+    }
+
+    @Test
     void undoesTheLatestChangeOfOneModel() {
         place();
         service.place(
@@ -184,6 +255,7 @@ class ModelUndoIntegrationTest {
                         .y(0)
                         .z(0)
                         .build());
+        commit();
 
         assertThat(service.undo(WORLD, LAYER, "mill", false).undone().action()).isEqualTo(Action.PLACE);
 
@@ -212,6 +284,7 @@ class ModelUndoIntegrationTest {
                 WORLD,
                 LAYER,
                 PlaceRequest.builder().prefab("mill").x(0).y(0).z(0).build());
+        commit();
     }
 
     private void addRoof() {
@@ -220,7 +293,13 @@ class ModelUndoIntegrationTest {
                 LAYER,
                 "mill",
                 List.of(new BlockPlacement(new BlockPosition(40, 9, 0), "roof", null, null, null)),
-                List.of());
+                List.of(),
+                null);
+        commit();
+    }
+
+    private void commit() {
+        draftService.commit(WORLD, LAYER, 0);
     }
 
     private ModelEditService.UndoResult undo() {

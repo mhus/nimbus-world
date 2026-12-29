@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
@@ -24,6 +25,8 @@ import de.mhus.nimbus.world.shared.world.GroundSurveyService.GroundColumn;
 import de.mhus.nimbus.world.shared.world.GroundSurveyService.GroundLevel;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -33,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -57,6 +61,12 @@ class ModelEditServiceTest {
 
     @Mock
     private WLayerModelChangeService changeService;
+
+    @Mock
+    private EditDraftService draftService;
+
+    @Captor
+    private ArgumentCaptor<Collection<LayerBlock>> drafted;
 
     private ModelEditService service;
 
@@ -94,7 +104,8 @@ class ModelEditServiceTest {
                 new LayerModelResolver(modelRepository),
                 blockTypeService,
                 changeService,
-                new ModelSitePlanner(surveyService, layerService));
+                new ModelSitePlanner(surveyService, layerService),
+                draftService);
 
         WLayer town = layer(WORLD, "town-data");
         lenient().when(layerService.findByWorldIdAndName(WORLD, LAYER)).thenReturn(Optional.of(town));
@@ -129,7 +140,10 @@ class ModelEditServiceTest {
         assertThat(state.name()).isEqualTo("mill-2");
         assertThat(state.prefab()).isEqualTo(REGION + "/mill");
         assertThat(state.bounds()).isEqualTo(new Bounds(1, 2, 3, 2, 2, 3));
-        assertThat(state.changedChunks()).isEqualTo(1);
+        assertThat(state.changedChunks()).isZero();
+        assertThat(state.pendingBlocks()).isEqualTo(2);
+        verify(draftService).write(any(), eq(0), eq("mill-2"), any());
+        verify(layerService, never()).saveModel(any(WLayerModel.class));
     }
 
     @Test
@@ -142,11 +156,9 @@ class ModelEditServiceTest {
         assertThat(result.model().y()).isEqualTo(61);
         assertThat(result.model().bounds()).isEqualTo(new Bounds(0, 59, 0, 0, 61, 1));
         assertThat(result.site()).isEqualTo(new ModelEditService.Site(58, 60, 2, 0, 0, 0, 0));
-        var saved = ArgumentCaptor.forClass(WLayerModel.class);
-        verify(layerService).saveModel(saved.capture());
-        assertThat(saved.getValue().getContent())
+        assertThat(drafted("mill-2"))
                 .extracting(block -> block.getBlock().getPosition())
-                .containsExactlyInAnyOrder(vector(1, -1, 0), vector(1, -2, 0));
+                .containsExactlyInAnyOrder(vector(0, 61, 0), vector(0, 61, 1), vector(0, 59, 1), vector(0, 60, 1));
     }
 
     @Test
@@ -169,6 +181,7 @@ class ModelEditServiceTest {
         verify(layerService, never()).saveModel(any(WLayerModel.class));
         verify(layerService, never()).transferModelToTerrain(any(), anyBoolean());
         verifyNoInteractions(changeService);
+        verify(draftService, never()).write(any(), anyInt(), any(), any());
     }
 
     @Test
@@ -224,29 +237,58 @@ class ModelEditServiceTest {
                 LAYER,
                 "mill",
                 List.of(new BlockPlacement(new BlockPosition(10, 6, 21), "n:stairs", null, 90.0, null)),
-                List.of(new BlockPosition(10, 5, 21), new BlockPosition(99, 5, 21)));
+                List.of(new BlockPosition(10, 5, 21), new BlockPosition(99, 5, 21)),
+                null);
 
         assertThat(result.set()).isEqualTo(1);
         assertThat(result.removed()).isEqualTo(1);
         assertThat(result.notInModel()).isEqualTo(1);
         assertThat(result.model().bounds()).isEqualTo(new Bounds(10, 5, 20, 10, 6, 21));
-        assertThat(mill.getContent()).hasSize(2);
-        Block stairs = mill.getContent().get(0).getBlock();
-        assertThat(stairs.getPosition()).isEqualTo(vector(1, 1, 0));
-        assertThat(stairs.getRotation().getY()).isEqualTo(180);
-        Block air = mill.getContent().get(1).getBlock();
-        assertThat(air.getPosition()).isEqualTo(vector(1, 0, 0));
+        assertThat(result.model().pendingBlocks()).isEqualTo(2);
+        List<LayerBlock> blocks = List.copyOf(drafted("mill"));
+        Block stairs = blocks.get(0).getBlock();
+        assertThat(stairs.getPosition()).isEqualTo(vector(10, 6, 21));
+        assertThat(stairs.getRotation().getY()).isEqualTo(90);
+        Block air = blocks.get(1).getBlock();
+        assertThat(air.getPosition()).isEqualTo(vector(10, 5, 21));
         assertThat(air.getBlockTypeId()).isEqualTo("n:0");
+        assertThat(mill.getContent()).isEmpty();
         assertThat(prefab.getContent()).hasSize(2);
     }
 
     @Test
-    void removingAnOwnBlockLeavesNoAir() {
-        mill.setContent(List.of(block(5, 0, 0, "n:stairs")));
+    void editsADraftThatIsNotCommittedYet() {
+        draft("hut", block(1, 1, 1, "wall"), block(2, 1, 1, "wall"));
 
-        service.editBlocks(WORLD, LAYER, "mill", List.of(), List.of(new BlockPosition(10, 5, 25)));
+        var result = service.editBlocks(
+                WORLD, LAYER, "hut", List.of(), List.of(new BlockPosition(2, 1, 1), new BlockPosition(3, 1, 1)), 0);
 
-        assertThat(mill.getContent()).isEmpty();
+        assertThat(result.removed()).isEqualTo(1);
+        assertThat(result.notInModel()).isEqualTo(1);
+        assertThat(result.model().bounds()).isEqualTo(new Bounds(1, 1, 1, 1, 1, 1));
+        assertThatThrownBy(() ->
+                        service.editBlocks(WORLD, LAYER, "typo", List.of(), List.of(new BlockPosition(2, 1, 1)), 0))
+                .hasMessageContaining("Model not found");
+    }
+
+    @Test
+    void draftsBlockChangesOfTheModelAndItsName() {
+        draft("mill", block(1, 1, 1, "wall"));
+
+        assertThatThrownBy(() -> service.move(WORLD, LAYER, "mill", 1, null, null, null))
+                .hasMessageContaining("uncommitted");
+        assertThatThrownBy(() -> service.remove(WORLD, LAYER, "mill")).hasMessageContaining("uncommitted");
+        assertThatThrownBy(() -> service.place(
+                        WORLD,
+                        LAYER,
+                        PlaceRequest.builder()
+                                .prefab("mill")
+                                .name("mill")
+                                .x(0)
+                                .y(0)
+                                .z(0)
+                                .build()))
+                .hasMessageContaining("name already");
     }
 
     @Test
@@ -257,16 +299,18 @@ class ModelEditServiceTest {
                         LAYER,
                         "mill",
                         List.of(new BlockPlacement(position, "n:typo", null, null, null)),
-                        List.of()))
+                        List.of(),
+                        null))
                 .hasMessageContaining("n:typo");
         assertThatThrownBy(() -> service.editBlocks(
                         WORLD,
                         LAYER,
                         "mill",
                         List.of(new BlockPlacement(position, "n:stairs", null, null, null)),
-                        List.of(position)))
+                        List.of(position),
+                        null))
                 .hasMessageContaining("more than once");
-        verify(layerService, never()).updateModel(any(), any());
+        verify(draftService, never()).write(any(), anyInt(), any(), any());
     }
 
     @Test
@@ -280,6 +324,20 @@ class ModelEditServiceTest {
         var nothing = service.searchPrefabs(WORLD, new PrefabFilter(null, null, null, 11, null), 10);
         assertThat(nothing.total()).isZero();
         assertThat(nothing.kinds()).containsExactly("windmill");
+    }
+
+    private void draft(String model, LayerBlock... blocks) {
+        Map<Vector3Int, LayerBlock> byPosition = new HashMap<>();
+        for (LayerBlock block : blocks) {
+            byPosition.put(block.getBlock().getPosition(), block);
+        }
+        lenient().when(draftService.findBlocks(any(), eq(0), eq(model))).thenReturn(byPosition);
+        lenient().when(draftService.findBlocksByModel(any(), eq(0))).thenReturn(Map.of(model, List.of(blocks)));
+    }
+
+    private Collection<LayerBlock> drafted(String model) {
+        verify(draftService).write(any(), eq(0), eq(model), drafted.capture());
+        return drafted.getValue();
     }
 
     private void ground(Map<GroundColumn, GroundLevel> levels) {

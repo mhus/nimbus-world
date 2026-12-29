@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.layer.WLayerModelChange.Action;
 import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
 import java.time.Duration;
 import java.util.*;
@@ -32,6 +33,7 @@ public class WEditCacheDirtyService {
     private final WorldRedisLockService lockService;
     private final WLayerService layerService;
     private final WLayerModelRepository modelRepository;
+    private final WLayerModelChangeService changeService;
     private final MongoTemplate mongoTemplate;
 
     private static final Duration LOCK_TTL = Duration.ofMinutes(5);
@@ -231,7 +233,7 @@ public class WEditCacheDirtyService {
         log.debug("Found {} cached blocks to merge into layer", cachedBlocks.size());
 
         // Convert to base worldId for all layer/terrain/chunk operations.
-        // EditCache is stored with instance worldId (e.g. "earth616:westview::x0"),
+        // EditCache is stored with instance worldId (e.g. "earth616:westview::e-0"),
         // but WLayer, WLayerTerrain, WLayerModel, WDirtyChunk use the base worldId.
         String baseWorldId =
                 WorldId.of(worldId).map(wid -> wid.toBaseWorldId().getId()).orElse(worldId);
@@ -333,43 +335,49 @@ public class WEditCacheDirtyService {
      */
     @Transactional
     public long discardChanges(String worldId, String layerDataId) {
-        log.info("Discard changes requested: worldId={}, layerDataId={}", worldId, layerDataId);
+        List<WEditCache> cachedBlocks = cacheService.findByWorldIdAndLayerDataId(worldId, layerDataId);
+        long deletedCount = cacheService.deleteByWorldIdAndLayerDataId(worldId, layerDataId);
+        refreshDiscardedChunks(worldId, layerDataId, cachedBlocks);
+        if (isDirty(worldId, layerDataId)) {
+            clearDirty(worldId, layerDataId);
+        }
+        return deletedCount;
+    }
 
-        // Convert to base worldId for chunk operations
+    /**
+     * Discard the changes of one model, those of the other models of the layer are kept.
+     *
+     * @return Number of discarded blocks
+     */
+    @Transactional
+    public long discardChanges(String worldId, String layerDataId, String modelName) {
+        List<WEditCache> cachedBlocks = cacheService.findByWorldIdAndLayerDataId(worldId, layerDataId).stream()
+                .filter(cache -> modelName.equals(cache.getModelName()))
+                .toList();
+        long deletedCount = cacheService.deleteByWorldIdAndLayerDataIdAndModelName(worldId, layerDataId, modelName);
+        refreshDiscardedChunks(worldId, layerDataId, cachedBlocks);
+        return deletedCount;
+    }
+
+    /** Let the clients load the chunks again that showed discarded blocks. */
+    private void refreshDiscardedChunks(String worldId, String layerDataId, List<WEditCache> cachedBlocks) {
+        // Chunks belong to the base world, the edit cache to the editor instance
         String baseWorldId =
                 WorldId.of(worldId).map(wid -> wid.toBaseWorldId().getId()).orElse(worldId);
-
-        // Get affected chunks before deleting (EditCache uses original worldId)
-        List<WEditCache> cachedBlocks = cacheService.findByWorldIdAndLayerDataId(worldId, layerDataId);
         Set<String> affectedChunks = cachedBlocks.stream()
                 .map(WEditCache::getChunk)
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
-
-        // Delete all cached blocks (EditCache uses original worldId)
-        long deletedCount = cacheService.deleteByWorldIdAndLayerDataId(worldId, layerDataId);
-
-        // Mark affected chunks dirty to trigger refresh on clients (use base worldId)
         if (!affectedChunks.isEmpty()) {
             dirtyChunkService.markChunksDirty(
                     baseWorldId, new ArrayList<>(affectedChunks), "edit_cache_discarded:layer=" + layerDataId);
-            log.debug("Marked {} chunks dirty for refresh", affectedChunks.size());
         }
-
-        // Clear dirty flag if exists (dirty entries use original worldId)
-        if (isDirty(worldId, layerDataId)) {
-            clearDirty(worldId, layerDataId);
-        }
-
         log.info(
-                "Discarded {} cached blocks for layer: worldId={} (base={}), layerDataId={}, chunks={}",
-                deletedCount,
+                "Discarded {} cached blocks: worldId={}, layerDataId={}, chunks={}",
+                cachedBlocks.size(),
                 worldId,
-                baseWorldId,
                 layerDataId,
                 affectedChunks.size());
-
-        return deletedCount;
     }
 
     /**
@@ -384,12 +392,7 @@ public class WEditCacheDirtyService {
      */
     private void mergeBlocksIntoLayerModel(String worldId, String layerDataId, List<WEditCache> cachedBlocks) {
         // Get all models for this layer (ordered by overlay order)
-        List<WLayerModel> models = modelRepository.findByLayerDataIdOrderByOrder(layerDataId);
-
-        if (models.isEmpty()) {
-            log.warn("No models found for layer, cannot merge blocks: layerDataId={}", layerDataId);
-            return;
-        }
+        List<WLayerModel> models = new ArrayList<>(modelRepository.findByLayerDataIdOrderByOrder(layerDataId));
 
         // Group cached blocks by modelName
         Map<String, List<WEditCache>> blocksByModel = cachedBlocks.stream()
@@ -409,6 +412,10 @@ public class WEditCacheDirtyService {
             WLayerModel model = null;
             if (modelName.isEmpty()) {
                 // Blocks without modelName - use first model as fallback
+                if (models.isEmpty()) {
+                    throw new IllegalStateException("There is no model for " + modelBlocks.size()
+                            + " blocks without a model name in layer " + layerDataId);
+                }
                 log.warn("Found {} blocks without modelName, using first model as fallback", modelBlocks.size());
                 model = models.get(0);
             } else {
@@ -419,15 +426,18 @@ public class WEditCacheDirtyService {
                         break;
                     }
                 }
-
-                if (model == null) {
-                    log.error("Model not found for name '{}', skipping {} blocks", modelName, modelBlocks.size());
-                    continue;
-                }
             }
 
-            // Merge blocks into this model
-            mergeBlocksIntoSingleModel(worldId, model, modelBlocks);
+            // Merge blocks into this model, a new one is created by its first commit
+            boolean created = model == null;
+            if (created) {
+                model = createModel(worldId, layerDataId, modelName, modelBlocks, models);
+                models.add(model);
+            }
+            WLayerModel before =
+                    created ? null : layerService.loadModelById(model.getId()).orElseThrow();
+            WLayerModel after = mergeBlocksIntoSingleModel(worldId, model, modelBlocks);
+            changeService.record(created ? Action.PLACE : Action.EDIT, before, after);
 
             // Track this model for terrain regeneration
             affectedModelIds.add(model.getId());
@@ -448,14 +458,34 @@ public class WEditCacheDirtyService {
         }
     }
 
+    /** Create an empty model above the others, mounted at the center of the bottom of its blocks. */
+    private WLayerModel createModel(
+            String worldId, String layerDataId, String name, List<WEditCache> blocks, List<WLayerModel> models) {
+        var x = blocks.stream().mapToInt(WEditCache::getX).summaryStatistics();
+        var z = blocks.stream().mapToInt(WEditCache::getZ).summaryStatistics();
+        WLayerModel model = WLayerModel.builder()
+                .worldId(worldId)
+                .layerDataId(layerDataId)
+                .name(name)
+                .title(name)
+                .mountX(Math.floorDiv(x.getMin() + x.getMax(), 2))
+                .mountY(blocks.stream().mapToInt(WEditCache::getY).min().orElseThrow())
+                .mountZ(Math.floorDiv(z.getMin() + z.getMax(), 2))
+                .order(ModelEditService.nextOrder(models))
+                .build();
+        model.touchCreate();
+        return layerService.saveModel(model);
+    }
+
     /**
      * Merge cached blocks into a single WLayerModel.
      *
      * @param worldId World identifier
      * @param model Target model
      * @param cachedBlocks Blocks to merge
+     * @return Saved model
      */
-    private void mergeBlocksIntoSingleModel(String worldId, WLayerModel model, List<WEditCache> cachedBlocks) {
+    private WLayerModel mergeBlocksIntoSingleModel(String worldId, WLayerModel model, List<WEditCache> cachedBlocks) {
         log.debug(
                 "Merging blocks into model: modelId={}, mountPoint=({},{},{}), rotation={}",
                 model.getId(),
@@ -522,9 +552,9 @@ public class WEditCacheDirtyService {
         List<LayerBlock> newContent = new ArrayList<>(blockIndex.values());
 
         // Update model using layerService
-        layerService.updateModel(model.getId(), m -> {
-            m.setContent(newContent);
-        });
+        WLayerModel saved = layerService
+                .updateModel(model.getId(), m -> m.setContent(newContent))
+                .orElseThrow(() -> new IllegalStateException("Model not found: " + model.getName()));
 
         log.info(
                 "Merged blocks into model: modelId={}, added={}, updated={}, total={}",
@@ -532,6 +562,7 @@ public class WEditCacheDirtyService {
                 added,
                 updated,
                 newContent.size());
+        return saved;
     }
 
     /**

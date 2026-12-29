@@ -62,7 +62,7 @@ public class ModelTools implements McpToolBean {
     @Tool(
             name = "model_place",
             description =
-                    "Place a prefab in the world, without y on the highest ground below it. x and z are the origin of the prefab, usually near its center. Check the result: openBlocks are gaps above the ground (use foundation), hiddenBlocks are cut off by a layer above, coveredBlocks replace other models, waterColumns are under water. Use preview to try a place first.")
+                    "Draft a prefab in the world, without y on the highest ground below it. Editors see it at once, draft_commit makes it permanent, draft_discard drops it. x and z are the origin of the prefab, usually near its center. Check the result: openBlocks are gaps above the ground (use foundation), hiddenBlocks are cut off by a layer above, coveredBlocks replace other models, waterColumns are under water.")
     public ModelEditService.PlaceResult placeModel(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = LAYER) String layerName,
@@ -77,7 +77,7 @@ public class ModelTools implements McpToolBean {
                             description = "Block type that fills the gaps down to the ground, e.g. 'mc:cobblestone'",
                             required = false)
                     String foundation,
-            @ToolParam(description = "true to only calculate the result and change nothing", required = false)
+            @ToolParam(description = "true to only calculate the result without showing a draft", required = false)
                     Boolean preview,
             @ToolParam(description = "Epoch in which it has to be visible, also used for the ground", required = false)
                     Integer epoch) {
@@ -124,13 +124,14 @@ public class ModelTools implements McpToolBean {
     @Tool(
             name = "model_edit_blocks",
             description =
-                    "Set and remove single blocks of a model in world coordinates. The blocks move along with the model, the prefab itself is not changed.")
+                    "Draft changes of single blocks of a model or draft in world coordinates. Editors see them at once, draft_commit makes them permanent. The prefab itself is not changed.")
     public ModelEditService.EditResult editBlocks(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = LAYER) String layerName,
             @ToolParam(description = MODEL) String model,
             @ToolParam(description = "Blocks to set or replace", required = false) List<ModelBlockRequest> set,
-            @ToolParam(description = "Positions to clear", required = false) List<PositionRequest> remove) {
+            @ToolParam(description = "Positions to clear", required = false) List<PositionRequest> remove,
+            @ToolParam(description = "Epoch in which the draft is shown", required = false) Integer epoch) {
         return modelService.editBlocks(
                 world(worldId),
                 layerName,
@@ -142,13 +143,14 @@ public class ModelTools implements McpToolBean {
                         ? List.of()
                         : remove.stream()
                                 .map(position -> new BlockPosition(position.x(), position.y(), position.z()))
-                                .toList());
+                                .toList(),
+                epoch);
     }
 
     @Tool(
             name = "model_history",
             description =
-                    "List the last changes made with the model_* tools in a layer, latest first. These can be undone with model_undo.")
+                    "List the last committed changes of the models in a layer, latest first. These can be undone with model_undo.")
     public Map<String, Object> listChanges(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = LAYER) String layerName,
@@ -160,7 +162,7 @@ public class ModelTools implements McpToolBean {
     @Tool(
             name = "model_undo",
             description =
-                    "Undo the latest change made with the model_* tools, also a removal. Call it again to go further back. An undo itself cannot be undone.")
+                    "Undo the latest committed change of a model, also a removal or a commit made in the editor. Drafts are dropped with draft_discard instead. Call it again to go further back. An undo itself cannot be undone.")
     public ModelEditService.UndoResult undo(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = LAYER) String layerName,

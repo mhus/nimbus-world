@@ -76,7 +76,7 @@ class ModelSitePlanner {
      *
      * @param blocks blocks at their world position, at least one other than air
      */
-    Footprint measure(WLayer layer, Integer epoch, Collection<LayerBlock> blocks) {
+    Footprint measure(WLayer layer, int epoch, Collection<LayerBlock> blocks) {
         List<Vector3Int> positions = visiblePositions(blocks);
         int lowestY = positions.stream().mapToInt(Vector3Int::getY).min().orElseThrow();
         Set<GroundColumn> columns = fill(positions.stream()
@@ -84,7 +84,7 @@ class ModelSitePlanner {
                 .map(position -> new GroundColumn(position.getX(), position.getZ()))
                 .collect(Collectors.toSet()));
         WorldId world = WorldId.of(layer.getWorldId()).orElseThrow();
-        return new Footprint(lowestY, columns, surveyService.groundLevels(world, epochOf(layer, epoch), columns));
+        return new Footprint(lowestY, columns, surveyService.groundLevels(world, epoch, columns));
     }
 
     /**
@@ -107,11 +107,9 @@ class ModelSitePlanner {
         return hidden;
     }
 
-    /** Number of positions at which the layer itself has blocks already. */
-    int countCoveredBlocks(WLayer layer, Collection<LayerBlock> blocks) {
-        return layerService
-                .findTerrainPositions(layer, visiblePositions(blocks))
-                .size();
+    /** Positions at which the layer itself has blocks already. */
+    Set<Vector3Int> findCoveredPositions(WLayer layer, Collection<LayerBlock> blocks) {
+        return layerService.findTerrainPositions(layer, visiblePositions(blocks));
     }
 
     /** Add the columns that lie between others in both directions, such as the floor inside of walls. */
@@ -148,13 +146,5 @@ class ModelSitePlanner {
         return layer.getEpoches() != null
                 && other.getEpoches() != null
                 && !Collections.disjoint(layer.getEpoches(), other.getEpoches());
-    }
-
-    /** The requested epoch, otherwise the first one in which the layer is visible. */
-    private static int epochOf(WLayer layer, Integer epoch) {
-        if (epoch != null) {
-            return epoch;
-        }
-        return layer.getEpoches() == null || layer.getEpoches().isEmpty() ? 0 : Collections.min(layer.getEpoches());
     }
 }

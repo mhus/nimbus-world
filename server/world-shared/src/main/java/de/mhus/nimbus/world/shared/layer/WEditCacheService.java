@@ -1,11 +1,17 @@
 package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.edit.BlockUpdateService;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
 import de.mhus.nimbus.world.shared.world.WWorld;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -126,6 +132,56 @@ public class WEditCacheService {
         }
     }
 
+    /**
+     * Set or replace many blocks of one model and show them to the editors.
+     *
+     * @param world World instance of the editors
+     * @param blocks Blocks at their world position, each position only once
+     */
+    @Transactional
+    public void setAndSendBlocks(WWorld world, String layerDataId, String modelName, Collection<LayerBlock> blocks) {
+        requireInstance(world);
+        Map<Vector3Int, WEditCache> existing = new HashMap<>();
+        repository.findByWorldIdAndLayerDataId(world.getWorldId(), layerDataId).stream()
+                .filter(cache -> Objects.equals(modelName, cache.getModelName()))
+                .forEach(cache -> existing.put(cache.getBlock().getBlock().getPosition(), cache));
+
+        String source = layerDataId + ":" + (modelName == null ? "" : modelName);
+        List<WEditCache> entries = new ArrayList<>();
+        for (LayerBlock block : blocks) {
+            Vector3Int position = block.getBlock().getPosition();
+            block.getBlock().setSource(source);
+            WEditCache cache = existing.get(position);
+            if (cache == null) {
+                cache = WEditCache.builder()
+                        .worldId(world.getWorldId())
+                        .layerDataId(layerDataId)
+                        .modelName(modelName)
+                        .x(position.getX())
+                        .y(position.getY())
+                        .z(position.getZ())
+                        .chunk(world.getChunkKey(position.getX(), position.getZ()))
+                        .build();
+                cache.touchCreate();
+            } else {
+                cache.touchUpdate();
+            }
+            cache.setBlock(block);
+            entries.add(cache);
+        }
+        repository.saveAll(entries);
+        blockUpdateService.sendBlockUpdates(
+                world, blocks.stream().map(LayerBlock::getBlock).toList(), source);
+    }
+
+    /** The edit cache belongs to an instance, never to the base world. */
+    private static void requireInstance(WWorld world) {
+        if (!WorldId.unchecked(world.getWorldId()).isInstance()) {
+            throw new IllegalArgumentException(
+                    "WEditCache requires instance worldId, got base worldId: " + world.getWorldId());
+        }
+    }
+
     public WEditCache setBlock(WWorld world, String layerDataId, String modelName, Block block, String group) {
         LayerBlock layerBlock = LayerBlock.builder().block(block).group(group).build();
         return setBlock(world, layerDataId, modelName, layerBlock);
@@ -143,12 +199,7 @@ public class WEditCacheService {
      */
     @Transactional
     public WEditCache setBlock(WWorld world, String layerDataId, String modelName, LayerBlock block) {
-        // WEditCache must always be written with instance worldId, never with base worldId
-        WorldId parsedWorldId = WorldId.unchecked(world.getWorldId());
-        if (!parsedWorldId.isInstance()) {
-            throw new IllegalArgumentException(
-                    "WEditCache requires instance worldId, got base worldId: " + world.getWorldId());
-        }
+        requireInstance(world);
 
         var x = block.getBlock().getPosition().getX();
         var y = block.getBlock().getPosition().getY();
@@ -330,6 +381,19 @@ public class WEditCacheService {
     }
 
     /**
+     * Delete the cached blocks of one model.
+     *
+     * @param worldId World identifier
+     * @param layerDataId Layer data identifier
+     * @param modelName Model name
+     * @return Number of deleted entries
+     */
+    @Transactional
+    public long deleteByWorldIdAndLayerDataIdAndModelName(String worldId, String layerDataId, String modelName) {
+        return repository.deleteByWorldIdAndLayerDataIdAndModelName(worldId, layerDataId, modelName);
+    }
+
+    /**
      * Count cached blocks for a specific world and layer.
      *
      * @param worldId World identifier
@@ -384,7 +448,7 @@ public class WEditCacheService {
 
     /**
      * Find all cached blocks for a base worldId across all editor instances (epochs).
-     * Searches with regex pattern matching worldId::x* (all editor instances).
+     * Searches all editor instances (worldId::e-0, worldId::e-1, ...).
      *
      * @param baseWorldId Base world identifier (without instance suffix)
      * @param layerDataId Layer data identifier
@@ -392,7 +456,7 @@ public class WEditCacheService {
      */
     @Transactional(readOnly = true)
     public List<WEditCache> findByBaseWorldIdAndLayerDataId(String baseWorldId, String layerDataId) {
-        String regex = "^" + Pattern.quote(baseWorldId) + "::x";
+        String regex = editorInstancesOf(baseWorldId);
         return repository.findByWorldIdRegexAndLayerDataId(regex, layerDataId);
     }
 
@@ -405,7 +469,7 @@ public class WEditCacheService {
      */
     @Transactional(readOnly = true)
     public long countByBaseWorldIdAndLayerDataId(String baseWorldId, String layerDataId) {
-        String regex = "^" + Pattern.quote(baseWorldId) + "::x";
+        String regex = editorInstancesOf(baseWorldId);
         return repository.countByWorldIdRegexAndLayerDataId(regex, layerDataId);
     }
 
@@ -417,8 +481,13 @@ public class WEditCacheService {
      */
     @Transactional(readOnly = true)
     public List<WEditCache> findByBaseWorldId(String baseWorldId) {
-        String regex = "^" + Pattern.quote(baseWorldId) + "::x";
+        String regex = editorInstancesOf(baseWorldId);
         return repository.findByWorldIdRegex(regex);
+    }
+
+    /** Pattern of the editor instances of a world, see {@link WorldId#isEditorInstance()}. */
+    private static String editorInstancesOf(String baseWorldId) {
+        return "^" + Pattern.quote(WorldId.worldWithInstance(baseWorldId, "e-")) + "\\d+$";
     }
 
     /**

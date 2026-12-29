@@ -76,6 +76,13 @@ public interface WEditCacheRepository extends MongoRepository<WEditCache, String
     void deleteByWorldIdAndLayerDataId(String worldId, String layerDataId);
 
     /**
+     * Delete the cached blocks of one model.
+     *
+     * @return number of deleted blocks
+     */
+    long deleteByWorldIdAndLayerDataIdAndModelName(String worldId, String layerDataId, String modelName);
+
+    /**
      * Count cached blocks for a specific world and layer.
      *
      * @param worldId World identifier
@@ -105,7 +112,7 @@ public interface WEditCacheRepository extends MongoRepository<WEditCache, String
 
     /**
      * Find all cached blocks where worldId matches regex and has given layerDataId.
-     * Used for "All epochs" queries where worldId pattern is "^baseWorldId::x".
+     * Used for "All epochs" queries where worldId pattern is "^baseWorldId::e-\\d+$".
      *
      * @param worldIdRegex Regex pattern for worldId
      * @param layerDataId Layer data identifier

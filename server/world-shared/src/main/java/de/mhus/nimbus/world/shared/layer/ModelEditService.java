@@ -12,12 +12,15 @@ import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
@@ -47,6 +50,7 @@ public class ModelEditService {
     private final WBlockTypeService blockTypeService;
     private final WLayerModelChangeService changeService;
     private final ModelSitePlanner sitePlanner;
+    private final EditDraftService draftService;
 
     /** Outermost visible blocks of a model, both inclusive. */
     public record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
@@ -55,19 +59,22 @@ public class ModelEditService {
      * State of a model after a change.
      *
      * @param bounds       null without visible blocks
-     * @param hiddenBlocks blocks that cannot be seen because a layer above has a block at the
-     *                     same position, by layer name, null if there are none
+     * @param changedChunks chunks written into the layer, 0 for a draft
+     * @param pendingBlocks blocks that wait for a commit, null if there are none
+     * @param hiddenBlocks blocks that cannot be seen after a commit because a layer above has
+     *                     a block at the same position, by layer name, null if there are none
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ModelState(
             String name,
             String prefab,
-            int x,
-            int y,
-            int z,
-            int rotation,
+            Integer x,
+            Integer y,
+            Integer z,
+            Integer rotation,
             Bounds bounds,
             int changedChunks,
+            Integer pendingBlocks,
             Map<String, Integer> hiddenBlocks) {}
 
     /**
@@ -195,7 +202,8 @@ public class ModelEditService {
     }
 
     /**
-     * Place a prefab in a layer, on the ground if no height is given.
+     * Draft a prefab in a layer, on the ground if no height is given. The first commit
+     * creates the model with the blocks of the prefab.
      */
     @Transactional
     public PlaceResult place(String worldId, String layerName, PlaceRequest request) {
@@ -205,12 +213,14 @@ public class ModelEditService {
         if (StringUtils.isNotBlank(request.foundation())) {
             requireBlockTypes(worldId, Set.of(request.foundation()));
         }
-        WLayerModel model = newModel(layer, request);
+        int epoch = epochOf(layer, request.epoch());
+        Map<String, List<LayerBlock>> drafts = draftService.findBlocksByModel(layer, epoch);
+        WLayerModel model = newModel(layer, request, drafts.keySet());
         if (boundsOf(modelResolver.resolveWorldBlocks(model)) == null) {
             throw new IllegalArgumentException("Prefab not found or without blocks: " + model.getReferenceModelId());
         }
 
-        Footprint footprint = sitePlanner.measure(layer, request.epoch(), modelResolver.resolveWorldBlocks(model));
+        Footprint footprint = sitePlanner.measure(layer, epoch, modelResolver.resolveWorldBlocks(model));
         if (request.y() == null) {
             if (footprint.maxGround() == null) {
                 throw new IllegalArgumentException("There is no ground at this place, pass y");
@@ -227,7 +237,9 @@ public class ModelEditService {
             foundationBlocks = gaps.size();
         }
 
-        Collection<LayerBlock> blocks = modelResolver.resolveWorldBlocks(model);
+        List<LayerBlock> blocks = modelResolver.resolveWorldBlocks(model).stream()
+                .filter(block -> !isAir(block))
+                .toList();
         Site site = new Site(
                 footprint.minGround(),
                 footprint.maxGround(),
@@ -235,17 +247,28 @@ public class ModelEditService {
                 gaps.size() - foundationBlocks,
                 footprint.columnsWithoutGround(),
                 footprint.waterColumns(),
-                sitePlanner.countCoveredBlocks(layer, blocks));
-        if (request.preview()) {
-            return new PlaceResult(true, toState(layer, model, 0), site);
+                countCoveredBlocks(layer, blocks, drafts.values()));
+        ModelState state = toState(layer, model, blocks, 0, request.preview() ? null : blocks.size());
+        if (!request.preview()) {
+            draftService.write(layer, epoch, model.getName(), blocks);
         }
-        model.touchCreate();
-        WLayerModel saved = layerService.saveModel(model);
-        changeService.record(Action.PLACE, null, saved);
-        return new PlaceResult(false, writeToTerrain(layer, saved), site);
+        return new PlaceResult(request.preview(), state, site);
     }
 
-    private WLayerModel newModel(WLayer layer, PlaceRequest request) {
+    /** Positions used by other models of the layer, committed or not. */
+    private int countCoveredBlocks(WLayer layer, List<LayerBlock> blocks, Collection<List<LayerBlock>> drafts) {
+        Set<Vector3Int> covered = new HashSet<>();
+        drafts.stream()
+                .flatMap(Collection::stream)
+                .filter(block -> !isAir(block))
+                .forEach(block -> covered.add(block.getBlock().getPosition()));
+        covered.retainAll(
+                blocks.stream().map(block -> block.getBlock().getPosition()).toList());
+        covered.addAll(sitePlanner.findCoveredPositions(layer, blocks));
+        return covered.size();
+    }
+
+    private WLayerModel newModel(WLayer layer, PlaceRequest request, Set<String> draftNames) {
         if (StringUtils.isBlank(request.prefab())) {
             throw new IllegalArgumentException("prefab is required");
         }
@@ -253,18 +276,22 @@ public class ModelEditService {
                 ? request.prefab()
                 : regionCollectionOf(layer.getWorldId()) + "/" + request.prefab();
         String prefabName = StringUtils.substringAfterLast(reference, "/");
-        List<WLayerModel> models = layerService.listModelSummaries(layer.getLayerDataId());
+        Set<String> names = new HashSet<>(draftNames);
+        layerService.listModelSummaries(layer.getLayerDataId()).forEach(model -> names.add(model.getName()));
+        if (StringUtils.isNotBlank(request.name()) && names.contains(request.name())) {
+            throw new IllegalArgumentException("The layer has a model or draft of this name already: " + request.name()
+                    + ". Choose another name or drop the draft with draft_discard");
+        }
         return WLayerModel.builder()
                 .worldId(layer.getWorldId())
                 .layerDataId(layer.getLayerDataId())
-                .name(StringUtils.isBlank(request.name()) ? freeName(prefabName, models) : request.name())
+                .name(StringUtils.isBlank(request.name()) ? freeName(prefabName, names) : request.name())
                 .title(prefabName)
                 .referenceModelId(reference)
                 .mountX(request.x())
                 .mountY(request.y() == null ? 0 : request.y())
                 .mountZ(request.z())
                 .rotation(request.rotation())
-                .order(nextOrder(models))
                 .build();
     }
 
@@ -298,7 +325,7 @@ public class ModelEditService {
             requireRotation(rotation);
         }
         WLayer layer = requireModelLayer(worldId, layerName);
-        WLayerModel summary = requireModel(layer, name);
+        WLayerModel summary = requireCommittedModel(layer, name);
         return writeToTerrain(layer, update(Action.MOVE, summary, model -> {
             model.setMountX(x == null ? model.getMountX() : x);
             model.setMountY(y == null ? model.getMountY() : y);
@@ -310,7 +337,7 @@ public class ModelEditService {
     /** Remove a model and its blocks from the world. */
     @Transactional
     public void remove(String worldId, String layerName, String name) {
-        WLayerModel before = load(requireModel(requireModelLayer(worldId, layerName), name));
+        WLayerModel before = load(requireCommittedModel(requireModelLayer(worldId, layerName), name));
         layerService.removeModel(before.getId(), true);
         changeService.record(Action.REMOVE, before, null);
     }
@@ -340,6 +367,7 @@ public class ModelEditService {
         WLayerModelChange change = changeService
                 .findLatest(layer.getLayerDataId(), name)
                 .orElseThrow(() -> new IllegalArgumentException("There is no change to undo"));
+        requireNoDraft(layer, change.getModelName());
         WLayerModel current =
                 layerService.findModelSummaryById(change.getModelId()).orElse(null);
         if (!force && !isStateAfter(change, current)) {
@@ -385,17 +413,29 @@ public class ModelEditService {
     }
 
     /**
-     * Set and remove blocks of a model. The prefab of the model is not changed: its
-     * blocks are covered by own blocks, removed ones by air.
+     * Draft changes of the blocks of a model or of a draft. The prefab of the model
+     * is not changed: a commit covers its blocks by own ones, removed ones by air.
+     *
+     * @param epoch epoch in which the draft is shown, null for the first one of the layer
      */
     @Transactional
     public EditResult editBlocks(
-            String worldId, String layerName, String name, List<BlockPlacement> set, List<BlockPosition> remove) {
+            String worldId,
+            String layerName,
+            String name,
+            List<BlockPlacement> set,
+            List<BlockPosition> remove,
+            Integer epoch) {
         if (set.isEmpty() && remove.isEmpty()) {
             throw new IllegalArgumentException("Nothing to change, pass blocks to set or to remove");
         }
         WLayer layer = requireModelLayer(worldId, layerName);
-        WLayerModel summary = requireModel(layer, name);
+        requireEpoch(layer, epoch);
+        int draftEpoch = epochOf(layer, epoch);
+        Map<Vector3Int, LayerBlock> draft = draftService.findBlocks(layer, draftEpoch, name);
+        WLayerModel model = draft.isEmpty()
+                ? requireModel(layer, name)
+                : findModel(layer, name).orElse(null);
         requireBlockTypes(
                 worldId,
                 set.stream()
@@ -403,57 +443,57 @@ public class ModelEditService {
                         .toList());
         requireDistinct(set, remove);
 
-        ModelTransform transform = ModelTransform.of(summary);
-        Map<Vector3Int, LayerBlock> prefabBlocks = modelResolver.resolveReferencedBlocks(summary);
-        int[] removed = {0};
-        WLayerModel saved = update(Action.EDIT, summary, model -> {
-            Map<Vector3Int, LayerBlock> content = new LinkedHashMap<>();
-            Stream.ofNullable(model.getContent())
-                    .flatMap(Collection::stream)
-                    .filter(block ->
-                            block.getBlock() != null && block.getBlock().getPosition() != null)
-                    .forEach(block -> content.put(block.getBlock().getPosition(), block));
-
-            for (BlockPlacement placement : set) {
-                Block block = transform.toLocal(toBlock(placement));
-                content.put(
-                        block.getPosition(),
-                        LayerBlock.builder()
-                                .block(block)
-                                .group(StringUtils.trimToNull(placement.group()))
-                                .build());
-            }
-            for (BlockPosition position : remove) {
-                if (removeBlock(content, prefabBlocks, transform.toLocal(toVector(position)))) {
-                    removed[0]++;
-                }
-            }
-            model.setContent(new ArrayList<>(content.values()));
-        });
-        return new EditResult(writeToTerrain(layer, saved), set.size(), removed[0], remove.size() - removed[0]);
-    }
-
-    /** @return false if the model shows no block at the position */
-    private static boolean removeBlock(
-            Map<Vector3Int, LayerBlock> content, Map<Vector3Int, LayerBlock> prefabBlocks, Vector3Int position) {
-        LayerBlock prefabBlock = prefabBlocks.get(position);
-        LayerBlock visible = content.getOrDefault(position, prefabBlock);
-        if (visible == null || isAir(visible)) {
-            return false;
+        Map<Vector3Int, LayerBlock> visible = new HashMap<>();
+        if (model != null) {
+            modelResolver
+                    .resolveWorldBlocks(load(model))
+                    .forEach(block -> visible.put(block.getBlock().getPosition(), block));
         }
-        if (prefabBlock == null || isAir(prefabBlock)) {
-            content.remove(position);
-        } else {
-            content.put(
-                    position,
+        visible.putAll(draft);
+
+        Map<Vector3Int, LayerBlock> changes = new LinkedHashMap<>();
+        for (BlockPlacement placement : set) {
+            changes.put(
+                    toVector(placement.position()),
                     LayerBlock.builder()
-                            .block(Block.builder()
-                                    .position(position)
-                                    .blockTypeId(BlockUtil.AIR_BLOCK_TYPE)
-                                    .build())
+                            .block(toBlock(placement))
+                            .group(StringUtils.trimToNull(placement.group()))
                             .build());
         }
-        return true;
+        int removed = 0;
+        for (BlockPosition position : remove) {
+            LayerBlock current = visible.get(toVector(position));
+            if (current != null && !isAir(current)) {
+                changes.put(toVector(position), air(toVector(position)));
+                removed++;
+            }
+        }
+        draftService.write(layer, draftEpoch, name, changes.values());
+        visible.putAll(changes);
+        draft.putAll(changes);
+        ModelState state = model == null
+                ? new ModelState(
+                        name,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        boundsOf(visible.values()),
+                        0,
+                        draft.size(),
+                        hiddenBlocks(layer, visible.values()))
+                : toState(layer, model, visible.values(), 0, draft.size());
+        return new EditResult(state, set.size(), removed, remove.size() - removed);
+    }
+
+    private static LayerBlock air(Vector3Int position) {
+        return LayerBlock.builder()
+                .block(Block.builder()
+                        .position(position)
+                        .blockTypeId(BlockUtil.AIR_BLOCK_TYPE)
+                        .build())
+                .build();
     }
 
     private WLayerModel update(Action action, WLayerModel summary, Consumer<WLayerModel> change) {
@@ -472,12 +512,12 @@ public class ModelEditService {
     }
 
     private ModelState writeToTerrain(WLayer layer, WLayerModel model) {
-        return toState(layer, model, layerService.transferModelToTerrain(model.getId(), true));
+        int changedChunks = layerService.transferModelToTerrain(model.getId(), true);
+        return toState(layer, model, modelResolver.resolveWorldBlocks(model), changedChunks, null);
     }
 
-    private ModelState toState(WLayer layer, WLayerModel model, int changedChunks) {
-        Collection<LayerBlock> blocks = modelResolver.resolveWorldBlocks(model);
-        Map<String, Integer> hidden = sitePlanner.findHiddenBlocks(layer, blocks);
+    private ModelState toState(
+            WLayer layer, WLayerModel model, Collection<LayerBlock> blocks, int changedChunks, Integer pendingBlocks) {
         return new ModelState(
                 model.getName(),
                 model.getReferenceModelId(),
@@ -487,7 +527,13 @@ public class ModelEditService {
                 model.getRotation(),
                 boundsOf(blocks),
                 changedChunks,
-                hidden.isEmpty() ? null : hidden);
+                pendingBlocks,
+                hiddenBlocks(layer, blocks));
+    }
+
+    private Map<String, Integer> hiddenBlocks(WLayer layer, Collection<LayerBlock> blocks) {
+        Map<String, Integer> hidden = sitePlanner.findHiddenBlocks(layer, blocks);
+        return hidden.isEmpty() ? null : hidden;
     }
 
     private static Bounds boundsOf(Collection<LayerBlock> blocks) {
@@ -527,11 +573,39 @@ public class ModelEditService {
         }
     }
 
+    /** The requested epoch, otherwise the first one in which the layer is visible. */
+    private static int epochOf(WLayer layer, Integer epoch) {
+        if (epoch != null) {
+            return epoch;
+        }
+        return layer.getEpoches() == null || layer.getEpoches().isEmpty() ? 0 : Collections.min(layer.getEpoches());
+    }
+
+    private Optional<WLayerModel> findModel(WLayer layer, String name) {
+        return layerService.findModelSummaryByLayerDataIdAndName(layer.getLayerDataId(), name);
+    }
+
     private WLayerModel requireModel(WLayer layer, String name) {
-        return layerService
-                .findModelSummaryByLayerDataIdAndName(layer.getLayerDataId(), name)
+        return findModel(layer, name)
                 .orElseThrow(() ->
                         new IllegalArgumentException("Model not found in layer " + layer.getName() + ": " + name));
+    }
+
+    /** The blocks of a draft have a fixed place in the world, so the model must not change below them. */
+    private WLayerModel requireCommittedModel(WLayer layer, String name) {
+        requireNoDraft(layer, name);
+        return requireModel(layer, name);
+    }
+
+    private void requireNoDraft(WLayer layer, String name) {
+        List<Integer> epoches =
+                layer.getEpoches() == null || layer.getEpoches().isEmpty() ? List.of(0) : layer.getEpoches();
+        for (int epoch : epoches) {
+            if (!draftService.findBlocks(layer, epoch, name).isEmpty()) {
+                throw new IllegalArgumentException("Model " + name + " has uncommitted blocks in epoch " + epoch
+                        + ". Use draft_commit or draft_discard first");
+            }
+        }
     }
 
     private void requireBlockTypes(String worldId, Collection<String> blockIds) {
@@ -571,8 +645,7 @@ public class ModelEditService {
         return parse(worldId).toRegionCollection().getId();
     }
 
-    private static String freeName(String base, List<WLayerModel> models) {
-        Set<String> names = models.stream().map(WLayerModel::getName).collect(Collectors.toSet());
+    private static String freeName(String base, Set<String> names) {
         String name = base;
         for (int number = 2; names.contains(name); number++) {
             name = base + "-" + number;
@@ -581,7 +654,7 @@ public class ModelEditService {
     }
 
     /** New models are drawn above the existing ones. */
-    private static int nextOrder(List<WLayerModel> models) {
+    static int nextOrder(List<WLayerModel> models) {
         return Math.max(
                 FIRST_ORDER,
                 models.stream().mapToInt(WLayerModel::getOrder).max().orElse(0) + 1);
