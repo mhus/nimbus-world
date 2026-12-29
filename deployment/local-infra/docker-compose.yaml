@@ -10,7 +10,7 @@ services:
       MONGO_INITDB_ROOT_USERNAME: root
       MONGO_INITDB_ROOT_PASSWORD: example
     ports:
-      - "27017:27017"
+      - "${MONGO_PORT:-27017}:27017"
     volumes:
       # Named Volume statt Bind-Mount: auf virtiofs ist chown ein No-Op,
       # der Entrypoint kann nicht auf User mongodb wechseln -> EPERM in WiredTiger.
@@ -34,7 +34,7 @@ services:
     container_name: redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - ./tmp/redis:/data
     command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
