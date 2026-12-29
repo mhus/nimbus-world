@@ -36,7 +36,7 @@
     "@babylonjs/materials": "^9.25.0",
     "@nimbus/shared": "workspace:*",
     "dotenv": "^18.0.8",
-    "fflate": "^0.8.3"
+    "fflate": "^0.8.4"
   },
   "devDependencies": {
     "@types/jest": "^30.0.0",
