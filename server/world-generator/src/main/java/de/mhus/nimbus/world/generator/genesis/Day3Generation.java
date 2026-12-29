@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.genesis;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.composer.build.HexComposition;
+import de.mhus.nimbus.world.generator.composer.town.StructuresGeneratorService;
 import de.mhus.nimbus.world.generator.structures.HexGridStructurePlacerJobExecutor;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
 import de.mhus.nimbus.world.shared.workflow.MethodBasedWorkflow;
@@ -59,6 +60,7 @@ public class Day3Generation extends MethodBasedWorkflow {
     private final WDocumentService documentService;
     private final WFlatService flatService;
     private final WHexGridService hexGridService;
+    private final StructuresGeneratorService structuresService;
     private final ObjectMapper objectMapper;
 
     @Override
@@ -382,12 +384,13 @@ public class Day3Generation extends MethodBasedWorkflow {
                 }
             }
             case "structuresAll" -> {
-                // Only place structures for grids that have g_village defined
+                // Also for grids that lost their village, the placer removes its buildings
                 var hexPos =
                         HexVector2.builder().q(coord.getQ()).r(coord.getR()).build();
                 var hexGridOpt = hexGridService.findByWorldIdAndPosition(context.getWorldId(), hexPos);
                 if (hexGridOpt.isPresent()
-                        && !Strings.isBlank(hexGridOpt.get().getParameters().get("g_village"))) {
+                        && (!Strings.isBlank(hexGridOpt.get().getParameters().get("g_village"))
+                                || structuresService.hasGeneratedStructures(context.getWorldId(), hexPos))) {
                     context.updateWorkflowStatus("placeStructures");
                     context.enqueueJob(
                             HexGridStructurePlacerJobExecutor.EXECUTOR_NAME,
@@ -399,7 +402,7 @@ public class Day3Generation extends MethodBasedWorkflow {
                                     "hexR", String.valueOf(coord.getR()),
                                     "epoch", String.valueOf(state.getEpoch())));
                 } else {
-                    log.info("Skipping structures for {} - no g_village defined", gridLabel);
+                    log.info("Skipping structures for {} - no g_village defined and no buildings left", gridLabel);
                     state.setCurrentIndex(index + 1);
                     context.addRecord(state);
                     processNextInPhase(context, state);

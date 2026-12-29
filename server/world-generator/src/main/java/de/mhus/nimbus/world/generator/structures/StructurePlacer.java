@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.generator.structures;
 
 import de.mhus.nimbus.world.generator.composer.town.BuildingDefinition;
+import de.mhus.nimbus.world.generator.composer.town.StructuresGeneratorService;
 import de.mhus.nimbus.world.generator.composer.town.StructuresIndex;
 import de.mhus.nimbus.world.generator.composer.town.TownGridConfig;
 import de.mhus.nimbus.world.shared.generator.WFlat;
@@ -165,8 +166,8 @@ public class StructurePlacer {
                 String referenceModelId = regionWorldId + "/" + buildingId;
 
                 // Create unique model name for this placement
-                String modelName =
-                        buildingId + "-" + hexGrid.getPosition() + "-" + place.getHexQ() + "_" + place.getHexR();
+                String modelName = StructuresGeneratorService.structureModelName(
+                        buildingId, hexGrid.getPosition(), place.getHexQ(), place.getHexR());
 
                 // Create WLayerModel referencing the region model
                 WLayerModel model = WLayerModel.builder()

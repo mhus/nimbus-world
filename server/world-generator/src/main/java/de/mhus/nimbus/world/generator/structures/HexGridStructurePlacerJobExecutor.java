@@ -92,13 +92,13 @@ public class HexGridStructurePlacerJobExecutor implements JobExecutor {
             }
 
             // Clear existing structures in this hex grid before placing new ones
-            // Step 1: Delete WLayerModel documents whose mount point is inside the hex
+            // Step 1: Delete the WLayerModel documents that were generated for this hex
             // Step 2: Clear projected terrain chunks for the structures layer in this hex
             WLayer structuresLayer =
                     layerService.findByWorldIdAndName(worldId, "structures").orElse(null);
             if (structuresLayer != null) {
                 HexVector2 hexCoord = HexVector2.builder().q(hexQ).r(hexR).build();
-                int cleared = structuresService.clearStructuresInHexGrid(hexCoord, structuresLayer, world);
+                int cleared = structuresService.clearGeneratedStructures(hexCoord, structuresLayer);
                 log.info("Cleared {} existing structure models in hex {},{}", cleared, hexQ, hexR);
 
                 layerService.clearTerrainInHexGrid(worldId, structuresLayer, hexGrid);

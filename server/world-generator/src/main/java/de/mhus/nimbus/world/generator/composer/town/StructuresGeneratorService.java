@@ -5,9 +5,9 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerModel;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
-import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.List;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
@@ -120,49 +120,67 @@ public class StructuresGeneratorService {
     }
 
     /**
-     * Removes all structure models from the given layer whose mount point
-     * lies within the specified hex grid cell.
+     * Name of the model for a building of a village.
      *
-     * Uses {@link HexMathUtil#isPointInHex} to determine whether a model's
-     * mountX/mountZ falls inside the hexagon defined by the coordinate and
-     * the world's hexGridSize.
+     * @param position position of the hex grid, e.g. '2;-3'
+     * @param hexQ     place of the building in the village
+     * @param hexR     place of the building in the village
+     */
+    public static String structureModelName(String buildingId, String position, int hexQ, int hexR) {
+        return buildingId + "-" + position + "-" + hexQ + "_" + hexR;
+    }
+
+    /**
+     * Finds the buildings that the generator placed for a hex grid. Models placed by
+     * somebody else in the same area have other names and are not part of the result.
      *
      * @param coordinate Hex axial coordinate (q, r) identifying the hex grid cell
      * @param layer      The world's 'structures' layer (MODEL type)
-     * @param world      The world (needed for hexGridSize)
+     * @return summaries of the models
+     */
+    public List<WLayerModel> findGeneratedStructures(HexVector2 coordinate, WLayer layer) {
+        Pattern name = Pattern.compile(
+                ".+-" + Pattern.quote(coordinate.getQ() + ";" + coordinate.getR()) + "-(-?\\d+)_(-?\\d+)");
+        return layerService.listModelSummaries(layer.getLayerDataId()).stream()
+                .filter(model ->
+                        model.getName() != null && name.matcher(model.getName()).matches())
+                .toList();
+    }
+
+    /**
+     * Whether the generator placed buildings for a hex grid.
+     *
+     * @param worldId    World ID
+     * @param coordinate Hex axial coordinate (q, r) identifying the hex grid cell
+     */
+    public boolean hasGeneratedStructures(String worldId, HexVector2 coordinate) {
+        return layerService
+                .findByWorldIdAndName(worldId, STRUCTURES_LAYER_NAME)
+                .map(layer -> !findGeneratedStructures(coordinate, layer).isEmpty())
+                .orElse(false);
+    }
+
+    /**
+     * Removes the buildings that the generator placed for a hex grid. Models placed by
+     * somebody else are kept.
+     *
+     * @param coordinate Hex axial coordinate (q, r) identifying the hex grid cell
+     * @param layer      The world's 'structures' layer (MODEL type)
      * @return Number of deleted models
      */
-    public int clearStructuresInHexGrid(HexVector2 coordinate, WLayer layer, WWorld world) {
-        String layerDataId = layer.getLayerDataId();
-        int gridSize = world.getPublicData().getHexGridSize();
-
-        int[] center = HexMathUtil.hexToCartesian(coordinate, gridSize);
-        double hexCenterX = center[0];
-        double hexCenterZ = center[1];
-
-        List<WLayerModel> models = layerService.listModelSummaries(layerDataId);
-
-        int deleted = 0;
+    public int clearGeneratedStructures(HexVector2 coordinate, WLayer layer) {
+        List<WLayerModel> models = findGeneratedStructures(coordinate, layer);
         for (WLayerModel model : models) {
-            if (HexMathUtil.isPointInHex(model.getMountX(), model.getMountZ(), hexCenterX, hexCenterZ, gridSize)) {
-                layerService.deleteModelById(model.getId());
-                deleted++;
-                log.debug(
-                        "Deleted structure model '{}' (mount={},{}) from hex {}",
-                        model.getName(),
-                        model.getMountX(),
-                        model.getMountZ(),
-                        coordinate);
-            }
+            layerService.deleteModelById(model.getId());
+            log.debug("Deleted structure model '{}' from hex {}", model.getName(), coordinate);
         }
-
         log.info(
                 "Cleared {} structure models in hex ({},{}) for layer {}",
-                deleted,
+                models.size(),
                 coordinate.getQ(),
                 coordinate.getR(),
                 layer.getName());
-        return deleted;
+        return models.size();
     }
 
     /**
