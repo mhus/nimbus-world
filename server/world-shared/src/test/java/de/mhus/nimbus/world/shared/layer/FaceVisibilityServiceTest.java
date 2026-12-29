@@ -1,0 +1,116 @@
+package de.mhus.nimbus.world.shared.layer;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+
+import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.BlockType;
+import de.mhus.nimbus.generated.types.BlockTypeType;
+import de.mhus.nimbus.generated.types.Vector3Int;
+import de.mhus.nimbus.world.shared.world.WBlockType;
+import de.mhus.nimbus.world.shared.world.WBlockTypeService;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class FaceVisibilityServiceTest {
+
+    private static final int ALL = 63;
+
+    @Mock
+    private WBlockTypeService blockTypeService;
+
+    private FaceVisibilityService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new FaceVisibilityService(blockTypeService);
+        type("n:ground", BlockTypeType.GROUND);
+        type("n:stairs", BlockTypeType.STAIRS);
+    }
+
+    @Test
+    void hidesFacesBetweenGroundBlocks() {
+        Block west = block("n:ground", 5, 10, 5);
+        Block east = block("n:ground", 6, 10, 5);
+        Block south = block("n:ground", 5, 10, 6);
+        Block above = block("n:ground", 5, 11, 5);
+
+        apply(west, east, south, above);
+
+        assertThat(west.getFaceVisibility()).isEqualTo(ALL - 8 - 16 - 1);
+        assertThat(east.getFaceVisibility()).isEqualTo(ALL - 4);
+        assertThat(south.getFaceVisibility()).isEqualTo(ALL - 32);
+        assertThat(above.getFaceVisibility()).isEqualTo(ALL - 2);
+    }
+
+    @Test
+    void showsFacesAgainWhenTheNeighborIsGone() {
+        Block block = block("n:ground", 5, 10, 5);
+        block.setFaceVisibility(ALL - 32);
+
+        apply(block);
+
+        assertThat(block.getFaceVisibility()).isEqualTo(ALL);
+    }
+
+    @Test
+    void otherTypesNeitherHideNorChange() {
+        Block ground = block("n:ground", 5, 10, 5);
+        Block stairs = block("n:stairs", 6, 10, 5);
+
+        apply(ground, stairs);
+
+        assertThat(ground.getFaceVisibility()).isEqualTo(ALL);
+        assertThat(stairs.getFaceVisibility()).isNull();
+    }
+
+    @Test
+    void keepsFixedFaces() {
+        Block fixed = block("n:ground", 5, 10, 5);
+        fixed.setFaceVisibility(64 | 1);
+
+        apply(fixed, block("n:ground", 5, 11, 5));
+
+        assertThat(fixed.getFaceVisibility()).isEqualTo(65);
+    }
+
+    @Test
+    void boundaryFacesStayVisible() {
+        Block block = block("n:ground", -32, 10, -1);
+
+        apply(-1, -1, block, block("n:ground", -33, 10, -1), block("n:ground", -32, 10, 0));
+
+        assertThat(block.getFaceVisibility()).isEqualTo(ALL);
+    }
+
+    private void apply(Block... blocks) {
+        apply(0, 0, blocks);
+    }
+
+    private void apply(int cx, int cz, Block... blocks) {
+        service.apply(List.of(blocks), cx, cz, 32, "test:world");
+    }
+
+    private void type(String id, BlockTypeType type) {
+        BlockType data = new BlockType();
+        data.setType(type);
+        WBlockType entity = new WBlockType();
+        entity.setPublicData(data);
+        lenient().when(blockTypeService.findByBlockId(any(), eq(id))).thenReturn(Optional.of(entity));
+    }
+
+    private static Block block(String type, int x, int y, int z) {
+        Block block = new Block();
+        block.setBlockTypeId(type);
+        block.setPosition(Vector3Int.builder().x(x).y(y).z(z).build());
+        return block;
+    }
+}

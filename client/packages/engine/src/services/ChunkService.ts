@@ -35,6 +35,7 @@ import {
   getChunkKey,
 } from '../utils/ChunkUtils';
 import { mergeBlockModifier, getBlockPositionKey } from '../utils/BlockModifierMerge';
+import { coversFaces, uncoverNeighborFaces } from '../utils/FaceVisibility';
 import { decompressSync } from 'fflate';
 
 const logger = getLogger('ChunkService');
@@ -913,6 +914,7 @@ export class ChunkService {
           const wasDeleted = clientChunk.blocks.delete(posKey);
           if (wasDeleted) {
             logger.debug('Block deleted', { position: block.position });
+            uncoverNeighborFaces(clientChunk.blocks, block.position);
             affectedChunks.add(chunkKey);
           }
           continue;
@@ -953,6 +955,9 @@ export class ChunkService {
 
         // Update in chunk
         clientChunk.blocks.set(posKey, clientBlock);
+        if (!coversFaces(blockType)) {
+          uncoverNeighborFaces(clientChunk.blocks, block.position);
+        }
 
         // Load audio files for this block (non-blocking - loads in background)
         this.loadBlockAudio(clientBlock).catch(error => {
