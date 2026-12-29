@@ -37,7 +37,7 @@ importers:
         version: 9.31.0
       '@babylonjs/loaders':
         specifier: ^9.31.0
-        version: 9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.31.0)
+        version: 9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.40.0)
       '@headlessui/vue':
         specifier: ^1.7.0
         version: 1.7.23(vue@3.5.43(typescript@6.0.3))
@@ -64,8 +64,8 @@ importers:
         specifier: ^6.0.9
         version: 6.0.9(vite@8.3.0(@types/node@26.6.5)(jiti@2.7.0))(vue@3.5.43(typescript@6.0.3))
       babylonjs-gltf2interface:
-        specifier: ^9.31.0
-        version: 9.31.0
+        specifier: ^9.40.0
+        version: 9.40.0
       daisyui:
         specifier: ^5.7.38
         version: 5.7.42
@@ -95,7 +95,7 @@ importers:
         version: 9.27.1(@babylonjs/core@9.31.0)
       '@babylonjs/loaders':
         specifier: ^9.31.0
-        version: 9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.31.0)
+        version: 9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.40.0)
       '@babylonjs/materials':
         specifier: ^9.25.0
         version: 9.27.1(@babylonjs/core@9.31.0)
@@ -116,8 +116,8 @@ importers:
         specifier: ^26.6.2
         version: 26.6.5
       babylonjs-gltf2interface:
-        specifier: ^9.31.0
-        version: 9.31.0
+        specifier: ^9.40.0
+        version: 9.40.0
       jest:
         specifier: ^30.5.1
         version: 30.5.2(@types/node@26.6.5)(supports-color@8.1.1)
@@ -1314,8 +1314,8 @@ packages:
     peerDependencies:
       '@babel/core': ^7.11.0 || ^8.0.0-beta.1 || ^8.0.0
 
-  babylonjs-gltf2interface@9.31.0:
-    resolution: {integrity: sha512-hVQRFPorxvcmSR1fpl2VEhgu0iDmmY7ANhvw6I42JmUqFj7hqV1vPqVII604KNFTZaWL0q8TQF67bLLlFs1w9Q==}
+  babylonjs-gltf2interface@9.40.0:
+    resolution: {integrity: sha512-U2LT67PIHym+lzPEASmxomLbX0YhNZdOAZWgsycr0U0XkRTAyySgc4jVfsL9bUBmIxdzFK0mDwLYp8gR8+Kz7A==}
 
   balanced-match@1.0.2:
     resolution: {integrity: sha512-3oSeUO0TMV67hN1AmbXsK4yaqU7tjiHlbxRDZOpH0KW9+CeX4bRAaX0Anxt0tx2MrpRpWwQaPwIlISEJhYU5Pw==}
@@ -2990,10 +2990,10 @@ snapshots:
     dependencies:
       '@babylonjs/core': 9.31.0
 
-  '@babylonjs/loaders@9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.31.0)':
+  '@babylonjs/loaders@9.31.0(@babylonjs/core@9.31.0)(babylonjs-gltf2interface@9.40.0)':
     dependencies:
       '@babylonjs/core': 9.31.0
-      babylonjs-gltf2interface: 9.31.0
+      babylonjs-gltf2interface: 9.40.0
 
   '@babylonjs/materials@9.27.1(@babylonjs/core@9.31.0)':
     dependencies:
@@ -4049,7 +4049,7 @@ snapshots:
       babel-plugin-jest-hoist: 30.5.0
       babel-preset-current-node-syntax: 1.2.0(@babel/core@7.28.5(supports-color@8.1.1))
 
-  babylonjs-gltf2interface@9.31.0: {}
+  babylonjs-gltf2interface@9.40.0: {}
 
   balanced-match@1.0.2: {}
 
