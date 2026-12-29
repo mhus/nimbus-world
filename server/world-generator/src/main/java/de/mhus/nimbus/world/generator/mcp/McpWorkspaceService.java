@@ -47,15 +47,17 @@ public class McpWorkspaceService {
      * Change the workspace of the calling session. Selecting a world resets the
      * other defaults, without a world the current one is kept.
      *
-     * @param layer layer name or layer id
+     * @param layer   layer name or layer id
+     * @param library collection for block types and textures, null to keep the current one or,
+     *                with a new world, for the collection of its region
      */
-    public McpWorkspace select(ToolContext context, String worldId, Integer epoch, String layer) {
+    public McpWorkspace select(ToolContext context, String worldId, Integer epoch, String layer, String library) {
         String sessionId = sessionId(context)
                 .orElseThrow(() -> new McpToolException("No MCP session, a workspace needs a client with sessions"));
 
         McpWorkspace current = StringUtils.isBlank(worldId)
                 ? find(context).orElseThrow(() -> new McpToolException("worldId is required, no workspace selected"))
-                : new McpWorkspace(requireWorld(worldId).getId(), null, null, null);
+                : newWorkspace(requireWorld(worldId));
 
         String layerId = current.layerId();
         String layerName = current.layerName();
@@ -66,7 +68,14 @@ public class McpWorkspaceService {
         }
         Integer selectedEpoch = epoch == null ? current.epoch() : epoch;
         requireVisible(layerId, layerName, selectedEpoch);
-        McpWorkspace selected = new McpWorkspace(current.worldId(), selectedEpoch, layerId, layerName);
+        McpWorkspace selected = new McpWorkspace(
+                current.worldId(),
+                selectedEpoch,
+                layerId,
+                layerName,
+                StringUtils.isBlank(library)
+                        ? current.library()
+                        : requireLibrary(library).getId());
 
         Instant now = Instant.now();
         workspaces.values().removeIf(entry -> entry.lastAccess().isBefore(now.minus(IDLE_TIMEOUT)));
@@ -84,6 +93,17 @@ public class McpWorkspaceService {
             throw new McpToolException("World not found: " + worldId);
         }
         return id;
+    }
+
+    /** Collection that owns block types and textures, for a world the one of its region. */
+    public WorldId requireLibrary(String library) {
+        WorldId id = requireWorld(library);
+        return id.isCollection() ? id : requireWorld(id.toRegionCollection().getId());
+    }
+
+    private static McpWorkspace newWorkspace(WorldId world) {
+        WorldId library = world.isCollection() ? world : world.toRegionCollection();
+        return new McpWorkspace(world.getId(), null, null, null, library.getId());
     }
 
     private void requireVisible(String layerId, String layerName, Integer epoch) {

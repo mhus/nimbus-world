@@ -44,6 +44,13 @@ class WorkspaceToolCallbackTest {
         }
     }
 
+    static class LibraryTool {
+        @Tool(name = "paint")
+        public String paint(@ToolParam String library) {
+            return library;
+        }
+    }
+
     @BeforeEach
     void setUp() {
         WWorldService worldService = mock(WWorldService.class);
@@ -59,7 +66,10 @@ class WorkspaceToolCallbackTest {
                 .build();
         when(layerService.findByWorldIdAndName("ymir:Mist", "houses")).thenReturn(Optional.of(houses));
         when(layerService.findById("l1")).thenReturn(Optional.of(houses));
-        workspaceService = new McpWorkspaceService(worldService, mock(WWorldCollectionService.class), layerService);
+        WWorldCollectionService collectionService = mock(WWorldCollectionService.class);
+        when(collectionService.existsByWorldId("@region:ymir")).thenReturn(true);
+        when(collectionService.existsByWorldId("@shared:mc")).thenReturn(true);
+        workspaceService = new McpWorkspaceService(worldService, collectionService, layerService);
         ToolCallback echo = MethodToolCallbackProvider.builder()
                 .toolObjects(new EchoTool())
                 .build()
@@ -78,7 +88,7 @@ class WorkspaceToolCallbackTest {
 
     @Test
     void fillsOmittedParametersPerSession() {
-        workspaceService.select(session("a"), "ymir:Mist", 2, "houses");
+        workspaceService.select(session("a"), "ymir:Mist", 2, "houses", null);
 
         assertThat(callback.call("{\"text\":\"t\"}", session("a"))).contains("ymir:Mist|2|l1|t");
         assertThatThrownBy(() -> callback.call("{\"text\":\"t\"}", session("b")))
@@ -87,7 +97,7 @@ class WorkspaceToolCallbackTest {
 
     @Test
     void explicitValuesWinAndOtherWorldGetsNoLayer() {
-        workspaceService.select(session("a"), "ymir:Mist", 2, "houses");
+        workspaceService.select(session("a"), "ymir:Mist", 2, "houses", null);
 
         assertThat(callback.call("{\"text\":\"t\",\"epoch\":5}", session("a"))).contains("ymir:Mist|5|l1|t");
         assertThat(callback.call("{\"text\":\"t\",\"worldId\":\"ymir:hello\",\"layerId\":\"x\"}", session("a")))
@@ -98,25 +108,46 @@ class WorkspaceToolCallbackTest {
 
     @Test
     void selectingWorldResetsOtherDefaults() {
-        workspaceService.select(session("a"), "ymir:Mist", 2, "houses");
+        workspaceService.select(session("a"), "ymir:Mist", 2, "houses", null);
 
-        assertThat(workspaceService.select(session("a"), null, 3, null))
-                .isEqualTo(new McpWorkspace("ymir:Mist", 3, "l1", "houses"));
-        assertThat(workspaceService.select(session("a"), "ymir:hello", null, null))
-                .isEqualTo(new McpWorkspace("ymir:hello", null, null, null));
-        assertThatThrownBy(() -> workspaceService.select(session("a"), "ymir:typo", null, null))
+        assertThat(workspaceService.select(session("a"), null, 3, null, null))
+                .isEqualTo(new McpWorkspace("ymir:Mist", 3, "l1", "houses", "@region:ymir"));
+        assertThat(workspaceService.select(session("a"), "ymir:hello", null, null, null))
+                .isEqualTo(new McpWorkspace("ymir:hello", null, null, null, "@region:ymir"));
+        assertThatThrownBy(() -> workspaceService.select(session("a"), "ymir:typo", null, null, null))
                 .hasMessageContaining("World not found");
-        assertThatThrownBy(() -> workspaceService.select(session("a"), null, null, "houses"))
+        assertThatThrownBy(() -> workspaceService.select(session("a"), null, null, "houses", null))
                 .hasMessageContaining("Layer not found");
     }
 
     @Test
     void refusesALayerOutsideTheEpoch() {
-        assertThatThrownBy(() -> workspaceService.select(session("a"), "ymir:Mist", 0, "houses"))
+        assertThatThrownBy(() -> workspaceService.select(session("a"), "ymir:Mist", 0, "houses", null))
                 .hasMessageContaining("not visible in epoch 0");
-        workspaceService.select(session("a"), "ymir:Mist", 2, "houses");
-        assertThatThrownBy(() -> workspaceService.select(session("a"), null, 0, null))
+        workspaceService.select(session("a"), "ymir:Mist", 2, "houses", null);
+        assertThatThrownBy(() -> workspaceService.select(session("a"), null, 0, null, null))
                 .hasMessageContaining("not visible in epoch 0");
+    }
+
+    @Test
+    void usesTheRegionAsLibraryUnlessAnotherOneIsSelected() {
+        ToolCallback paint = new WorkspaceToolCallback(
+                MethodToolCallbackProvider.builder()
+                        .toolObjects(new LibraryTool())
+                        .build()
+                        .getToolCallbacks()[0],
+                workspaceService,
+                objectMapper);
+        workspaceService.select(session("a"), "ymir:Mist", null, null, null);
+        assertThat(paint.call("{}", session("a"))).contains("@region:ymir");
+
+        workspaceService.select(session("a"), null, null, null, "@shared:mc");
+        assertThat(paint.call("{}", session("a"))).contains("@shared:mc");
+        assertThat(paint.call("{\"library\":\"@shared:n\"}", session("a"))).contains("@shared:n");
+
+        assertThat(workspaceService.requireLibrary("ymir:Mist").getId()).isEqualTo("@region:ymir");
+        assertThatThrownBy(() -> workspaceService.requireLibrary("@shared:typo"))
+                .hasMessageContaining("not found");
     }
 
     private static ToolContext session(String id) {

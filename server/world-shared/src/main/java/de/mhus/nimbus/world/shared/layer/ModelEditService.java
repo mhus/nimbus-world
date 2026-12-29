@@ -155,8 +155,46 @@ public class ModelEditService {
 
     public record BlockPosition(int x, int y, int z) {}
 
-    /** Block to set, facing the given direction in the world. */
-    public record BlockPlacement(BlockPosition position, String blockId, Double pitch, Double yaw, String group) {}
+    /**
+     * Block to set, facing the given direction in the world.
+     *
+     * @param extent null for the shape of the block type
+     */
+    public record BlockPlacement(
+            BlockPosition position, String blockId, Double pitch, Double yaw, String group, VerticalExtent extent) {
+
+        public BlockPlacement(BlockPosition position, String blockId, Double pitch, Double yaw, String group) {
+            this(position, blockId, pitch, yaw, group, null);
+        }
+    }
+
+    /**
+     * Part of the height a block fills, for slabs and trapdoors.
+     *
+     * @param low  lower side, 0 is the bottom of the position
+     * @param high upper side, 1 is the top of the position
+     */
+    public record VerticalExtent(double low, double high) {
+
+        private static final int CORNERS = 8;
+
+        public VerticalExtent {
+            if (low < 0 || high > 1 || low >= high) {
+                throw new IllegalArgumentException("Expected 0 <= low < high <= 1 but got " + low + " and " + high);
+            }
+        }
+
+        /** x, y, z for the 4 lower and then the 4 upper corners. */
+        List<Float> toOffsets() {
+            List<Float> offsets = new ArrayList<>(CORNERS * 3);
+            for (int corner = 0; corner < CORNERS; corner++) {
+                offsets.add(0f);
+                offsets.add((float) (corner < CORNERS / 2 ? low : high - 1));
+                offsets.add(0f);
+            }
+            return offsets;
+        }
+    }
 
     /**
      * @param notInModel number of positions to remove at which the model has no block
@@ -707,6 +745,7 @@ public class ModelEditService {
         return Block.builder()
                 .position(toVector(placement.position()))
                 .blockTypeId(placement.blockId())
+                .offsets(placement.extent() == null ? null : placement.extent().toOffsets())
                 .rotation(
                         directed
                                 ? RotationXY.builder()

@@ -21,6 +21,7 @@ import tools.jackson.databind.node.ObjectNode;
 class WorkspaceToolCallback implements ToolCallback {
 
     private static final String WORLD_ID = "worldId";
+    private static final String LIBRARY = "library";
 
     /** Parameters that only make sense together with the world of the workspace. */
     private static final Map<String, Function<McpWorkspace, Object>> WORLD_DEFAULTS = Map.of(
@@ -79,6 +80,9 @@ class WorkspaceToolCallback implements ToolCallback {
         if (parameters.containsKey(WORLD_ID) && isMissing(input, WORLD_ID)) {
             input.put(WORLD_ID, workspace.worldId());
         }
+        if (parameters.containsKey(LIBRARY) && isMissing(input, LIBRARY)) {
+            input.put(LIBRARY, workspace.library());
+        }
         // A call into another world must not inherit the epoch or layer of this one.
         if (!workspace.worldId().equals(input.path(WORLD_ID).asString(""))) {
             return;
@@ -101,7 +105,7 @@ class WorkspaceToolCallback implements ToolCallback {
         JsonNode properties = schema.path("properties");
         List<String> required =
                 schema.path("required").valueStream().map(JsonNode::asString).toList();
-        if (!properties.has(WORLD_ID)) {
+        if (!properties.has(WORLD_ID) && !properties.has(LIBRARY)) {
             return original;
         }
         ArrayNode stillRequired = objectMapper.createArrayNode();
@@ -123,6 +127,6 @@ class WorkspaceToolCallback implements ToolCallback {
     }
 
     private static boolean isDefaultable(String name) {
-        return WORLD_ID.equals(name) || WORLD_DEFAULTS.containsKey(name);
+        return WORLD_ID.equals(name) || LIBRARY.equals(name) || WORLD_DEFAULTS.containsKey(name);
     }
 }

@@ -374,4 +374,15 @@ class ModelEditServiceTest {
     private static Vector3Int vector(int x, int y, int z) {
         return Vector3Int.builder().x(x).y(y).z(z).build();
     }
+
+    @Test
+    void anExtentMovesTheCornersOfASlab() {
+        Block slab = ModelEditService.toBlock(new BlockPlacement(
+                new BlockPosition(1, 2, 3), "n:slab", null, null, null, new ModelEditService.VerticalExtent(0.5, 1)));
+
+        assertThat(slab.getOffsets()).hasSize(24);
+        assertThat(slab.getOffsets().subList(0, 6)).containsExactly(0f, 0.5f, 0f, 0f, 0.5f, 0f);
+        assertThat(slab.getOffsets().subList(12, 24)).containsOnly(0f);
+        assertThatThrownBy(() -> new ModelEditService.VerticalExtent(0.5, 0.5)).hasMessageContaining("low < high");
+    }
 }

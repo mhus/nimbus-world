@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.generator.mcp.dto.PositionRequest;
 import de.mhus.nimbus.world.shared.layer.ModelEditService;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPlacement;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
+import de.mhus.nimbus.world.shared.layer.ModelEditService.VerticalExtent;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -186,6 +187,10 @@ public class ModelTools implements McpToolBean {
                 block.blockId(),
                 block.pitch(),
                 block.yaw(),
-                block.group());
+                block.group(),
+                block.low() == null && block.high() == null
+                        ? null
+                        : new VerticalExtent(
+                                block.low() == null ? 0 : block.low(), block.high() == null ? 1 : block.high()));
     }
 }
