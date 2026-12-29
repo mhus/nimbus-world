@@ -2,8 +2,6 @@ package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.layer.WLayerModelChange.Action;
-import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
-import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -30,13 +28,13 @@ public class WEditCacheDirtyService {
     private final WEditCacheDirtyRepository dirtyRepository;
     private final WEditCacheService cacheService;
     private final WDirtyChunkService dirtyChunkService;
-    private final WorldRedisLockService lockService;
+    private final LayerWriteLock writeLock;
     private final WLayerService layerService;
     private final WLayerModelRepository modelRepository;
     private final WLayerModelChangeService changeService;
+    private final WLayerTerrainChangeService terrainChangeService;
     private final MongoTemplate mongoTemplate;
 
-    private static final Duration LOCK_TTL = Duration.ofMinutes(5);
     private static final int MAX_ENTRIES_PER_CYCLE = 10;
 
     /**
@@ -164,21 +162,19 @@ public class WEditCacheDirtyService {
 
             for (WEditCacheDirty dirty : dirtyEntries) {
 
-                String lockKey = "edit-cache-dirty:" + dirty.getWorldId() + ":" + dirty.getLayerDataId();
-                String lockToken = lockService.acquireGenericLock(lockKey, LOCK_TTL);
-
-                if (lockToken == null) {
-                    log.debug(
-                            "Layer is locked by another pod, skipping: worldId={}, layerDataId={}",
-                            dirty.getWorldId(),
-                            dirty.getLayerDataId());
-                    skipped++;
-                    continue;
-                }
-
                 try {
-                    processLayer(dirty.getWorldId(), dirty.getLayerDataId());
-                    processed++;
+                    if (writeLock.tryRun(
+                            baseWorldIdOf(dirty.getWorldId()),
+                            dirty.getLayerDataId(),
+                            () -> processIfStillDirty(dirty.getWorldId(), dirty.getLayerDataId()))) {
+                        processed++;
+                    } else {
+                        log.debug(
+                                "Layer is locked by another pod, skipping: worldId={}, layerDataId={}",
+                                dirty.getWorldId(),
+                                dirty.getLayerDataId());
+                        skipped++;
+                    }
                 } catch (Exception e) {
                     log.error(
                             "Error processing dirty layer: worldId={}, layerDataId={}",
@@ -186,8 +182,6 @@ public class WEditCacheDirtyService {
                             dirty.getLayerDataId(),
                             e);
                     failed++;
-                } finally {
-                    lockService.releaseGenericLock(lockKey, lockToken);
                 }
             }
 
@@ -206,6 +200,20 @@ public class WEditCacheDirtyService {
     }
 
     /**
+     * Another pod may have written the layer since it was read from the queue. Blocks
+     * that are cached now would be drafts nobody has committed.
+     */
+    private void processIfStillDirty(String worldId, String layerDataId) {
+        if (isDirty(worldId, layerDataId)) {
+            processLayer(worldId, layerDataId);
+        }
+    }
+
+    private static String baseWorldIdOf(String worldId) {
+        return WorldId.of(worldId).map(wid -> wid.toBaseWorldId().getId()).orElse(worldId);
+    }
+
+    /**
      * Process a single dirty layer - merge cached edits into layer.
      * This method:
      * 1. Loads all cached blocks for the layer
@@ -213,12 +221,12 @@ public class WEditCacheDirtyService {
      * 3. Deletes the cached blocks
      * 4. Creates WDirtyChunk entries for affected chunks
      * 5. Removes the dirty flag
+     * The caller holds the write lock of the layer.
      *
      * @param worldId World identifier
      * @param layerDataId Layer data identifier
      */
-    @Transactional
-    public void processLayer(String worldId, String layerDataId) {
+    private void processLayer(String worldId, String layerDataId) {
         log.info("Processing dirty layer: worldId={}, layerDataId={}", worldId, layerDataId);
 
         // Load all cached blocks for this layer (EditCache uses the original worldId incl. instance)
@@ -235,8 +243,7 @@ public class WEditCacheDirtyService {
         // Convert to base worldId for all layer/terrain/chunk operations.
         // EditCache is stored with instance worldId (e.g. "earth616:westview::e-0"),
         // but WLayer, WLayerTerrain, WLayerModel, WDirtyChunk use the base worldId.
-        String baseWorldId =
-                WorldId.of(worldId).map(wid -> wid.toBaseWorldId().getId()).orElse(worldId);
+        String baseWorldId = baseWorldIdOf(worldId);
 
         // Get affected chunks for marking dirty after merge
         Set<String> affectedChunks = cachedBlocks.stream()
@@ -312,7 +319,14 @@ public class WEditCacheDirtyService {
     @Transactional
     public void applyChanges(String worldId, String layerDataId) {
         log.info("Apply changes requested: worldId={}, layerDataId={}", worldId, layerDataId);
+        // The scheduler of another pod finds the dirty marker at once, so the lock comes first
+        writeLock.call(baseWorldIdOf(worldId), layerDataId, () -> {
+            applyLocked(worldId, layerDataId);
+            return null;
+        });
+    }
 
+    private void applyLocked(String worldId, String layerDataId) {
         // Check if there are any cached blocks
         long cachedCount = cacheService.countByWorldIdAndLayerDataId(worldId, layerDataId);
         if (cachedCount == 0) {
@@ -362,8 +376,7 @@ public class WEditCacheDirtyService {
     /** Let the clients load the chunks again that showed discarded blocks. */
     private void refreshDiscardedChunks(String worldId, String layerDataId, List<WEditCache> cachedBlocks) {
         // Chunks belong to the base world, the edit cache to the editor instance
-        String baseWorldId =
-                WorldId.of(worldId).map(wid -> wid.toBaseWorldId().getId()).orElse(worldId);
+        String baseWorldId = baseWorldIdOf(worldId);
         Set<String> affectedChunks = cachedBlocks.stream()
                 .map(WEditCache::getChunk)
                 .filter(Objects::nonNull)
@@ -605,6 +618,7 @@ public class WEditCacheDirtyService {
 
         log.debug("Merging blocks into terrain: chunks={}, totalBlocks={}", blocksByChunk.size(), cachedBlocks.size());
 
+        String commitId = UUID.randomUUID().toString();
         int chunksProcessed = 0;
         int blocksAdded = 0;
         int blocksUpdated = 0;
@@ -643,6 +657,8 @@ public class WEditCacheDirtyService {
                 }
             }
 
+            List<TerrainBlockChange> changes = new ArrayList<>();
+
             // Merge cached blocks into chunk
             for (WEditCache cache : chunkBlocks) {
                 de.mhus.nimbus.generated.types.Block block = cache.getBlock().getBlock();
@@ -652,9 +668,12 @@ public class WEditCacheDirtyService {
                 // Check if block is AIR (removal)
                 boolean isAir = de.mhus.nimbus.world.shared.world.BlockUtil.isAirType(block.getBlockTypeId());
 
+                LayerBlock before = blockIndex.get(posKey);
                 if (isAir) {
                     // Remove block if exists
-                    if (blockIndex.remove(posKey) != null) {
+                    if (before != null) {
+                        blockIndex.remove(posKey);
+                        changes.add(new TerrainBlockChange(pos, before, null));
                         blocksRemoved++;
                         log.trace("Removed block at {}", posKey);
                     }
@@ -666,7 +685,10 @@ public class WEditCacheDirtyService {
                             .metadata(cache.getBlock().getMetadata())
                             .build();
 
-                    if (blockIndex.containsKey(posKey)) {
+                    if (!layerBlock.equals(before)) {
+                        changes.add(new TerrainBlockChange(pos, before, layerBlock));
+                    }
+                    if (before != null) {
                         blocksUpdated++;
                     } else {
                         blocksAdded++;
@@ -679,12 +701,16 @@ public class WEditCacheDirtyService {
             List<LayerBlock> newBlocks = new ArrayList<>(blockIndex.values());
             chunkData.setBlocks(newBlocks);
 
+            // Recorded first, so that a commit that fails halfway can be undone
+            terrainChangeService.record(worldId, layerDataId, commitId, chunkKey, changes);
+
             // Save terrain chunk data
             layerService.saveTerrainChunk(worldId, layerDataId, chunkKey, chunkData);
             chunksProcessed++;
 
             log.trace("Merged chunk {}: blocks={}", chunkKey, newBlocks.size());
         }
+        terrainChangeService.prune(layerDataId);
 
         log.info(
                 "Merged blocks into terrain: layerDataId={}, chunks={}, added={}, updated={}, removed={}",

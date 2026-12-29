@@ -5,22 +5,29 @@ import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPlacement;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
+import de.mhus.nimbus.world.shared.layer.ModelEditService.Bounds;
 import de.mhus.nimbus.world.shared.layer.PathFinder.Column;
 import de.mhus.nimbus.world.shared.layer.PathFinder.Surface;
+import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.TerrainCommit;
 import de.mhus.nimbus.world.shared.world.GroundSurveyService;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
-/** Drafts changes of the ground, see {@link EditDraftService}. */
+/** Drafts changes of the ground, see {@link EditDraftService}, and undoes committed ones. */
 @Service
 @RequiredArgsConstructor
 public class GroundEditService {
@@ -33,6 +40,8 @@ public class GroundEditService {
     private final GroundSurveyService surveyService;
     private final WBlockTypeService blockTypeService;
     private final WWorldService worldService;
+    private final WLayerTerrainChangeService changeService;
+    private final LayerWriteLock writeLock;
 
     /**
      * @param drafted blocks in the draft, includes those that close holes next to removed ones
@@ -85,6 +94,112 @@ public class GroundEditService {
             int maxFill,
             int blockedColumns,
             List<BlockPosition> corners) {}
+
+    /** A commit that can be undone, with the area of its blocks. */
+    public record ChangeInfo(Instant changedAt, int blocks, int chunks, Bounds bounds) {}
+
+    /**
+     * @param restored  blocks set back to the state before the commit
+     * @param discarded blocks among them that were changed elsewhere since
+     */
+    public record UndoResult(String layer, ChangeInfo undone, int restored, int discarded) {}
+
+    /**
+     * @param layer   GROUND layer the changes belong to
+     * @param changes latest first
+     */
+    public record History(String layer, List<ChangeInfo> changes) {}
+
+    /** Commits that can be undone. */
+    public History listChanges(String worldId, String layerName, Integer epoch) {
+        WLayer layer = requireGroundLayer(worldId, layerName, epoch);
+        return new History(
+                layer.getName(),
+                changeService.findCommits(layer.getLayerDataId()).stream()
+                        .map(GroundEditService::toInfo)
+                        .toList());
+    }
+
+    /**
+     * Undo the latest commit of a GROUND layer. Calling it again goes one more commit back.
+     *
+     * @param force undo also if some of the blocks were changed by someone else since,
+     *              which discards those later changes
+     */
+    public UndoResult undo(String worldId, String layerName, Integer epoch, boolean force) {
+        WLayer layer = requireGroundLayer(worldId, layerName, epoch);
+        return writeLock.call(layer.getWorldId(), layer.getLayerDataId(), () -> undo(layer, force));
+    }
+
+    private UndoResult undo(WLayer layer, boolean force) {
+        TerrainCommit commit = changeService.findCommits(layer.getLayerDataId()).stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("There is no change to undo in " + layer.getName()));
+        Map<String, List<TerrainBlockChange>> changes = changeService.loadBlocks(commit.commitId());
+        requireNoDraft(layer, changes);
+
+        Map<String, LayerChunkData> chunks = new HashMap<>();
+        int restored = 0;
+        int discarded = 0;
+        for (Map.Entry<String, List<TerrainBlockChange>> entry : changes.entrySet()) {
+            LayerChunkData chunk = layerService
+                    .loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), entry.getKey())
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "Chunk " + entry.getKey() + " of layer " + layer.getName() + " does not exist any more"));
+            Map<Vector3Int, LayerBlock> blocks = new LinkedHashMap<>();
+            chunk.getBlocks().stream()
+                    .filter(block ->
+                            block.getBlock() != null && block.getBlock().getPosition() != null)
+                    .forEach(block -> blocks.put(block.getBlock().getPosition(), block));
+            for (TerrainBlockChange change : entry.getValue()) {
+                LayerBlock current = blocks.get(change.position());
+                // Already restored if an earlier commit or undo failed halfway
+                if (Objects.equals(current, change.before())) {
+                    continue;
+                }
+                if (!Objects.equals(current, change.after())) {
+                    discarded++;
+                }
+                if (change.before() == null) {
+                    blocks.remove(change.position());
+                } else {
+                    blocks.put(change.position(), change.before());
+                }
+                restored++;
+            }
+            chunk.setBlocks(new ArrayList<>(blocks.values()));
+            chunks.put(entry.getKey(), chunk);
+        }
+        if (discarded > 0 && !force) {
+            throw new IllegalArgumentException(discarded + " of " + commit.blocks()
+                    + " blocks were changed elsewhere since. Use force to discard those changes");
+        }
+
+        chunks.forEach((chunkKey, chunk) ->
+                layerService.saveTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), chunkKey, chunk));
+        changeService.delete(commit.commitId());
+        return new UndoResult(layer.getName(), toInfo(commit), restored, discarded);
+    }
+
+    /** A draft on top of the commit was made for the ground as it is now. */
+    private void requireNoDraft(WLayer layer, Map<String, List<TerrainBlockChange>> changes) {
+        Set<Vector3Int> positions = changes.values().stream()
+                .flatMap(List::stream)
+                .map(TerrainBlockChange::position)
+                .collect(Collectors.toSet());
+        List<Integer> epoches =
+                layer.getEpoches() == null || layer.getEpoches().isEmpty() ? List.of(0) : layer.getEpoches();
+        for (int epoch : epoches) {
+            if (draftService.findBlocks(layer, epoch, "").keySet().stream().anyMatch(positions::contains)) {
+                throw new IllegalArgumentException("Uncommitted blocks in epoch " + epoch
+                        + " cover the change. Use draft_commit or draft_discard first");
+            }
+        }
+    }
+
+    private static ChangeInfo toInfo(TerrainCommit commit) {
+        return new ChangeInfo(commit.changedAt(), commit.blocks(), commit.chunks(), commit.bounds());
+    }
 
     /**
      * Draft single blocks of the ground.

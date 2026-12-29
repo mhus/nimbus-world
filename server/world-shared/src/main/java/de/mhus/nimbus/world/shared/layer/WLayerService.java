@@ -60,6 +60,7 @@ public class WLayerService implements StorageProvider {
     private final WLayerModelRepository modelRepository;
     private final LayerModelResolver modelResolver;
     private final WLayerModelChangeService modelChangeService;
+    private final WLayerTerrainChangeService terrainChangeService;
     private final WDirtyChunkService dirtyChunkService;
     private final StorageService storageService;
     private final ObjectMapper objectMapper;
@@ -677,6 +678,7 @@ public class WLayerService implements StorageProvider {
      * @return list of affected chunk keys that were deleted
      */
     private List<String> deleteTerrainData(String worldId, String layerDataId) {
+        terrainChangeService.deleteByLayerDataId(layerDataId);
         List<WLayerTerrain> terrains = terrainRepository.findByWorldIdAndLayerDataId(worldId, layerDataId);
         for (WLayerTerrain terrain : terrains) {
             if (terrain.getStorageId() != null) {
@@ -2433,6 +2435,7 @@ public class WLayerService implements StorageProvider {
                 }
 
                 terrainRepository.deleteAll(terrains);
+                terrainChangeService.deleteByLayerDataId(layerDataId);
                 terrainCount += terrains.size();
             }
 

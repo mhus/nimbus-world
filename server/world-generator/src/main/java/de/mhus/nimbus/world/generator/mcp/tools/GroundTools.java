@@ -32,7 +32,7 @@ public class GroundTools implements McpToolBean {
     @Tool(
             name = "path_draw",
             description =
-                    "Draft a path that is embedded in the ground. Finds the route between the points itself: at most one block up or down per step, around buildings, plants and water. Editors see it at once, use draft_commit or draft_discard with the returned layer. A committed change of the ground cannot be undone with model_undo.")
+                    "Draft a path that is embedded in the ground. Finds the route between the points itself: at most one block up or down per step, around buildings, plants and water. Editors see it at once, use draft_commit or draft_discard with the returned layer. A commit can be undone with ground_undo.")
     public GroundEditService.PathResult drawPath(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Start, end and optional places between them") List<PathPointRequest> points,
@@ -65,7 +65,7 @@ public class GroundTools implements McpToolBean {
     @Tool(
             name = "ground_edit_blocks",
             description =
-                    "Draft changes of single blocks of the ground, e.g. to level a site. Holes next to removed blocks are closed, since only the surface of the ground is stored. Editors see it at once, use draft_commit or draft_discard with the returned layer. A committed change of the ground cannot be undone with model_undo.")
+                    "Draft changes of single blocks of the ground, e.g. to level a site. Holes next to removed blocks are closed, since only the surface of the ground is stored. Editors see it at once, use draft_commit or draft_discard with the returned layer. A commit can be undone with ground_undo.")
     public GroundEditService.EditResult editBlocks(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Blocks to set or replace", required = false) List<ModelBlockRequest> set,
@@ -84,6 +84,33 @@ public class GroundTools implements McpToolBean {
                         : remove.stream()
                                 .map(position -> new BlockPosition(position.x(), position.y(), position.z()))
                                 .toList());
+    }
+
+    @Tool(
+            name = "ground_history",
+            description =
+                    "List the last commits of a GROUND layer with their area, latest first, also those made in the editor. They can be undone with ground_undo.")
+    public GroundEditService.History listChanges(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER, required = false) String groundLayer,
+            @ToolParam(description = "Epoch the ground belongs to", required = false) Integer epoch) {
+        return groundService.listChanges(world(worldId), groundLayer, epoch);
+    }
+
+    @Tool(
+            name = "ground_undo",
+            description =
+                    "Undo the latest commit of a GROUND layer, players see it too. It may be a commit made in the editor: check ground_history first. Drafts are dropped with draft_discard instead. Call it again to go further back. An undo itself cannot be undone.")
+    public GroundEditService.UndoResult undo(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER, required = false) String groundLayer,
+            @ToolParam(description = "Epoch the ground belongs to", required = false) Integer epoch,
+            @ToolParam(
+                            description =
+                                    "Undo even if some of the blocks were changed elsewhere since, those changes are lost. Ask the user first",
+                            required = false)
+                    Boolean force) {
+        return groundService.undo(world(worldId), groundLayer, epoch, Boolean.TRUE.equals(force));
     }
 
     private String world(String worldId) {

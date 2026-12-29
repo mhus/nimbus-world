@@ -36,7 +36,7 @@ public class DraftTools implements McpToolBean {
     @Tool(
             name = "draft_commit",
             description =
-                    "Write all uncommitted blocks of a layer into it, so that players see them. This includes drafts made by people in the editor: check draft_status and commit only if the user asked for it. Can be undone per model with model_undo in MODEL layers.")
+                    "Write all uncommitted blocks of a layer into it, so that players see them. This includes drafts made by people in the editor: check draft_status and commit only if the user asked for it. Can be undone with model_undo per model in MODEL layers and with ground_undo in GROUND layers.")
     public Map<String, Object> commit(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = LAYER) String layerName,

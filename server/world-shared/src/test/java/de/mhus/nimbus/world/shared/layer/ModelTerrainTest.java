@@ -52,6 +52,10 @@ class ModelTerrainTest {
     private WLayerTerrainRepository terrainRepository;
 
     @Mock
+    @SuppressWarnings("unused") // injected
+    private WLayerTerrainChangeService terrainChangeService;
+
+    @Mock
     private WWorldService worldService;
 
     @Mock

@@ -60,6 +60,12 @@ class GroundEditServiceTest {
     @Mock
     private WWorldService worldService;
 
+    @Mock
+    private WLayerTerrainChangeService changeService;
+
+    @Mock
+    private LayerWriteLock writeLock;
+
     @Captor
     private ArgumentCaptor<Collection<LayerBlock>> drafted;
 
@@ -67,7 +73,8 @@ class GroundEditServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new GroundEditService(layerService, draftService, surveyService, blockTypeService, worldService);
+        service = new GroundEditService(
+                layerService, draftService, surveyService, blockTypeService, worldService, changeService, writeLock);
         WWorld world = new WWorld();
         WorldInfo info = new WorldInfo();
         info.setChunkSize(SIZE);

@@ -61,6 +61,8 @@ class ModelUndoIntegrationTest {
         WLayerService.class,
         LayerModelResolver.class,
         WLayerModelChangeService.class,
+        WLayerTerrainChangeService.class,
+        LayerWriteLock.class,
         ModelEditService.class,
         ModelSitePlanner.class,
         EditDraftService.class,
@@ -139,6 +141,8 @@ class ModelUndoIntegrationTest {
         when(storageService.store(any(), any(), any(), any(), any())).thenReturn(stored);
         when(storageService.update(any(), any(), any(), any())).thenReturn(stored);
         when(blockTypeService.findByBlockId(any(), any())).thenReturn(Optional.of(new WBlockType()));
+
+        when(lockService.acquireGenericLock(any(), any())).thenReturn("token");
 
         mongoTemplate.save(WLayer.builder()
                 .worldId(WORLD)
