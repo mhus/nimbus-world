@@ -1,6 +1,9 @@
 package de.mhus.nimbus.world.shared.world;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -96,10 +99,26 @@ public final class DuplicateRepairHelper {
      */
     static Document selectDocumentToKeep(List<Document> documents) {
         return documents.stream()
-                .max(Comparator.comparing(doc -> {
-                    Object createdAt = doc.get("createdAt");
-                    return createdAt != null ? createdAt.toString() : "";
-                }))
+                .max(Comparator.comparing(DuplicateRepairHelper::createdAt))
                 .orElse(documents.getFirst());
+    }
+
+    /**
+     * Creation time of a raw document. Rows written through the entities hold a date,
+     * imported rows an ISO-8601 string. Rows without a readable value count as oldest.
+     */
+    private static Instant createdAt(Document document) {
+        Object value = document.get("createdAt");
+        if (value instanceof Date date) {
+            return date.toInstant();
+        }
+        if (value instanceof String text) {
+            try {
+                return Instant.parse(text);
+            } catch (DateTimeParseException e) {
+                log.warn("Unreadable createdAt '{}' in document _id: {}", text, document.get("_id"));
+            }
+        }
+        return Instant.MIN;
     }
 }

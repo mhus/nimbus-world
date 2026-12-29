@@ -67,6 +67,11 @@ class SchemaMigrationServiceTest {
         SchemaMigrationProperties properties = new SchemaMigrationProperties();
         properties.setLockWait(Duration.ofMillis(200));
         properties.setLockPollInterval(Duration.ofMillis(20));
+        return service(properties, entries);
+    }
+
+    private static SchemaMigrationService service(
+            SchemaMigrationProperties properties, SchemaMigrationSource.Registered... entries) {
         SchemaMigrationSource source = () -> List.of(entries);
         return new SchemaMigrationService(
                 mongoTemplate, new SchemaMigrationLockStore(mongoTemplate), properties, List.of(source));
@@ -127,6 +132,23 @@ class SchemaMigrationServiceTest {
         SchemaMigrationService older = service(entry("2026-01-01_001", BaselineAnchorMigration.class));
 
         assertThatThrownBy(older::runPending).hasMessageContaining("newer build");
+    }
+
+    @Test
+    void disabledMigrationRunsNothingButStillRefusesNewerDatabase() {
+        service(entry("2026-01-01_001", BaselineAnchorMigration.class)).runPending();
+        SchemaMigrationProperties disabled = new SchemaMigrationProperties();
+        disabled.setMigrateOnBoot(false);
+
+        service(disabled, entry("2026-01-01_001", BaselineAnchorMigration.class), entry("2026-02-01_001", First.class))
+                .migrateOnBoot();
+        assertThat(RUNS).isEmpty();
+
+        service(entry("2026-01-01_001", BaselineAnchorMigration.class), entry("2026-02-01_001", First.class))
+                .runPending();
+        SchemaMigrationService older = service(disabled, entry("2026-01-01_001", BaselineAnchorMigration.class));
+
+        assertThatThrownBy(older::migrateOnBoot).hasMessageContaining("newer build");
     }
 
     @Test

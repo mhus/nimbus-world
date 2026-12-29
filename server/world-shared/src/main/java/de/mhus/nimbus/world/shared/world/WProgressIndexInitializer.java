@@ -1,14 +1,15 @@
 package de.mhus.nimbus.world.shared.world;
 
+import de.mhus.nimbus.shared.schema.SchemaMigrationService;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.Document;
 import org.springframework.beans.factory.InitializingBean;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.aggregation.Aggregation;
@@ -38,7 +39,6 @@ import org.springframework.stereotype.Component;
  * existing database does not keep the index from being applied.
  */
 @Component
-@RequiredArgsConstructor
 @Slf4j
 public class WProgressIndexInitializer implements InitializingBean {
 
@@ -48,6 +48,16 @@ public class WProgressIndexInitializer implements InitializingBean {
     private static final String SHARED_PLAYER = "world";
 
     private final MongoTemplate mongoTemplate;
+
+    /**
+     * @param schemaMigration only requested so that the database is checked and migrated
+     *        before this bean writes to it; absent in test slices
+     */
+    public WProgressIndexInitializer(
+            MongoTemplate mongoTemplate, ObjectProvider<SchemaMigrationService> schemaMigration) {
+        schemaMigration.getIfAvailable();
+        this.mongoTemplate = mongoTemplate;
+    }
 
     @Override
     public void afterPropertiesSet() {

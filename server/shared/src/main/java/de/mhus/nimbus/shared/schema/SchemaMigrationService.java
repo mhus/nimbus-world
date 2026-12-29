@@ -87,7 +87,7 @@ public class SchemaMigrationService {
     @PostConstruct
     void migrateOnBoot() {
         if (!properties.isMigrateOnBoot()) {
-            log.warn("Schema migration on boot is disabled (nimbus.schema.migrate-on-boot=false)");
+            verifyWithoutMigrating();
             return;
         }
         SchemaMigrationReport report = runPending();
@@ -97,6 +97,16 @@ public class SchemaMigrationService {
                 report.applied(),
                 report.baselined(),
                 report.appliedByOtherPod());
+    }
+
+    /** Migration on boot is disabled: a newer database is still refused. */
+    private void verifyWithoutMigrating() {
+        Map<String, SchemaMigrationDocument> markers = loadMarkers();
+        refuseNewerDatabase(markers);
+        log.warn(
+                "Schema migration on boot is disabled, database at version '{}', not applied: {}",
+                currentVersion(markers),
+                pendingAbove(currentVersion(markers)));
     }
 
     /** The version this build requires. */
