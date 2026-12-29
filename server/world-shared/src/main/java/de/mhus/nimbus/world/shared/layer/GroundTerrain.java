@@ -96,6 +96,11 @@ class GroundTerrain implements PathFinder.Terrain {
         return true;
     }
 
+    /** The highest block of a column that has ground. */
+    LayerBlock surface(int x, int z) {
+        return column(x, z).lastEntry().getValue();
+    }
+
     /** Replace the ground of a column, so that its highest block is at y. */
     void level(int x, int y, int z, LayerBlock surface) {
         NavigableMap<Integer, LayerBlock> column = column(x, z);
