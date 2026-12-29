@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -30,7 +29,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class GroundLayerResourceSyncType implements ResourceSyncType {
 
     private final WLayerService layerService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -175,20 +173,15 @@ public class GroundLayerResourceSyncType implements ResourceSyncType {
                     Document layerDoc = yamlMapper.readValue(infoFile.toFile(), Document.class);
 
                     String json = objectMapper.writeValueAsString(layerDoc);
-                    String entityType = layerDoc.getString("_class");
-                    if (entityType == null) {
-                        entityType = "de.mhus.nimbus.world.shared.layer.WLayer";
-                    }
-                    String migratedJson = migrationService.migrateToLatest(json, entityType);
-                    Document migratedLayerDoc = Document.parse(migratedJson);
+                    Document importLayerDoc = Document.parse(json);
 
                     // Transform document (worldId replacement + prefix mapping)
-                    migratedLayerDoc = documentTransformer.transformForImport(migratedLayerDoc, definition);
-                    documentTransformer.ensureEpoches(migratedLayerDoc);
+                    importLayerDoc = documentTransformer.transformForImport(importLayerDoc, definition);
+                    documentTransformer.ensureEpoches(importLayerDoc);
 
                     // Find existing layer by unique constraint (worldId + title)
-                    String targetWorldId = migratedLayerDoc.getString("worldId");
-                    String targetName = migratedLayerDoc.getString("title");
+                    String targetWorldId = importLayerDoc.getString("worldId");
+                    String targetName = importLayerDoc.getString("title");
 
                     Document existingLayer = layerService
                             .findLayerDocumentByWorldIdAndName(targetWorldId, targetName)
@@ -196,7 +189,7 @@ public class GroundLayerResourceSyncType implements ResourceSyncType {
 
                     // Check if should import
                     if (!force && existingLayer != null) {
-                        Object fileUpdatedAt = migratedLayerDoc.get("updatedAt");
+                        Object fileUpdatedAt = importLayerDoc.get("updatedAt");
                         Object dbUpdatedAt = existingLayer.get("updatedAt");
                         if (fileUpdatedAt != null && dbUpdatedAt != null) {
                             if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -207,11 +200,11 @@ public class GroundLayerResourceSyncType implements ResourceSyncType {
                     }
 
                     // Upsert the layer through the owner (reconciles _id by worldId + title)
-                    layerService.upsertLayerDocument(migratedLayerDoc);
+                    layerService.upsertLayerDocument(importLayerDoc);
                     imported++;
 
                     // Get layerDataId for chunk import
-                    String layerDataId = migratedLayerDoc.getString("layerDataId");
+                    String layerDataId = importLayerDoc.getString("layerDataId");
 
                     // Import chunks recursively
                     try (Stream<Path> paths = Files.walk(layerDir)) {
@@ -236,13 +229,8 @@ public class GroundLayerResourceSyncType implements ResourceSyncType {
                                 String chunkKey = cx + ":" + cz;
                                 chunkKeys.add(chunkKey);
 
-                                // Migrate if needed
-                                String migratedChunkJson = migrationService.migrateToLatest(
-                                        chunkJson, "de.mhus.nimbus.world.shared.layer.LayerChunkData");
-
                                 // Parse to LayerChunkData
-                                LayerChunkData chunkData =
-                                        objectMapper.readValue(migratedChunkJson, LayerChunkData.class);
+                                LayerChunkData chunkData = objectMapper.readValue(chunkJson, LayerChunkData.class);
 
                                 layerService.saveTerrainChunk(worldId.getId(), layerDataId, chunkKey, chunkData);
 

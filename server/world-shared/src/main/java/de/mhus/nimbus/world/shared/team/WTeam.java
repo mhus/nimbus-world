@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.team;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -19,7 +18,6 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 @Document(collection = "w_teams")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({@CompoundIndex(name = "world_team_idx", def = "{ 'worldId': 1, 'teamId': 1 }", unique = true)})
 @Data
 @Builder

@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.layer;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
@@ -19,7 +18,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * When processed, all WEditCache entries for the worldId+layerDataId are merged into WLayerModel.
  */
 @Document(collection = "w_edit_cache_dirty")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "worldId_layerDataId_idx", def = "{ 'worldId': 1, 'layerDataId': 1 }", unique = true),
     @CompoundIndex(name = "createdAt_idx", def = "{ 'createdAt': 1 }")

@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.world;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.HashMap;
@@ -23,7 +22,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Uniqueness: (worldId, chunk, epoches) — mirrors the corresponding WChunk document.
  */
 @Document(collection = "w_chunk_infos")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_chunk_idx", def = "{ 'worldId': 1, 'chunk': 1 }"),
     @CompoundIndex(name = "world_chunk_epoches_idx", def = "{ 'worldId': 1, 'chunk': 1, 'epoches': 1 }")

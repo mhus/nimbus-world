@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -24,7 +23,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Import/export implementation for hex grids.
- * Exports MongoDB documents directly as YAML files (preserves all fields including _schema).
+ * Exports MongoDB documents directly as YAML files (preserves all fields).
  * WHexGrid is uniquely identified by worldId + position.
  */
 @Service
@@ -33,7 +32,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class HexGridResourceSyncType implements ResourceSyncType {
 
     private final WHexGridService hexGridService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -120,35 +118,28 @@ public class HexGridResourceSyncType implements ResourceSyncType {
         try (Stream<Path> files = Files.list(hexGridsDir)) {
             for (Path file : files.filter(f -> f.toString().endsWith(".yaml")).toList()) {
                 try {
-                    // Read YAML and convert to JSON for migration
+                    // Read YAML and convert to JSON
                     Document doc = yamlMapper.readValue(file.toFile(), Document.class);
                     String position = doc.getString("position");
                     filesystemPositions.add(position);
 
                     String json = objectMapper.writeValueAsString(doc);
 
-                    // Migrate if needed
-                    String entityType = doc.getString("_class");
-                    if (entityType == null) {
-                        entityType = "de.mhus.nimbus.world.shared.world.WHexGrid";
-                    }
-
-                    String migratedJson = migrationService.migrateToLatest(json, entityType);
-                    Document migratedDoc = Document.parse(migratedJson);
+                    Document importDoc = Document.parse(json);
 
                     // Transform document (worldId replacement + prefix mapping)
-                    migratedDoc = documentTransformer.transformForImport(migratedDoc, definition);
-                    documentTransformer.ensureEpoches(migratedDoc);
+                    importDoc = documentTransformer.transformForImport(importDoc, definition);
+                    documentTransformer.ensureEpoches(importDoc);
 
                     // Find existing by unique constraint (worldId + position)
                     Document existing = hexGridService
                             .findDocumentByWorldIdAndPosition(
-                                    migratedDoc.getString("worldId"), migratedDoc.getString("position"))
+                                    importDoc.getString("worldId"), importDoc.getString("position"))
                             .orElse(null);
 
                     // Check if should import
                     if (!force && existing != null) {
-                        Object fileUpdatedAt = migratedDoc.get("updatedAt");
+                        Object fileUpdatedAt = importDoc.get("updatedAt");
                         Object dbUpdatedAt = existing.get("updatedAt");
                         if (fileUpdatedAt != null && dbUpdatedAt != null) {
                             if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -159,7 +150,7 @@ public class HexGridResourceSyncType implements ResourceSyncType {
                     }
 
                     // Upsert through the owner (reconciles _id by the unique key)
-                    hexGridService.upsertDocument(migratedDoc);
+                    hexGridService.upsertDocument(importDoc);
                     log.debug("Imported hex grid: {}", position);
                     imported++;
 

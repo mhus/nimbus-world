@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.Map;
@@ -27,7 +26,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * on is therefore created explicitly by {@link WProgressIndexInitializer}.</p>
  */
 @Document(collection = "w_progress")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_player_type_idx", def = "{ 'worldId': 1, 'playerId': 1, 'type': 1 }"),
     @CompoundIndex(name = "world_player_quest_idx", def = "{ 'worldId': 1, 'playerId': 1, 'quest': 1 }")

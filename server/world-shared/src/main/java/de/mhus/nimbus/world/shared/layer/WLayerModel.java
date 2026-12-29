@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,7 +26,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Blocks have relative positions from mount point.
  */
 @Document(collection = "w_layer_model")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "layerData_idx", def = "{ 'layerDataId': 1 }"),
     @CompoundIndex(name = "world_layerData_idx", def = "{ 'worldId': 1, 'layerDataId': 1 }"),

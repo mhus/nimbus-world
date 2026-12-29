@@ -1012,8 +1012,7 @@ public class SAssetService implements StorageProvider {
      * Owner-level operation so callers do not access the SAsset collection or the
      * storage layer directly (data ownership). Matches the raw worldId exactly.
      * <p>
-     * Operates on raw {@link Document} instances so that legacy rows lacking the
-     * {@code _schema} field are still detected; duplicates are removed precisely
+     * Operates on raw {@link Document} instances; duplicates are removed precisely
      * by {@code _id}. When a duplicate's storage is not referenced by the kept
      * document nor any other asset, the external storage is deleted as well.
      * Finally, any storageId that is no longer referenced by any asset document
@@ -1054,12 +1053,9 @@ public class SAssetService implements StorageProvider {
                 duplicatesFound += duplicates.size() - 1;
                 log.warn("Found {} duplicates for key: {}", duplicates.size(), entry.getKey());
 
-                // Keep the document with _schema field (most recent), or highest createdAt
+                // Keep the most recently created document
                 Document toKeep = DuplicateRepairHelper.selectDocumentToKeep(duplicates);
-                log.info(
-                        "Keeping document with _id: {} (has _schema: {})",
-                        toKeep.get("_id"),
-                        toKeep.containsKey("_schema"));
+                log.info("Keeping document with _id: {}", toKeep.get("_id"));
 
                 // Remove duplicates
                 for (Document doc : duplicates) {
@@ -1070,11 +1066,7 @@ public class SAssetService implements StorageProvider {
                     Object docId = doc.get("_id");
                     String storageId = doc.getString("storageId");
 
-                    log.info(
-                            "Removing duplicate document _id: {} (has _schema: {}, storageId: {})",
-                            docId,
-                            doc.containsKey("_schema"),
-                            storageId);
+                    log.info("Removing duplicate document _id: {} (storageId: {})", docId, storageId);
 
                     // Check if storageId is used by the document we're keeping or any other document
                     boolean storageInUse = false;
@@ -1160,7 +1152,7 @@ public class SAssetService implements StorageProvider {
     // ==================== SYNC DOCUMENT FACADE ====================
     // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
     // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _schema/_class fields stay untouched and schema
+    // behavior sync requires: _class fields stay untouched and schema
     // migration is applied externally on the raw JSON. Only the asset METADATA
     // document read/upsert moves here; binary content still goes through
     // loadContent/updateContent. worldId is matched exactly as stored.

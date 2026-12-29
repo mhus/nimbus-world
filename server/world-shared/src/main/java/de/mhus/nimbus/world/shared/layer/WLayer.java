@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.world.shared.world.EpochEntity;
 import java.time.Instant;
@@ -26,7 +25,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * References specific layer data (LayerTerrain or LayerModel).
  */
 @Document(collection = "w_layers")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_name_idx", def = "{ 'worldId': 1, 'name': 1 }", unique = true),
     @CompoundIndex(name = "world_order_idx", def = "{ 'worldId': 1, 'order': 1 }"),

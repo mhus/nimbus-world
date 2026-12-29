@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.chat;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.Map;
@@ -20,7 +19,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Supports different chat types: builder, global, team, private.
  */
 @Document(collection = "w_chats")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "worldId_chatId_idx", def = "{ 'worldId': 1, 'chatId': 1 }", unique = true),
     @CompoundIndex(name = "worldId_ownerId_archived_idx", def = "{ 'worldId': 1, 'ownerId': 1, 'archived': 1 }"),

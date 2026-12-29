@@ -28,6 +28,9 @@ public class DocumentTransformer {
         // Clone document to avoid modifying original
         Document transformed = new Document(doc);
 
+        // files written by earlier releases carry a per entity schema version
+        transformed.remove("_schema");
+
         // Replace worldId
         if (definition.getWorldId() != null) {
             transformed.put("worldId", definition.getWorldId());

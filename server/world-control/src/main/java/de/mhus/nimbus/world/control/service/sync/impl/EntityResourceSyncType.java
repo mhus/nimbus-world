@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -24,7 +23,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Import/export implementation for entities.
- * Exports MongoDB documents directly as YAML files (preserves all fields including _schema).
+ * Exports MongoDB documents directly as YAML files (preserves all fields).
  */
 @Service
 @RequiredArgsConstructor
@@ -32,7 +31,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class EntityResourceSyncType implements ResourceSyncType {
 
     private final WEntityService entityService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -129,28 +127,21 @@ public class EntityResourceSyncType implements ResourceSyncType {
 
                     String json = objectMapper.writeValueAsString(doc);
 
-                    // Migrate if needed
-                    String entityType = doc.getString("_class");
-                    if (entityType == null) {
-                        entityType = "de.mhus.nimbus.world.shared.world.WEntity";
-                    }
-
-                    String migratedJson = migrationService.migrateToLatest(json, entityType);
-                    Document migratedDoc = Document.parse(migratedJson);
+                    Document importDoc = Document.parse(json);
 
                     // Transform document (worldId replacement + prefix mapping)
-                    migratedDoc = documentTransformer.transformForImport(migratedDoc, definition);
-                    documentTransformer.ensureEpoches(migratedDoc);
+                    importDoc = documentTransformer.transformForImport(importDoc, definition);
+                    documentTransformer.ensureEpoches(importDoc);
 
                     // Find existing by unique constraint (worldId + entityId)
                     Document existing = entityService
                             .findDocumentByWorldIdAndEntityId(
-                                    migratedDoc.getString("worldId"), migratedDoc.getString("entityId"))
+                                    importDoc.getString("worldId"), importDoc.getString("entityId"))
                             .orElse(null);
 
                     // Check if should import
                     if (!force && existing != null) {
-                        Object fileUpdatedAt = migratedDoc.get("updatedAt");
+                        Object fileUpdatedAt = importDoc.get("updatedAt");
                         Object dbUpdatedAt = existing.get("updatedAt");
                         if (fileUpdatedAt != null && dbUpdatedAt != null) {
                             if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -161,7 +152,7 @@ public class EntityResourceSyncType implements ResourceSyncType {
                     }
 
                     // Upsert through the owner (reconciles _id by the unique key)
-                    entityService.upsertDocument(migratedDoc);
+                    entityService.upsertDocument(importDoc);
                     log.debug("Imported entity: {}", entityId);
                     imported++;
 

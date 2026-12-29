@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.Backdrop;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AccessLevel;
@@ -21,7 +20,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Backdrops are visual elements rendered at chunk boundaries (fog, sky, etc.).
  */
 @Document(collection = "w_backdrops")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_backdropId_idx", def = "{ 'worldId': 1, 'backdropId': 1 }", unique = true)
 })

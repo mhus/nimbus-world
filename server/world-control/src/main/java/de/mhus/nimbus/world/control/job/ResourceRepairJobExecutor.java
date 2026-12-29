@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 /**
  * Job executor for resource repair operations.
  * Finds and fixes database issues:
- * - Duplicate entries (e.g., with and without _schema field)
+ * - Duplicate entries (e.g. left over by earlier releases)
  * - Orphaned storage references
  * - Invalid or corrupted entries
  *

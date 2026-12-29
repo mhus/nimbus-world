@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.world;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AccessLevel;
@@ -20,7 +19,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Auto-created when a key is first written if not already defined.
  */
 @Document(collection = "w_logic_states")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({@CompoundIndex(name = "world_name_idx", def = "{ 'worldId': 1, 'name': 1 }", unique = true)})
 @Data
 @Builder

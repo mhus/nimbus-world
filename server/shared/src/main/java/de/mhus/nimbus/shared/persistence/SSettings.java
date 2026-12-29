@@ -19,7 +19,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Settings are stored as key-value pairs with type information.
  */
 @Document(collection = "s_settings")
-@ActualSchemaVersion("1.0.0")
 @Data
 @NoArgsConstructor
 @AllArgsConstructor

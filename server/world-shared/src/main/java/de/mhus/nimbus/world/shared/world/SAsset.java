@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.world;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.types.StorageEntity;
 import java.time.Instant;
@@ -22,7 +21,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Metadaten aus *.info Dateien werden in publicData gespeichert.
  */
 @Document(collection = "s_assets")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({@CompoundIndex(name = "region_world_path_idx", def = "{ 'worldId': 1, 'path': 1 }", unique = true)})
 @Data
 @Builder

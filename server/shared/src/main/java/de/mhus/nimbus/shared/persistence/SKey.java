@@ -20,7 +20,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Persisted key definition to be stored in MongoDB.
  */
 @Document(collection = "s_keys")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "type_kind_keyId_idx", def = "{ 'type': 1, 'kind': 1, 'keyId': 1 }"),
     @CompoundIndex(name = "type_kind_owner_keyId_idx", def = "{ 'type': 1, 'kind': 1, 'owner': 1, 'keyId': 1 }"),

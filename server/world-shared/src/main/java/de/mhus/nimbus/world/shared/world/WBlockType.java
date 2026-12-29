@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.BlockType;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AccessLevel;
@@ -21,7 +20,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * BlockTypes are templates that define how blocks look and behave.
  */
 @Document(collection = "w_blocktypes")
-@ActualSchemaVersion("1.2.0")
 @CompoundIndexes({@CompoundIndex(name = "world_name_idx", def = "{ 'worldId': 1, 'name': 1 }", unique = true)})
 @Data
 @Builder

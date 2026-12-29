@@ -3,7 +3,6 @@ package de.mhus.nimbus.world.shared.sector;
 import de.mhus.nimbus.generated.configs.Settings;
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.types.PlayerUser;
 import de.mhus.nimbus.shared.types.WorldId;
@@ -27,7 +26,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
 import org.springframework.data.mongodb.core.mapping.Field;
 
 @Document(collection = "r_users")
-@ActualSchemaVersion("1.0.1")
 @Data
 @Builder
 @AllArgsConstructor

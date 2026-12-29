@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.types.WorldId;
 import java.time.Instant;
@@ -25,7 +24,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Each instance is based on a world and can have its own set of players.
  */
 @Document(collection = "w_world_instances")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_instance_idx", def = "{ 'worldId': 1, 'instanceId': 1 }"),
     @CompoundIndex(name = "creator_idx", def = "{ 'creator': 1 }")

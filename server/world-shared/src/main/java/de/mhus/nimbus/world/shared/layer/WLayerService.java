@@ -2938,7 +2938,7 @@ public class WLayerService implements StorageProvider {
     // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
     // data ownership with this service (layers, terrain chunks incl. their
     // storage, and models) while preserving the raw-document behavior sync
-    // requires: _schema/_class fields stay untouched and schema migration is
+    // requires: _class fields stay untouched and schema migration is
     // applied externally on the raw JSON. worldId is matched exactly as stored.
 
     /**

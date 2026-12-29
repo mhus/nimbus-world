@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.types.UserId;
 import de.mhus.nimbus.shared.user.ActorRoles;
@@ -24,7 +23,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
 @NoArgsConstructor
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @Document(collection = "worlds")
-@ActualSchemaVersion("1.0.0")
 // @GenerateTypeScript("entities") - need to clarify WEntryPoint type
 public class WWorld implements Identifiable {
 

@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.shared.generator;
 
 import de.mhus.nimbus.generated.types.HexVector2;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.HashMap;
@@ -26,7 +25,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Stores height maps, column definitions, and extra blocks for world layers.
  */
 @Document(collection = "w_flats")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(
             name = "worldId_layerDataId_flatId_idx",

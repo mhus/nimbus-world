@@ -41,6 +41,7 @@ public class ResourceSyncService {
     private final List<ResourceSyncType> syncTypes;
     private final GitHelper gitHelper;
     private final ExternalResourcePathValidator pathValidator;
+    private final SyncManifestService manifestService;
 
     @Qualifier("syncYamlMapper")
     private final YAMLMapper yamlMapper;
@@ -88,6 +89,8 @@ public class ResourceSyncService {
                 }
             }
 
+            manifestService.requireExportable(dataPath, definition, force, removeOvertaken);
+
             // Resolve types (empty list = all types)
             List<String> types =
                     definition.getTypes() == null || definition.getTypes().isEmpty()
@@ -125,6 +128,8 @@ public class ResourceSyncService {
                     return ExportResult.failure("Failed to export " + typeName + ": " + e.getMessage());
                 }
             }
+
+            manifestService.write(dataPath);
 
             // Git commit and push if enabled
             if (definition.isAutoGit()) {
@@ -188,6 +193,8 @@ public class ResourceSyncService {
                     log.warn("Git pull failed, continuing with import: {}", e.getMessage());
                 }
             }
+
+            manifestService.requireImportable(dataPath);
 
             // Resolve types (empty list = all types)
             List<String> types =

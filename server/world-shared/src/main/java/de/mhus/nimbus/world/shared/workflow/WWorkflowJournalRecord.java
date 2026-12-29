@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.workflow;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
@@ -20,7 +19,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * A workflow consists of a list of journal entries that document its progression.
  */
 @Document(collection = "w_workflow_record")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_workflow_created_idx", def = "{ 'worldId': 1, 'workflowId': 1, 'createdAt': 1 }"),
     @CompoundIndex(

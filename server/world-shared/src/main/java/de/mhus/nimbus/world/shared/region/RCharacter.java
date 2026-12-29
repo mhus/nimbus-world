@@ -5,7 +5,6 @@ import de.mhus.nimbus.generated.types.PlayerInfo;
 // geändert
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,7 +20,6 @@ import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 @Document(collection = "r_characters")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndex(def = "{userId:1, regionId:1, name:1}", unique = true)
 @Data
 @Builder

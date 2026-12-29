@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -25,7 +24,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Import/export implementation for WAnything entities.
- * Exports MongoDB documents directly as YAML files (preserves all fields including _schema).
+ * Exports MongoDB documents directly as YAML files (preserves all fields).
  * WAnything is uniquely identified by worldId + collection + title.
  * Only exports WAnything entities that match the specified worldId.
  */
@@ -35,7 +34,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class AnythingResourceSyncType implements ResourceSyncType {
 
     private final WAnythingService anythingService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -149,7 +147,7 @@ public class AnythingResourceSyncType implements ResourceSyncType {
                     for (Path file :
                             files.filter(f -> f.toString().endsWith(".yaml")).toList()) {
                         try {
-                            // Read YAML and convert to JSON for migration
+                            // Read YAML and convert to JSON
                             Document doc = yamlMapper.readValue(file.toFile(), Document.class);
                             String name = doc.getString("title");
                             String docCollection = doc.getString("collection");
@@ -165,29 +163,22 @@ public class AnythingResourceSyncType implements ResourceSyncType {
 
                             String json = objectMapper.writeValueAsString(doc);
 
-                            // Migrate if needed
-                            String entityType = doc.getString("_class");
-                            if (entityType == null) {
-                                entityType = "de.mhus.nimbus.world.shared.world.WAnything";
-                            }
-
-                            String migratedJson = migrationService.migrateToLatest(json, entityType);
-                            Document migratedDoc = Document.parse(migratedJson);
+                            Document importDoc = Document.parse(json);
 
                             // Transform document (worldId replacement + prefix mapping)
-                            migratedDoc = documentTransformer.transformForImport(migratedDoc, definition);
+                            importDoc = documentTransformer.transformForImport(importDoc, definition);
 
                             // Find existing by unique constraint (worldId + collection + title)
                             Document existing = anythingService
                                     .findDocumentByWorldIdAndCollectionAndName(
-                                            migratedDoc.getString("worldId"),
-                                            migratedDoc.getString("collection"),
-                                            migratedDoc.getString("title"))
+                                            importDoc.getString("worldId"),
+                                            importDoc.getString("collection"),
+                                            importDoc.getString("title"))
                                     .orElse(null);
 
                             // Check if should import
                             if (!force && existing != null) {
-                                Object fileUpdatedAt = migratedDoc.get("updatedAt");
+                                Object fileUpdatedAt = importDoc.get("updatedAt");
                                 Object dbUpdatedAt = existing.get("updatedAt");
                                 if (fileUpdatedAt != null && dbUpdatedAt != null) {
                                     if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -198,7 +189,7 @@ public class AnythingResourceSyncType implements ResourceSyncType {
                             }
 
                             // Upsert through the owner (reconciles _id by the unique key)
-                            anythingService.upsertDocument(migratedDoc);
+                            anythingService.upsertDocument(importDoc);
                             log.debug("Imported WAnything: collection={}, title={}", docCollection, name);
                             imported++;
 

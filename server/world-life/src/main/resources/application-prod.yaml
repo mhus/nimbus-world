@@ -19,8 +19,6 @@ server:
     include-stacktrace: never
 
 nimbus:
-  schema:
-    auto-migrate: false
 
 management:
   endpoints:

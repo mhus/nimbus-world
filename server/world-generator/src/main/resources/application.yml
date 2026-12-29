@@ -22,8 +22,6 @@ nimbus:
     workflows: true
   encryption:
     password: ${NIMBUS_ENCRYPTION_PASSWORD}
-  schema:
-    auto-migrate: ${NIMBUS_SCHEMA_AUTO_MIGRATE:true}
   pod:
     controlBaseUrl: ${NIMBUS_POD_CONTROL_BASE_URL:}
     playerBaseUrl: ${NIMBUS_POD_PLAYER_BASE_URL:}

@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -19,7 +18,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Stores user-specific editor configuration like block palettes.
  */
 @Document(collection = "w_world_edit_settings")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({@CompoundIndex(name = "worldId_userId_idx", def = "{ 'worldId': 1, 'userId': 1 }", unique = true)})
 @Data
 @Builder

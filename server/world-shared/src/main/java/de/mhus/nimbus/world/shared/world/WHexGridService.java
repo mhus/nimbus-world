@@ -690,7 +690,7 @@ public class WHexGridService {
     // ==================== SYNC DOCUMENT FACADE ====================
     // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
     // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _schema/_class fields stay untouched and schema
+    // behavior sync requires: _class fields stay untouched and schema
     // migration is applied externally on the raw JSON. worldId and the raw
     // position String are matched exactly as stored.
 

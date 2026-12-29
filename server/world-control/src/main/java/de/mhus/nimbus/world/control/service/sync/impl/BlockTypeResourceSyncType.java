@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -24,7 +23,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Import/export implementation for block types.
- * Exports MongoDB documents directly as YAML files (preserves all fields including _schema).
+ * Exports MongoDB documents directly as YAML files (preserves all fields).
  */
 @Service
 @RequiredArgsConstructor
@@ -32,7 +31,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class BlockTypeResourceSyncType implements ResourceSyncType {
 
     private final WBlockTypeService blockTypeService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -124,7 +122,7 @@ public class BlockTypeResourceSyncType implements ResourceSyncType {
         try (Stream<Path> files = Files.list(blocktypesDir)) {
             for (Path file : files.filter(f -> f.toString().endsWith(".yaml")).toList()) {
                 try {
-                    // Read YAML and convert to JSON for migration
+                    // Read YAML and convert to JSON
                     Document doc = yamlMapper.readValue(file.toFile(), Document.class);
 
                     // Handle legacy integer blockId or string blockId
@@ -133,25 +131,18 @@ public class BlockTypeResourceSyncType implements ResourceSyncType {
 
                     String json = objectMapper.writeValueAsString(doc);
 
-                    // Migrate if needed
-                    String entityType = doc.getString("_class");
-                    if (entityType == null) {
-                        entityType = WBlockType.class.getCanonicalName();
-                    }
-
-                    String migratedJson = migrationService.migrateToLatest(json, entityType);
-                    Document migratedDoc = Document.parse(migratedJson);
+                    Document importDoc = Document.parse(json);
 
                     // Transform document (worldId replacement + prefix mapping)
-                    migratedDoc = documentTransformer.transformForImport(migratedDoc, definition);
+                    importDoc = documentTransformer.transformForImport(importDoc, definition);
 
                     // Normalize blockId to String (YAML may parse numbers as Integer)
-                    String transformedBlockId = getBlockIdAsString(migratedDoc);
+                    String transformedBlockId = getBlockIdAsString(importDoc);
                     if (transformedBlockId != null) {
-                        migratedDoc.put("blockId", transformedBlockId);
+                        importDoc.put("blockId", transformedBlockId);
 
                         // Also normalize publicData._id if present
-                        Object publicDataObj = migratedDoc.get("publicData");
+                        Object publicDataObj = importDoc.get("publicData");
                         if (publicDataObj instanceof Document publicData) {
                             Object publicDataId = publicData.get("_id");
                             if (publicDataId != null) {
@@ -164,7 +155,7 @@ public class BlockTypeResourceSyncType implements ResourceSyncType {
                     }
 
                     // Get the transformed worldId for lookup
-                    String transformedWorldId = migratedDoc.getString("worldId");
+                    String transformedWorldId = importDoc.getString("worldId");
 
                     // Find existing by unique constraint (worldId + blockId)
                     Document existing = blockTypeService
@@ -179,7 +170,7 @@ public class BlockTypeResourceSyncType implements ResourceSyncType {
 
                     // Check if should import
                     if (!force && existing != null) {
-                        Object fileUpdatedAt = migratedDoc.get("updatedAt");
+                        Object fileUpdatedAt = importDoc.get("updatedAt");
                         Object dbUpdatedAt = existing.get("updatedAt");
                         if (fileUpdatedAt != null && dbUpdatedAt != null) {
                             if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -203,7 +194,7 @@ public class BlockTypeResourceSyncType implements ResourceSyncType {
                     }
 
                     // Upsert through the owner (reconciles _id by the unique key)
-                    blockTypeService.upsertDocument(migratedDoc);
+                    blockTypeService.upsertDocument(importDoc);
                     log.debug("Imported blocktype: {}", transformedBlockId);
                     imported++;
 

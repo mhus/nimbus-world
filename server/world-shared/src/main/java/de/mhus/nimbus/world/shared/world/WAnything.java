@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.Optional;
@@ -25,7 +24,6 @@ import tools.jackson.databind.ObjectMapper;
  * with optional scoping by region, world, and collection.
  */
 @Document(collection = "w_anything")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(
             name = "world_collection_name_idx",

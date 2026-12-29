@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.session;
 
 import de.mhus.nimbus.generated.types.Rotation;
 import de.mhus.nimbus.generated.types.Vector3;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import java.time.Instant;
 import java.util.Map;
 import lombok.AllArgsConstructor;
@@ -21,7 +20,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * This is independent of WSession (Redis) and used for long-term persistence.
  */
 @Document(collection = "w_player_sessions")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({@CompoundIndex(name = "world_player_idx", def = "{ 'worldId': 1, 'playerId': 1 }", unique = true)})
 @Data
 @Builder

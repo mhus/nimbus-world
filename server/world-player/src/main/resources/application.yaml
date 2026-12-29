@@ -22,8 +22,6 @@ nimbus:
     compression:
       enabled: ${ASSET_COMPRESSION_ENABLED:true}
       threshold: ${ASSET_COMPRESSION_THRESHOLD:1000}  # Files below this size (in bytes) are stored uncompressed
-  schema:
-    auto-migrate: ${NIMBUS_SCHEMA_AUTO_MIGRATE:false}
   server:
     websocketUrl: ${NIMBUS_WEBSOCKET_URL:}
     controlsBaseUrl: ${NIMBUS_CONTROLS_BASE_URL:}

@@ -19,7 +19,7 @@ public interface ResourceRepairer {
     /**
      * Repair resources in database for given world.
      * Finds and fixes:
-     * - Duplicate entries (e.g., with and without _schema field)
+     * - Duplicate entries (e.g. left over by earlier releases)
      * - Orphaned storage references
      * - Invalid or corrupted entries
      *

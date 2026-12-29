@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Repair implementation for assets.
- * Finds and removes duplicate entries (e.g., with and without _schema field),
+ * Finds and removes duplicate entries (e.g. left over by earlier releases),
  * ensures uniqueness by worldId + path, and removes orphaned storage references.
  * Delegates to the owner service which has data ownership over SAsset and the
  * associated storage.

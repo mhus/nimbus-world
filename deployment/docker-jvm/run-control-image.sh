@@ -26,7 +26,6 @@ DEFAULT_ENV=(
     "CHUNK_COMPRESSION_ENABLED=true"
     "LAYER_TERRAIN_COMPRESSION_ENABLED=true"
     "ASSET_COMPRESSION_ENABLED=true"
-    "NIMBUS_SCHEMA_AUTO_MIGRATE=true"
 )
 
 # Parse command line arguments
@@ -88,7 +87,6 @@ while [[ $# -gt 0 ]]; do
             echo "  MONGODB_URI=mongodb://root:example@host.docker.internal:27017/world?authSource=admin"
             echo "  REDIS_HOST=host.docker.internal"
             echo "  NIMBUS_ENCRYPTION_PASSWORD=changeme"
-            echo "  NIMBUS_SCHEMA_AUTO_MIGRATE=true"
             echo "  (and more - see script for full list)"
             echo ""
             echo "Examples:"

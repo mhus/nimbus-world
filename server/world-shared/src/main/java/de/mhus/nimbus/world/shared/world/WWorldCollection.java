@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AccessLevel;
@@ -19,7 +18,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * World Collections are groups of worlds identified by a worldId starting with '@'.
  */
 @Document(collection = "w_world_collections")
-@ActualSchemaVersion("1.0.0")
 @Data
 @Builder
 @NoArgsConstructor

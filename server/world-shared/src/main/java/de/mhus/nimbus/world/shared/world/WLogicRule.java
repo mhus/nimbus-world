@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.world;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.List;
@@ -23,7 +22,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * If true, the {@link #effects} are executed in order.
  */
 @Document(collection = "w_logic_rules")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_affected_idx", def = "{ 'worldId': 1, 'affected': 1, 'enabled': 1 }"),
     @CompoundIndex(name = "world_priority_idx", def = "{ 'worldId': 1, 'priority': 1 }"),

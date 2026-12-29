@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -21,7 +20,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Import/export implementation for model layers.
- * Exports MongoDB documents directly as YAML files (preserves all fields including _schema).
+ * Exports MongoDB documents directly as YAML files (preserves all fields).
  * Structure: models/{layerName}/_info.yaml + models/{layerName}/{modelName}.yaml
  */
 @Service
@@ -30,7 +29,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class ModelLayerResourceSyncType implements ResourceSyncType {
 
     private final WLayerService layerService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -144,20 +142,15 @@ public class ModelLayerResourceSyncType implements ResourceSyncType {
                     Document layerDoc = yamlMapper.readValue(infoFile.toFile(), Document.class);
 
                     String json = objectMapper.writeValueAsString(layerDoc);
-                    String entityType = layerDoc.getString("_class");
-                    if (entityType == null) {
-                        entityType = "de.mhus.nimbus.world.shared.layer.WLayer";
-                    }
-                    String migratedJson = migrationService.migrateToLatest(json, entityType);
-                    Document migratedLayerDoc = Document.parse(migratedJson);
+                    Document importLayerDoc = Document.parse(json);
 
                     // Transform document (worldId replacement + prefix mapping)
-                    migratedLayerDoc = documentTransformer.transformForImport(migratedLayerDoc, definition);
-                    documentTransformer.ensureEpoches(migratedLayerDoc);
+                    importLayerDoc = documentTransformer.transformForImport(importLayerDoc, definition);
+                    documentTransformer.ensureEpoches(importLayerDoc);
 
                     // Find existing layer by worldId + title (unique constraint)
-                    String targetWorldId = migratedLayerDoc.getString("worldId");
-                    String targetName = migratedLayerDoc.getString("title");
+                    String targetWorldId = importLayerDoc.getString("worldId");
+                    String targetName = importLayerDoc.getString("title");
 
                     Document existingLayer = layerService
                             .findLayerDocumentByWorldIdAndName(targetWorldId, targetName)
@@ -165,7 +158,7 @@ public class ModelLayerResourceSyncType implements ResourceSyncType {
 
                     // Check if should import
                     if (!force && existingLayer != null) {
-                        Object fileUpdatedAt = migratedLayerDoc.get("updatedAt");
+                        Object fileUpdatedAt = importLayerDoc.get("updatedAt");
                         Object dbUpdatedAt = existingLayer.get("updatedAt");
                         if (fileUpdatedAt != null && dbUpdatedAt != null) {
                             if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -176,7 +169,7 @@ public class ModelLayerResourceSyncType implements ResourceSyncType {
                     }
 
                     // Upsert the layer through the owner (reconciles _id by worldId + title)
-                    layerService.upsertLayerDocument(migratedLayerDoc);
+                    layerService.upsertLayerDocument(importLayerDoc);
                     imported++;
 
                     // Import models
@@ -191,20 +184,15 @@ public class ModelLayerResourceSyncType implements ResourceSyncType {
                                 modelNames.add(modelName);
 
                                 String modelJson = objectMapper.writeValueAsString(modelDoc);
-                                String modelEntityType = modelDoc.getString("_class");
-                                if (modelEntityType == null) {
-                                    modelEntityType = "de.mhus.nimbus.world.shared.layer.WLayerModel";
-                                }
-                                String migratedModelJson = migrationService.migrateToLatest(modelJson, modelEntityType);
-                                Document migratedModelDoc = Document.parse(migratedModelJson);
+                                Document importModelDoc = Document.parse(modelJson);
 
                                 // Transform document (worldId replacement + prefix mapping)
-                                migratedModelDoc = documentTransformer.transformForImport(migratedModelDoc, definition);
+                                importModelDoc = documentTransformer.transformForImport(importModelDoc, definition);
 
                                 // Find existing model by worldId + layerDataId + title (should be unique)
-                                String modelTargetWorldId = migratedModelDoc.getString("worldId");
-                                String modelLayerDataId = migratedModelDoc.getString("layerDataId");
-                                String modelTargetName = migratedModelDoc.getString("title");
+                                String modelTargetWorldId = importModelDoc.getString("worldId");
+                                String modelLayerDataId = importModelDoc.getString("layerDataId");
+                                String modelTargetName = importModelDoc.getString("title");
 
                                 Document existingModel = layerService
                                         .findModelDocumentByWorldIdAndLayerDataIdAndName(
@@ -213,7 +201,7 @@ public class ModelLayerResourceSyncType implements ResourceSyncType {
 
                                 // Check if should import
                                 if (!force && existingModel != null) {
-                                    Object fileUpdatedAt = migratedModelDoc.get("updatedAt");
+                                    Object fileUpdatedAt = importModelDoc.get("updatedAt");
                                     Object dbUpdatedAt = existingModel.get("updatedAt");
                                     if (fileUpdatedAt != null && dbUpdatedAt != null) {
                                         if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -224,7 +212,7 @@ public class ModelLayerResourceSyncType implements ResourceSyncType {
                                 }
 
                                 // Upsert the model through the owner (reconciles _id by worldId + layerDataId + title)
-                                layerService.upsertModelDocument(migratedModelDoc);
+                                layerService.upsertModelDocument(importModelDoc);
                                 imported++;
 
                             } catch (Exception e) {

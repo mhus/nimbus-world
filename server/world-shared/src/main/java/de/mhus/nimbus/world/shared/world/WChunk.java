@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.world;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.types.StorageEntity;
 import java.time.Instant;
@@ -25,7 +24,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * wird er extern über storageId referenziert und content bleibt null.
  */
 @Document(collection = "w_chunks")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_chunk_idx", def = "{ 'worldId': 1, 'chunk': 1 }"),
     @CompoundIndex(name = "world_chunk_epoches_idx", def = "{ 'worldId': 1, 'chunk': 1, 'epoches': 1 }")

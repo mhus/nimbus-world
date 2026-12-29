@@ -3,7 +3,6 @@ package de.mhus.nimbus.world.shared.world;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -17,10 +16,8 @@ import org.springframework.data.mongodb.core.query.Query;
  * unique business key. Invoked by owner services (data ownership) to deduplicate
  * their own collections.
  * <p>
- * Operates on raw {@link Document} instances so that legacy rows lacking the
- * {@code _schema} field are still detected. Duplicates are removed precisely by
- * {@code _id}, keeping one document per key group (prefer the one with a
- * {@code _schema} field, otherwise the latest {@code createdAt}).
+ * Operates on raw {@link Document} instances. Duplicates are removed precisely by
+ * {@code _id}, keeping the one with the latest {@code createdAt} per key group.
  */
 @Slf4j
 public final class DuplicateRepairHelper {
@@ -67,7 +64,7 @@ public final class DuplicateRepairHelper {
             log.warn("Found {} duplicates for {} key: {}", duplicates.size(), typeName, entry.getKey());
 
             Document toKeep = selectDocumentToKeep(duplicates);
-            log.info("Keeping document _id: {} (has _schema: {})", toKeep.get("_id"), toKeep.containsKey("_schema"));
+            log.info("Keeping document _id: {}", toKeep.get("_id"));
 
             for (Document doc : duplicates) {
                 if (doc.get("_id").equals(toKeep.get("_id"))) continue;
@@ -92,16 +89,12 @@ public final class DuplicateRepairHelper {
 
     /**
      * Select which document to keep when duplicates are found.
-     * Priority: 1. Document with _schema field, 2. Latest createdAt, 3. First in list.
+     * The latest createdAt wins, otherwise the first in list.
      * <p>
      * Package-private so owner services with bespoke dedup logic (e.g. asset
      * repair) can reuse the exact same selection rule.
      */
     static Document selectDocumentToKeep(List<Document> documents) {
-        Optional<Document> withSchema =
-                documents.stream().filter(doc -> doc.containsKey("_schema")).findFirst();
-        if (withSchema.isPresent()) return withSchema.get();
-
         return documents.stream()
                 .max(Comparator.comparing(doc -> {
                     Object createdAt = doc.get("createdAt");

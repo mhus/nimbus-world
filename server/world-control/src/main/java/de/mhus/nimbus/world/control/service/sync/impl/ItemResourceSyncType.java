@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -24,7 +23,7 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
  * Import/export implementation for items.
- * Exports MongoDB documents directly as YAML files (preserves all fields including _schema).
+ * Exports MongoDB documents directly as YAML files (preserves all fields).
  */
 @Service
 @RequiredArgsConstructor
@@ -32,7 +31,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class ItemResourceSyncType implements ResourceSyncType {
 
     private final WItemService itemService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -129,29 +127,21 @@ public class ItemResourceSyncType implements ResourceSyncType {
 
                     String json = objectMapper.writeValueAsString(doc);
 
-                    // Migrate if needed
-                    String entityType = doc.getString("_class");
-                    if (entityType == null) {
-                        entityType = "de.mhus.nimbus.world.shared.world.WItem";
-                    }
-
-                    String migratedJson = migrationService.migrateToLatest(json, entityType);
-                    Document migratedDoc = Document.parse(migratedJson);
+                    Document importDoc = Document.parse(json);
 
                     // Transform document (worldId replacement + prefix mapping)
-                    migratedDoc = documentTransformer.transformForImport(migratedDoc, definition);
+                    importDoc = documentTransformer.transformForImport(importDoc, definition);
 
                     // Find existing by unique constraint (worldId + name).
                     // BUG FIX: the owner keys on the actual natural-key field 'name'
                     // (the previous code queried a non-existent 'itemId' field).
                     Document existing = itemService
-                            .findDocumentByWorldIdAndName(
-                                    migratedDoc.getString("worldId"), migratedDoc.getString("name"))
+                            .findDocumentByWorldIdAndName(importDoc.getString("worldId"), importDoc.getString("name"))
                             .orElse(null);
 
                     // Check if should import
                     if (!force && existing != null) {
-                        Object fileUpdatedAt = migratedDoc.get("updatedAt");
+                        Object fileUpdatedAt = importDoc.get("updatedAt");
                         Object dbUpdatedAt = existing.get("updatedAt");
                         if (fileUpdatedAt != null && dbUpdatedAt != null) {
                             if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -162,7 +152,7 @@ public class ItemResourceSyncType implements ResourceSyncType {
                     }
 
                     // Upsert through the owner (reconciles _id by the unique key)
-                    itemService.upsertDocument(migratedDoc);
+                    itemService.upsertDocument(importDoc);
                     log.debug("Imported item: {}", itemId);
                     imported++;
 

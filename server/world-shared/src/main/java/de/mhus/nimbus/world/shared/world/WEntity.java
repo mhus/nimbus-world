@@ -3,7 +3,6 @@ package de.mhus.nimbus.world.shared.world;
 import de.mhus.nimbus.generated.types.Entity;
 import de.mhus.nimbus.generated.types.Rotation;
 import de.mhus.nimbus.generated.types.Vector3;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -27,7 +26,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Entities are actual instances of EntityModels placed in the world (e.g., specific NPCs, players).
  */
 @Document(collection = "w_entities")
-@ActualSchemaVersion("1.0.1")
 @CompoundIndexes({
     @CompoundIndex(name = "worldId_name_idx", def = "{ 'worldId': 1, 'name': 1 }", unique = true),
     @CompoundIndex(name = "world_epoches_idx", def = "{ 'worldId': 1, 'epoches': 1, 'enabled': 1 }")

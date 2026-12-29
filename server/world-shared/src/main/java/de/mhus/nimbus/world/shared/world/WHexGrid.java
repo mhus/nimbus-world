@@ -4,7 +4,6 @@ import de.mhus.nimbus.generated.types.Area;
 import de.mhus.nimbus.generated.types.HexGrid;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.Vector2Int;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
@@ -32,7 +31,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * The grid uses axial coordinates (q, r) with pointy-top orientation.
  */
 @Document(collection = "w_hexgrids")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_position_idx", def = "{ 'worldId': 1, 'position': 1 }"),
     @CompoundIndex(name = "world_position_epoches_idx", def = "{ 'worldId': 1, 'position': 1, 'epoches': 1 }"),

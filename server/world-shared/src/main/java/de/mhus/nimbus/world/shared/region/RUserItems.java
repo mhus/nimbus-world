@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.region;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import java.time.Instant;
 import java.util.*;
 import lombok.AllArgsConstructor;
@@ -18,7 +17,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Items can be labeled (e.g., 'equipped', 'backpack', 'stash1', etc.) and searched by labels.
  */
 @Document(collection = "user_items")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndex(def = "{userId:1, regionId:1, itemId:1}", unique = true)
 @Data
 @NoArgsConstructor

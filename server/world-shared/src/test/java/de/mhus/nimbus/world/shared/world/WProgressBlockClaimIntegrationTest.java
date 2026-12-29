@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 
-import de.mhus.nimbus.shared.config.SchemaAwareMongoConfig;
 import de.mhus.nimbus.world.shared.redis.BlockStatusPublisher;
 import java.time.Instant;
 import java.util.List;
@@ -45,12 +44,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  */
 @DataMongoTest
 @Testcontainers
-@Import({
-    WProgressBlockClaimIntegrationTest.TestConfig.class,
-    SchemaAwareMongoConfig.class,
-    WProgressService.class,
-    WProgressIndexInitializer.class
-})
+@Import({WProgressBlockClaimIntegrationTest.TestConfig.class, WProgressService.class, WProgressIndexInitializer.class})
 class WProgressBlockClaimIntegrationTest {
 
     private static final String WORLD_ID = "w:test";

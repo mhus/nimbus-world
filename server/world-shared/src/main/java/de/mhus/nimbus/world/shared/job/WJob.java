@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.job;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.HashMap;
@@ -21,7 +20,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Jobs are processed by JobProcessingScheduler using Redis locks for multi-pod safety.
  */
 @Document(collection = "w_jobs")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "world_status_created_idx", def = "{ 'worldId': 1, 'status': 1, 'createdAt': 1 }"),
     @CompoundIndex(name = "world_executor_status_idx", def = "{ 'worldId': 1, 'executor': 1, 'status': 1 }"),

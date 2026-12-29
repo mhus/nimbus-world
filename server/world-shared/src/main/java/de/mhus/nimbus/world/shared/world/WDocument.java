@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.world;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.Map;
@@ -21,7 +20,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * They have no prefix.
  */
 @Document(collection = "w_documents")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(
             name = "worldId_collection_documentId_idx",

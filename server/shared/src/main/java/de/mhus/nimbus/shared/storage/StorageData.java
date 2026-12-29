@@ -1,6 +1,5 @@
 package de.mhus.nimbus.shared.storage;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.util.Date;
 import lombok.AllArgsConstructor;
@@ -20,7 +19,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Each chunk is stored as a separate document.
  */
 @Document(collection = "storage_data")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({@CompoundIndex(name = "uuid_index_idx", def = "{ 'uuid': 1, 'index': 1 }", unique = true)})
 @Data
 @Builder

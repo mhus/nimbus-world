@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.service.SchemaMigrationService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
@@ -35,7 +34,6 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 public class FlatResourceSyncType implements ResourceSyncType {
 
     private final WFlatService flatService;
-    private final SchemaMigrationService migrationService;
     private final DocumentTransformer documentTransformer;
     private final ObjectMapper objectMapper;
 
@@ -153,26 +151,20 @@ public class FlatResourceSyncType implements ResourceSyncType {
 
                             String json = objectMapper.writeValueAsString(doc);
 
-                            String entityType = doc.getString("_class");
-                            if (entityType == null) {
-                                entityType = "de.mhus.nimbus.world.shared.generator.WFlat";
-                            }
+                            Document importDoc = Document.parse(json);
 
-                            String migratedJson = migrationService.migrateToLatest(json, entityType);
-                            Document migratedDoc = Document.parse(migratedJson);
-
-                            migratedDoc = documentTransformer.transformForImport(migratedDoc, definition);
+                            importDoc = documentTransformer.transformForImport(importDoc, definition);
 
                             // Find existing by unique constraint (worldId + layerDataId + flatId)
                             Document existing = flatService
                                     .findDocumentByWorldIdAndLayerDataIdAndFlatId(
-                                            migratedDoc.getString("worldId"),
-                                            migratedDoc.getString("layerDataId"),
-                                            migratedDoc.getString("flatId"))
+                                            importDoc.getString("worldId"),
+                                            importDoc.getString("layerDataId"),
+                                            importDoc.getString("flatId"))
                                     .orElse(null);
 
                             if (!force && existing != null) {
-                                Object fileUpdatedAt = migratedDoc.get("updatedAt");
+                                Object fileUpdatedAt = importDoc.get("updatedAt");
                                 Object dbUpdatedAt = existing.get("updatedAt");
                                 if (fileUpdatedAt != null && dbUpdatedAt != null) {
                                     if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
@@ -183,7 +175,7 @@ public class FlatResourceSyncType implements ResourceSyncType {
                             }
 
                             // Upsert through the owner (reconciles _id by the unique key)
-                            flatService.upsertDocument(migratedDoc);
+                            flatService.upsertDocument(importDoc);
                             log.debug("Imported WFlat: layerDataId={}, flatId={}", layerDataId, flatId);
                             imported++;
 

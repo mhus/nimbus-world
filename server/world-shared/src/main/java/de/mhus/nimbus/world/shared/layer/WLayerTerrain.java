@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.layer;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import de.mhus.nimbus.shared.types.StorageEntity;
 import java.time.Instant;
@@ -20,7 +19,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Actual chunk data stored externally via StorageService.
  */
 @Document(collection = "w_layer_terrain")
-@ActualSchemaVersion("1.0.0")
 @CompoundIndexes({
     @CompoundIndex(name = "layerData_chunk_idx", def = "{ 'layerDataId': 1, 'chunkKey': 1 }", unique = true),
     @CompoundIndex(name = "world_layerData_idx", def = "{ 'worldId': 1, 'layerDataId': 1 }")

@@ -3,7 +3,6 @@ package de.mhus.nimbus.world.shared.world;
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.annotations.GenerateTypeScript;
 import de.mhus.nimbus.shared.annotations.TypeScript;
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import java.util.Map;
@@ -24,7 +23,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * For placed items with position, see WItemPosition.
  */
 @Document(collection = "w_items")
-@ActualSchemaVersion("1.0.1")
 @CompoundIndexes({@CompoundIndex(name = "world_name_idx", def = "{ 'worldId': 1, 'name': 1 }", unique = true)})
 @Data
 @Builder

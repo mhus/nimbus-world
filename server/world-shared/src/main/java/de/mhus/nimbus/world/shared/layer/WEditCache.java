@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.shared.layer;
 
-import de.mhus.nimbus.shared.persistence.ActualSchemaVersion;
 import de.mhus.nimbus.shared.types.Identifiable;
 import java.time.Instant;
 import lombok.AllArgsConstructor;
@@ -19,7 +18,6 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * Each block is stored individually for efficient editing.
  */
 @Document(collection = "w_edit_cache")
-@ActualSchemaVersion("1.1.0")
 @CompoundIndexes({
     @CompoundIndex(name = "worldId_chunk_idx", def = "{ 'worldId': 1, 'chunk': 1 }"),
     @CompoundIndex(name = "worldId_layerDataId_idx", def = "{ 'worldId': 1, 'layerDataId': 1 }"),
