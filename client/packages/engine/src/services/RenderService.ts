@@ -293,8 +293,10 @@ export class RenderService {
    */
   async renderChunk(clientChunk: ClientChunk): Promise<void> {
     const chunk = clientChunk; // chunk coordinates directly on ClientChunk
+    const chunkKey = this.getChunkKey(chunk.cx, chunk.cz);
+    // One mesh per material group, owned by this render until stored in chunkMeshes
+    const meshMap = new Map<string, Mesh>();
     try {
-      const chunkKey = this.getChunkKey(chunk.cx, chunk.cz);
 
       // Check if already rendered
       if (this.chunkMeshes.has(chunkKey)) {
@@ -387,11 +389,10 @@ export class RenderService {
       });
 
       // Create mesh for each material group
-      const meshMap = new Map<string, Mesh>();
-
       for (const [materialKey, items] of materialGroups) {
         // Check if this render was superseded by a newer render for the same chunk
         if (this.chunkRenderGeneration.get(chunkKey) !== generation) {
+          this.disposeChunkMeshes(meshMap);
           logger.debug('Chunk render superseded, aborting stale render', { cx: chunk.cx, cz: chunk.cz, generation });
           return;
         }
@@ -518,9 +519,6 @@ export class RenderService {
             windHeight: faceData.windHeight?.length ?? 0,
           });
 
-          const meshName = `${chunkKey}_${materialKey}`;
-          const mesh = this.createMesh(meshName, faceData);
-
           // Get and apply material
           let material;
           let firstModifier;
@@ -574,6 +572,9 @@ export class RenderService {
             );
           }
 
+          // Not before the material is there: a mesh outside of meshMap would stay in the scene
+          // if the render ends in between
+          const mesh = this.createMesh(`${chunkKey}_${materialKey}`, faceData);
           mesh.material = material;
 
           // Note: backFaceCulling is configured in MaterialService based on TextureDefinition.backFaceCulling
@@ -629,9 +630,7 @@ export class RenderService {
         });
       } else if (this.chunkRenderGeneration.get(chunkKey) !== generation) {
         // Render was superseded - dispose orphaned meshes
-        for (const mesh of meshMap.values()) {
-          mesh.dispose();
-        }
+        this.disposeChunkMeshes(meshMap);
         logger.debug('Chunk render superseded after material groups, aborting', { cx: chunk.cx, cz: chunk.cz, generation });
         return;
       } else {
@@ -664,6 +663,9 @@ export class RenderService {
       // Mark chunk as rendered
       clientChunk.isRendered = true;
     } catch (error) {
+      if (this.chunkMeshes.get(chunkKey) !== meshMap) {
+        this.disposeChunkMeshes(meshMap);
+      }
       throw ExceptionHandler.handleAndRethrow(error, 'RenderService.renderChunk', {
         cx: chunk.cx,
         cz: chunk.cz,
@@ -1084,18 +1086,8 @@ export class RenderService {
     let chunkMeshCount = 0;
 
     if (meshMap) {
-      // Unregister from illumination service before disposal
-      const illuminationService = this.appContext.services.illumination;
-      if (illuminationService) {
-        for (const mesh of meshMap.values()) {
-          illuminationService.unregisterMesh(mesh);
-        }
-      }
-
-      for (const [materialKey, mesh] of meshMap) {
-        mesh.dispose();
-        chunkMeshCount++;
-      }
+      chunkMeshCount = meshMap.size;
+      this.disposeChunkMeshes(meshMap);
       this.chunkMeshes.delete(chunkKey);
     }
 
@@ -1122,6 +1114,18 @@ export class RenderService {
     }
 
     logger.debug('Chunk unloaded', { cx, cz, chunkMeshes: chunkMeshCount });
+  }
+
+  /**
+   * Remove chunk meshes from the scene and from everything they were registered at
+   */
+  private disposeChunkMeshes(meshMap: Map<string, Mesh>): void {
+    const illuminationService = this.appContext.services.illumination;
+    for (const mesh of meshMap.values()) {
+      illuminationService?.unregisterMesh(mesh);
+      mesh.dispose();
+    }
+    meshMap.clear();
   }
 
   /**

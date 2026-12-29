@@ -100,6 +100,9 @@ export class EntityLabelRenderer {
     labelPlane.renderingGroupId = RENDERING_GROUPS.SELECTION_OVERLAY;
     labelPlane.alwaysSelectAsActiveMesh = true;
 
+    // The entity may be out of range or in an unloaded chunk by now
+    labelPlane.setEnabled(clientEntity.visible);
+
     // Create transparent material
     const material = new StandardMaterial(`entity_label_mat_${clientEntity.id}`, this.scene);
     material.disableDepthWrite = true; // Don't write to depth buffer

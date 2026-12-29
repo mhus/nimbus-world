@@ -76,6 +76,11 @@ const ERROR_BLOCK_TYPE: BlockType = {
       }
     }
 }
+/** Distance in chunks, diagonal steps count as one */
+function chunkDistance(cx1: number, cz1: number, cx2: number, cz2: number): number {
+  return Math.max(Math.abs(cx1 - cx2), Math.abs(cz1 - cz2));
+}
+
 /**
  * Event listener
  */
@@ -193,10 +198,7 @@ export class ChunkService {
       const chunksToUnload: Array<{ key: string; chunk: ClientChunk; distance: number }> = [];
 
       for (const [key, chunk] of this.chunks) {
-        const distance = Math.max(
-          Math.abs(chunk.cx - playerCx),
-          Math.abs(chunk.cz - playerCz)
-        );
+        const distance = chunkDistance(chunk.cx, chunk.cz, playerCx, playerCz);
 
         if (distance > this.lowDensityDistance) {
           chunksToUnload.push({ key, chunk, distance });
@@ -234,6 +236,24 @@ export class ChunkService {
   }
 
   /**
+   * Whether a chunk is close enough to the player to stay loaded
+   */
+  private isInUnloadDistance(cx: number, cz: number): boolean {
+    if (this.lastRegisteredCx === undefined || this.lastRegisteredCz === undefined) {
+      return true;
+    }
+    return chunkDistance(cx, cz, this.lastRegisteredCx, this.lastRegisteredCz) <= this.lowDensityDistance;
+  }
+
+  /**
+   * Whether the chunk is still the loaded one. Has to be checked after waiting for something:
+   * resources added to an unloaded chunk are never disposed.
+   */
+  private isLoadedChunk(clientChunk: ClientChunk): boolean {
+    return this.chunks.get(getChunkKey(clientChunk.cx, clientChunk.cz)) === clientChunk;
+  }
+
+  /**
    * Handle chunk update from server (called by ChunkMessageHandler)
    *
    * @param chunks - Array of chunk data from server
@@ -244,8 +264,10 @@ export class ChunkService {
       for (const chunkData of chunks) {
         const key = getChunkKey(chunkData.cx, chunkData.cz);
 
-        // Check if chunk already exists
-        const existingChunk = this.chunks.get(key);
+        if (!this.isInUnloadDistance(chunkData.cx, chunkData.cz)) {
+          logger.debug('Player left before the chunk arrived, ignoring', { cx: chunkData.cx, cz: chunkData.cz });
+          continue;
+        }
 
         // Decompress chunk data if compressed
         if (chunkData.c) {
@@ -299,6 +321,15 @@ export class ChunkService {
         // Process blocks into ClientChunk
         const chunkSize = this.appContext.worldInfo?.chunkSize || 16;
         const clientChunkNew = await this.processChunkData(chunkData, chunkSize);
+
+        // The player may have moved on while the data was processed
+        if (!this.isInUnloadDistance(chunkData.cx, chunkData.cz)) {
+          logger.debug('Player left while the chunk was processed, ignoring', { cx: chunkData.cx, cz: chunkData.cz });
+          continue;
+        }
+
+        // Not before processing, the chunk may have been unloaded or loaded in the meantime
+        const existingChunk = this.chunks.get(key);
 
         if (existingChunk) {
           // Update existing chunk - copy processed data into existing instance
@@ -1039,7 +1070,7 @@ export class ChunkService {
         }
       }
 
-      if (changed) {
+      if (changed && this.isLoadedChunk(clientChunk)) {
         clientChunk.isRendered = false;
         this.emit('chunk:updated', clientChunk);
         logger.debug('Block progress status applied', { chunkKey, entries: Object.keys(data.s).length });
@@ -1482,6 +1513,11 @@ export class ChunkService {
         // Create permanent sound for this block
         const sound = await audioService.createPermanentSoundForBlock(clientBlock, audioDef);
 
+        if (!this.isLoadedChunk(clientChunk)) {
+          sound?.dispose();
+          return;
+        }
+
         if (sound) {
           // Ensure resourcesToDispose exists
           if (!clientChunk.resourcesToDispose) {
@@ -1576,6 +1612,11 @@ export class ChunkService {
     try {
       // Create new permanent sound for this block
       const sound = await audioService.createPermanentSoundForBlock(clientBlock, audioDef);
+
+      if (!this.isLoadedChunk(clientChunk)) {
+        sound?.dispose();
+        return;
+      }
 
       if (sound) {
         // Ensure resourcesToDispose exists
