@@ -5,6 +5,7 @@ import de.mhus.nimbus.shared.settings.SettingBoolean;
 import de.mhus.nimbus.shared.settings.SettingString;
 import de.mhus.nimbus.shared.types.PlayerUser;
 import de.mhus.nimbus.shared.user.SectorRoles;
+import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.region.RRegion;
 import de.mhus.nimbus.world.shared.region.RRegionService;
@@ -12,6 +13,7 @@ import de.mhus.nimbus.world.shared.sector.RUserService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import jakarta.annotation.PostConstruct;
+import java.time.Duration;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -24,11 +26,15 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class AdminCreatorService {
 
+    private static final String LOCK_KEY = "admin-creator";
+    private static final Duration LOCK_TTL = Duration.ofMinutes(5);
+
     private final SSettingsService settingsService;
     private final RRegionService regionService;
     private final RUserService userService;
     private final RCharacterService characterService;
     private final WWorldService worldService;
+    private final WorldRedisLockService lockService;
     private SettingBoolean settingEnabled;
     private SettingString settingAdminUsername;
     private SettingString settingAdminEmail;
@@ -49,15 +55,19 @@ public class AdminCreatorService {
         if (!settingEnabled.get()) {
             return;
         }
-        try {
-            Thread.sleep((long) (Math.random()
-                    * 60000.0)); // add random delay to avoid multiple instances creating admin at the same time
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
+        // Several instances must not create the admin at the same time, the others check again next time
+        String lockToken = lockService.acquireGenericLock(LOCK_KEY, LOCK_TTL);
+        if (lockToken == null) {
+            log.debug("Another instance checks the admin user, skipping");
+            return;
         }
-        checkSector();
-        checkRegions();
-        checkWorldOwnership();
+        try {
+            checkSector();
+            checkRegions();
+            checkWorldOwnership();
+        } finally {
+            lockService.releaseGenericLock(LOCK_KEY, lockToken);
+        }
     }
 
     private void checkSector() {
