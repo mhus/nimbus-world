@@ -191,6 +191,8 @@ public class WaterBasedMovement implements RoamingMovement {
             currentZ = nextZ;
         }
 
+        RoamingMovement.addStart(waypoints, startPosition, currentTime);
+
         log.trace("Generated water pathway with {} waypoints (requested {})", waypoints.size(), waypointCount);
 
         return waypoints;

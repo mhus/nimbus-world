@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.life.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
@@ -9,7 +10,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.mhus.nimbus.generated.types.EntityPathway;
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Waypoint;
+import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.behavior.BehaviorRegistry;
 import de.mhus.nimbus.world.life.model.ChunkCoordinate;
@@ -19,6 +23,7 @@ import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
+import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
@@ -91,7 +96,7 @@ class SimulatorServiceTest {
     @BeforeEach
     void setUp() {
         when(entityService.findEnabledByChunks(any(), any(), anyInt())).thenAnswer(call -> List.copyOf(stored));
-        when(multiWorldChunkService.getActiveChunks(WORLD)).thenReturn(Set.of(CHUNK));
+        lenient().when(multiWorldChunkService.getActiveChunks(WORLD)).thenReturn(Set.of(CHUNK));
         lenient().when(worldService.getByWorldId(any(WorldId.class))).thenReturn(Optional.empty());
         stored.add(animal("deer", 1));
         stored.add(animal("fox", 1));
@@ -140,6 +145,33 @@ class SimulatorServiceTest {
         epochs.getValue().accept("world:" + WORLD.getFullBaseId() + ":epoch.switch", "{\"epoch\":3}");
 
         verify(entityService).findEnabledByChunks(any(), any(), eq(3));
+    }
+
+    @Test
+    void stopsWhereItIsAndNotAtTheEndOfItsWay() {
+        var deer = service.findSimulationState(WORLD, "deer");
+        long now = System.currentTimeMillis();
+        deer.setCurrentPathway(EntityPathway.builder()
+                .entityId("deer")
+                .waypoints(List.of(waypoint(now - 50_000, 0), waypoint(now + 50_000, 100)))
+                .build());
+        deer.getEntity().setPosition(Vector3.builder().x(100).y(1).z(1).build());
+        when(worldService.getByWorldId(any(WorldId.class)))
+                .thenReturn(Optional.of(WWorld.builder()
+                        .publicData(WorldInfo.builder().chunkSize(32).build())
+                        .build()));
+
+        service.forceIdlePathway(WORLD, "deer", deer);
+
+        assertThat(deer.getCurrentPathway().getWaypoints())
+                .allSatisfy(waypoint -> assertThat(waypoint.getTarget().getX()).isCloseTo(50, within(1.0)));
+    }
+
+    private static Waypoint waypoint(long timestamp, double x) {
+        return Waypoint.builder()
+                .timestamp(timestamp)
+                .target(Vector3.builder().x(x).y(1).z(1).build())
+                .build();
     }
 
     private void changed(String... names) {

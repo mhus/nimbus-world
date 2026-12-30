@@ -1,11 +1,14 @@
 package de.mhus.nimbus.world.life.behavior;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.lenient;
 
+import de.mhus.nimbus.generated.types.ENTITY_POSES;
+import de.mhus.nimbus.generated.types.Rotation;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.config.WorldLifeSettings;
@@ -60,6 +63,33 @@ class RoamingBehaviorTest {
 
         assertThat(behavior.update(fish, new SimulationState(fish), 100_000, WORLD, 0))
                 .isNull();
+    }
+
+    @Test
+    void movesFromItsPositionWithoutJumpsAndRestsAtTheEnd() {
+        var behavior = new PreyAnimalBehavior(new BlockBasedMovement(terrain), settings);
+        WEntity deer = animal(-500);
+        deer.setRotation(Rotation.builder().y(17).build());
+
+        var waypoints = behavior.update(deer, new SimulationState(deer), 100_000, WORLD, 0)
+                .getWaypoints();
+
+        assertThat(waypoints).hasSize(9);
+        assertThat(waypoints.getFirst().getTimestamp()).isEqualTo(100_000);
+        assertThat(waypoints.getFirst().getTarget().getX()).isEqualTo(-500);
+        assertThat(waypoints.getFirst().getRotation().getY()).isEqualTo(17);
+        assertThat(waypoints.get(1).getTarget()).isEqualTo(waypoints.getFirst().getTarget());
+        for (int i = 1; i < waypoints.size(); i++) {
+            Vector3 from = waypoints.get(i - 1).getTarget();
+            Vector3 to = waypoints.get(i).getTarget();
+            double seconds =
+                    (waypoints.get(i).getTimestamp() - waypoints.get(i - 1).getTimestamp()) / 1000.0;
+            double way = Math.hypot(to.getX() - from.getX(), to.getZ() - from.getZ());
+            assertThat(seconds).isPositive();
+            boolean moving = i > 1 && i < 7;
+            assertThat(way / seconds).isCloseTo(moving ? 2.0 : 0.0, within(0.01));
+        }
+        assertThat(waypoints.getLast().getPose()).isEqualTo(ENTITY_POSES.IDLE);
     }
 
     /** Starts at the shore, some directions lead away from it. */

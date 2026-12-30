@@ -446,6 +446,7 @@ export class EngineService {
         this.physicsService?.update(deltaTime); // Physics before player
         this.playerService?.update(deltaTime);
         this.cameraService?.update(deltaTime);
+        this.appContext.services.entity?.updateFrame(); // Move entities along their pathways
         this.selectService?.update(deltaTime); // Update block selection and highlighting
         this.cloudsService?.update(deltaTime); // Update cloud positions and fading
         this.precipitationService?.update(deltaTime); // Update precipitation particle positions

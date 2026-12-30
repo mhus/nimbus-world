@@ -22,8 +22,8 @@ import lombok.extern.slf4j.Slf4j;
  * Behavior pattern:
  * - Generates pathways every 5 seconds (configurable)
  * - Random walk in random directions
- * - 5 waypoints per pathway
- * - Idle pauses between movements (1-3 seconds)
+ * - Turns to the new direction, moves along 5 waypoints without a stop
+ * - Idle pause at the end of the pathway (1-3 seconds)
  * - The movement decides where they can go
  */
 @RequiredArgsConstructor
@@ -35,6 +35,10 @@ abstract class RoamingBehavior implements EntityBehavior {
     private static final double DEFAULT_ROAM_RADIUS = 20.0;
     private static final long DEFAULT_MIN_IDLE_DURATION_MS = 1000;
     private static final long DEFAULT_MAX_IDLE_DURATION_MS = 3000;
+    /** Time to turn to the new direction. */
+    private static final long TURN_DURATION_MS = 400;
+    /** Time to change from walking to standing. */
+    private static final long STOP_DURATION_MS = 200;
 
     private final RoamingMovement movement;
     private final WorldLifeSettings properties;
@@ -97,31 +101,36 @@ abstract class RoamingBehavior implements EntityBehavior {
         // Get entity speed (default to 1.0 blocks/second)
         double speed = entity.getSpeed() != null ? entity.getSpeed() : 1.0;
 
-        // Generate waypoints
+        // Generate waypoints, the entity turns before it starts to move
         List<Waypoint> movementWaypoints = movement.generatePathway(
-                worldId, startPosition, direction, DEFAULT_WAYPOINTS_PER_PATH, speed, currentTime, epoch);
+                worldId,
+                startPosition,
+                direction,
+                DEFAULT_WAYPOINTS_PER_PATH,
+                speed,
+                currentTime + TURN_DURATION_MS,
+                epoch);
 
         if (movementWaypoints.isEmpty()) {
             log.trace("No valid waypoints generated for entity {}", entity.getName());
             return null;
         }
 
-        // Add idle pauses between movement waypoints
-        List<Waypoint> waypointsWithIdle = addIdlePauses(movementWaypoints);
+        List<Waypoint> waypoints = new ArrayList<>();
+        waypoints.add(createTurn(entity, movementWaypoints.getFirst(), currentTime));
+        waypoints.addAll(movementWaypoints);
+        addIdlePause(waypoints);
 
         // Create pathway
         EntityPathway pathway = EntityPathway.builder()
                 .entityId(entity.getName())
                 .startAt(currentTime)
-                .waypoints(waypointsWithIdle)
+                .waypoints(waypoints)
                 .isLooping(false)
                 .idlePose(ENTITY_POSES.IDLE)
                 .build();
 
-        log.trace(
-                "Generated pathway for entity {}: {} waypoints (includes idle)",
-                entity.getName(),
-                waypointsWithIdle.size());
+        log.trace("Generated pathway for entity {}: {} waypoints", entity.getName(), waypoints.size());
 
         return pathway;
     }
@@ -156,34 +165,27 @@ abstract class RoamingBehavior implements EntityBehavior {
         return movement.getRandomDirection();
     }
 
-    /**
-     * Add idle pauses after each movement waypoint.
-     * Idle pauses make movement look more natural.
-     *
-     * @param movementWaypoints Original movement waypoints
-     * @return Waypoints with idle pauses inserted
-     */
-    private List<Waypoint> addIdlePauses(List<Waypoint> movementWaypoints) {
-        List<Waypoint> result = new ArrayList<>();
+    /** The entity still looks into its last direction. */
+    private Waypoint createTurn(WEntity entity, Waypoint start, long currentTime) {
+        return Waypoint.builder()
+                .timestamp(currentTime)
+                .target(start.getTarget())
+                .rotation(entity.getRotation() != null ? entity.getRotation() : start.getRotation())
+                .pose(start.getPose())
+                .build();
+    }
 
-        for (Waypoint waypoint : movementWaypoints) {
-            // Add movement waypoint
-            result.add(waypoint);
-
-            // Add idle pause after movement
-            long idleDuration = DEFAULT_MIN_IDLE_DURATION_MS
-                    + (long) (random.nextDouble() * (DEFAULT_MAX_IDLE_DURATION_MS - DEFAULT_MIN_IDLE_DURATION_MS));
-
-            Waypoint idleWaypoint = Waypoint.builder()
-                    .timestamp(waypoint.getTimestamp() + idleDuration)
-                    .target(waypoint.getTarget()) // Stay at same position
-                    .rotation(waypoint.getRotation())
+    /** The entity stops at the last waypoint and rests there for a moment. */
+    private void addIdlePause(List<Waypoint> waypoints) {
+        Waypoint last = waypoints.getLast();
+        long idleDuration = random.nextLong(DEFAULT_MIN_IDLE_DURATION_MS, DEFAULT_MAX_IDLE_DURATION_MS);
+        for (long duration : new long[] {STOP_DURATION_MS, idleDuration}) {
+            waypoints.add(Waypoint.builder()
+                    .timestamp(last.getTimestamp() + duration)
+                    .target(last.getTarget())
+                    .rotation(last.getRotation())
                     .pose(ENTITY_POSES.IDLE)
-                    .build();
-
-            result.add(idleWaypoint);
+                    .build());
         }
-
-        return result;
     }
 }

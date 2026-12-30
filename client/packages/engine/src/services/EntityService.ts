@@ -26,6 +26,7 @@ import type { Rotation } from '@nimbus/shared';
 import { Vector3 } from '@babylonjs/core';
 import type { AppContext } from '../AppContext';
 import type { NetworkService } from './NetworkService';
+import { interpolatePathway } from './entity/PathwayInterpolation';
 import { EntityPhysicsController } from './entity/EntityPhysicsController';
 
 const logger = getLogger('EntityService');
@@ -380,12 +381,7 @@ export class EntityService {
     clientEntity.currentWaypointIndex = 0;
     clientEntity.lastAccess = Date.now();
 
-    // Check if this is a physics-based pathway
-    const isPhysicsPathway = pathway.physicsEnabled ?? false;
-    const hasServerPhysics = clientEntity.entity.physics ?? false;
-    const hasClientPhysics = clientEntity.entity.clientPhysics ?? false;
-
-    if (isPhysicsPathway && hasClientPhysics) {
+    if (this.isMovedByPhysics(clientEntity, pathway)) {
       // For physics-based entities: Apply velocity hint but keep current position
       // The physics controller will handle the movement
 
@@ -428,19 +424,14 @@ export class EntityService {
         position: clientEntity.currentPosition,
       });
     } else {
-      // For traditional waypoint-based entities: Set position directly
-      if (pathway.waypoints.length > 0) {
-        const firstWaypoint = pathway.waypoints[0];
-        clientEntity.currentPosition = {
-          x: firstWaypoint.target.x,
-          y: firstWaypoint.target.y,
-          z: firstWaypoint.target.z,
-        };
-        clientEntity.currentRotation = {
-          y: firstWaypoint.rotation.y,
-          p: firstWaypoint.rotation.p ?? 0,
-        };
-        clientEntity.currentPose = this.normalizePose(firstWaypoint.pose);
+      // For traditional waypoint-based entities: Place it where it is on the pathway now,
+      // the same pathway can be received more than once while the entity is moving
+      const state = interpolatePathway(pathway, Date.now());
+      if (state) {
+        clientEntity.currentPosition = state.position;
+        clientEntity.currentRotation = state.rotation;
+        clientEntity.currentPose = state.pose;
+        clientEntity.currentWaypointIndex = state.waypointIndex;
       }
 
       logger.debug('Entity waypoint pathway set', {
@@ -843,6 +834,27 @@ export class EntityService {
   }
 
   /**
+   * Move visible entities along their pathways, called for every rendered frame.
+   * Without it they would only move in the steps of the update loop.
+   */
+  updateFrame(): void {
+    const currentTime = Date.now();
+    for (const clientEntity of this.entityCache.values()) {
+      if (!clientEntity.visible) continue;
+
+      const pathway = this.entityPathwayCache.get(clientEntity.id);
+      if (!pathway || this.isMovedByPhysics(clientEntity, pathway)) continue;
+
+      this.updateEntityWaypoint(clientEntity, pathway, currentTime);
+    }
+  }
+
+  /** Entities with client physics are simulated, all others are moved along the waypoints */
+  private isMovedByPhysics(clientEntity: ClientEntity, pathway: EntityPathway): boolean {
+    return (clientEntity.entity.clientPhysics ?? false) && (pathway.physicsEnabled ?? false);
+  }
+
+  /**
    * Update single entity (position interpolation and visibility)
    * @returns true if the entity should be completely unloaded from cache
    */
@@ -861,12 +873,7 @@ export class EntityService {
       return false;
     }
 
-    // Check if entity has physics enabled
-    const hasServerPhysics = clientEntity.entity.physics ?? false;
-    const hasClientPhysics = clientEntity.entity.clientPhysics ?? false;
-    const isPhysicsPathway = pathway.physicsEnabled ?? false;
-
-    if (hasClientPhysics && isPhysicsPathway) {
+    if (this.isMovedByPhysics(clientEntity, pathway)) {
       // Client-side physics enabled: Run local physics simulation
       this.updateEntityPhysics(clientEntity, pathway, deltaTime);
     } else {
@@ -995,7 +1002,7 @@ export class EntityService {
     const oldPosition = { ...clientEntity.currentPosition };
 
     // Interpolate position from waypoints
-    const result = this.interpolatePosition(pathway, currentTime);
+    const result = interpolatePathway(pathway, currentTime);
     if (result) {
       // Calculate velocity (distance / time)
       const velocity = result.velocity ?? 0;
@@ -1018,103 +1025,6 @@ export class EntityService {
       // Check for step sound emission (300ms throttle for waypoint entities)
       this.checkAndEmitStepSound(clientEntity, oldPosition, velocity);
     }
-  }
-
-  /**
-   * Normalize pose value from server to numeric ENTITY_POSES.
-   * Server may send: numeric (1), numeric string ("1"), or enum name ("WALK").
-   */
-  private normalizePose(pose: any): number {
-    if (typeof pose === 'number') return pose;
-    if (typeof pose === 'string') {
-      // Try numeric string first ("0", "1", ...)
-      const num = Number(pose);
-      if (!isNaN(num)) return num;
-      // Try enum name ("IDLE", "WALK", ...)
-      const enumValue = ENTITY_POSES[pose as keyof typeof ENTITY_POSES];
-      if (enumValue !== undefined) return enumValue;
-    }
-    return ENTITY_POSES.IDLE;
-  }
-
-  /**
-   * Interpolate entity position from pathway waypoints
-   */
-  private interpolatePosition(
-    pathway: EntityPathway,
-    currentTime: number
-  ): {
-    position: { x: number; y: number; z: number };
-    rotation: { y: number; p: number };
-    pose: number;
-    waypointIndex: number;
-    velocity: number;
-  } | null {
-    const waypoints = pathway.waypoints;
-    if (waypoints.length === 0) {
-      return null;
-    }
-
-    // Find current waypoint segment
-    let currentIndex = 0;
-    for (let i = 0; i < waypoints.length - 1; i++) {
-      if (currentTime >= waypoints[i].timestamp && currentTime < waypoints[i + 1].timestamp) {
-        currentIndex = i;
-        break;
-      }
-    }
-
-    // If past last waypoint
-    if (currentTime >= waypoints[waypoints.length - 1].timestamp) {
-      const lastWaypoint = waypoints[waypoints.length - 1];
-
-      return {
-        position: { x: lastWaypoint.target.x, y: lastWaypoint.target.y, z: lastWaypoint.target.z },
-        rotation: { y: lastWaypoint.rotation.y, p: lastWaypoint.rotation.p ?? 0 },
-        pose: this.normalizePose(lastWaypoint.pose ?? pathway.idlePose ?? 0),
-        waypointIndex: waypoints.length - 1,
-        velocity: 0, // Not moving (past last waypoint)
-      };
-    }
-
-    // Interpolate between two waypoints
-    const from = waypoints[currentIndex];
-    const to = waypoints[currentIndex + 1];
-
-    const t = (currentTime - from.timestamp) / (to.timestamp - from.timestamp);
-    const clampedT = Math.max(0, Math.min(1, t));
-
-    // Linear interpolation for position
-    const position = {
-      x: from.target.x + (to.target.x - from.target.x) * clampedT,
-      y: from.target.y + (to.target.y - from.target.y) * clampedT,
-      z: from.target.z + (to.target.z - from.target.z) * clampedT,
-    };
-
-    // Linear interpolation for rotation
-    const rotation = {
-      y: from.rotation.y + (to.rotation.y - from.rotation.y) * clampedT,
-      p: (from.rotation.p ?? 0) + ((to.rotation.p ?? 0) - (from.rotation.p ?? 0)) * clampedT,
-    };
-
-    // Use target pose when close to target
-    const pose = this.normalizePose(clampedT > 0.5 ? (to.pose ?? pathway.idlePose ?? 0) : (from.pose ?? pathway.idlePose ?? 0));
-
-    // Calculate velocity (distance between waypoints / time between waypoints)
-    const dx = to.target.x - from.target.x;
-    const dy = to.target.y - from.target.y;
-    const dz = to.target.z - from.target.z;
-    const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
-    const timeDiff = (to.timestamp - from.timestamp) / 1000; // Convert to seconds
-    const velocity = timeDiff > 0 ? distance / timeDiff : 0;
-
-    return {
-      position,
-      rotation,
-      pose,
-      waypointIndex: currentIndex,
-      velocity,
-    };
   }
 
   /**

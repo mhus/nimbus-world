@@ -14,7 +14,11 @@ public interface RoamingMovement {
     /** @return horizontal direction */
     Vector3 getRandomDirection();
 
-    /** @return waypoints in the direction, less or none if there is an obstacle */
+    /**
+     * The first waypoint is the start position at the current time, so the entity is moved from there.
+     *
+     * @return waypoints in the direction, less if there is an obstacle, none if the entity can not move
+     */
     List<Waypoint> generatePathway(
             WorldId worldId,
             Vector3 startPosition,
@@ -23,4 +27,16 @@ public interface RoamingMovement {
             double speed,
             long currentTime,
             int epoch);
+
+    /** Adds the start position in front of the waypoints, looking to the first one. */
+    static void addStart(List<Waypoint> waypoints, Vector3 startPosition, long startTime) {
+        if (waypoints.isEmpty()) return;
+        Waypoint first = waypoints.getFirst();
+        waypoints.addFirst(Waypoint.builder()
+                .timestamp(startTime)
+                .target(startPosition)
+                .rotation(first.getRotation())
+                .pose(first.getPose())
+                .build());
+    }
 }

@@ -532,6 +532,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                 log.debug("World {}: Entity {} combat ended (timeout)", worldId, entity.getName());
             } else {
                 // Generate combat pathway
+                holdAtCurrentPosition(state);
                 int epoch = getWorldEpoch(worldId);
                 EntityPathway combatPathway =
                         combatBehaviorHandler.generateCombatPathway(entity, state, currentTime, worldId, epoch);
@@ -578,6 +579,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         if (waypoints != null && !waypoints.isEmpty()) {
             Waypoint lastWaypoint = waypoints.get(waypoints.size() - 1);
             entity.setPosition(lastWaypoint.getTarget());
+            entity.setRotation(lastWaypoint.getRotation());
             var world = getCachedWorld(worldId);
             if (world != null) {
                 updateEntityChunk(worldId, world, entity);
@@ -741,6 +743,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
      * Used when a dialog starts to stop the entity from moving.
      */
     public void forceIdlePathway(WorldId worldId, String entityId, SimulationState state) {
+        holdAtCurrentPosition(state);
         WEntity entity = state.getEntity();
         long currentTime = System.currentTimeMillis();
         EntityPathway idlePathway = createIdlePathway(entity, currentTime, 10_000);
@@ -920,6 +923,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         if (state.getLifecycleState() != SimulationState.LifecycleState.ALIVE) return;
         if (!state.isInCombat()) return;
 
+        holdAtCurrentPosition(state);
         long currentTime = System.currentTimeMillis();
         int epoch = getWorldEpoch(worldId);
         EntityPathway combatPathway =
@@ -981,6 +985,14 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                         spreadRadius);
             }
         }
+    }
+
+    /**
+     * The entity position is the end of its pathway. If the pathway is replaced before the entity
+     * is there, the new one has to start where the entity is now, otherwise it would jump.
+     */
+    private void holdAtCurrentPosition(SimulationState state) {
+        state.getEntity().setPosition(getCurrentEntityPosition(state));
     }
 
     /**

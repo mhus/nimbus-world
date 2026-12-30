@@ -211,6 +211,8 @@ public class BlockBasedMovement implements RoamingMovement {
             currentZ = nextZ;
         }
 
+        RoamingMovement.addStart(waypoints, startPosition, currentTime);
+
         log.trace("Generated pathway with {} waypoints (requested {})", waypoints.size(), waypointCount);
 
         return waypoints;

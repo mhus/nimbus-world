@@ -42,6 +42,9 @@ interface RenderedEntity {
   /** Current animation group playing */
   currentAnimation?: AnimationGroup;
 
+  /** Speed of the current animation at one block per second */
+  currentSpeedMultiplier?: number;
+
   /** Current pose ID (to detect changes) */
   currentPose?: number;
 
@@ -469,7 +472,7 @@ export class EntityRenderService {
     }
 
     // Get entity to check offsets
-    const clientEntity = this.entityService.getAllEntities().find(e => e.id === entityId);
+    const clientEntity = this.entityService.getCachedEntity(entityId);
     if (!clientEntity) {
       return;
     }
@@ -514,11 +517,18 @@ export class EntityRenderService {
     // }
     // Check if pose actually changed
     if (rendered.currentPose === pose) {
-      return; // Pose hasn't changed, don't restart animation
+      // Don't restart the animation, only adjust it if the entity gets faster or slower
+      if (rendered.currentAnimation && rendered.currentSpeedMultiplier !== undefined) {
+        const speedRatio = this.getSpeedRatio(rendered.currentSpeedMultiplier, velocity);
+        if (rendered.currentAnimation.speedRatio !== speedRatio) {
+          rendered.currentAnimation.speedRatio = speedRatio;
+        }
+      }
+      return;
     }
 
     // Get entity to check pose mapping
-    const clientEntity = this.entityService.getAllEntities().find(e => e.id === entityId);
+    const clientEntity = this.entityService.getCachedEntity(entityId);
     if (!clientEntity) {
       return;
     }
@@ -556,19 +566,18 @@ export class EntityRenderService {
       rendered.currentAnimation.stop();
     }
 
-    // Calculate speed ratio from speedMultiplier and velocity
-    let speedRatio = poseConfig.speedMultiplier;
-    if (velocity !== undefined && velocity > 0) {
-      // Adjust speed based on actual movement velocity
-      speedRatio = poseConfig.speedMultiplier * velocity;
-    }
-
     // Play new animation
-    animation.start(poseConfig.loop, speedRatio);
+    animation.start(poseConfig.loop, this.getSpeedRatio(poseConfig.speedMultiplier, velocity));
     rendered.currentAnimation = animation;
+    rendered.currentSpeedMultiplier = poseConfig.speedMultiplier;
     rendered.currentPose = pose; // Remember current pose
 
     logger.debug('Entity animation changed', { entityId, pose, animationName: poseConfig.animationName });
+  }
+
+  /** The animation is played faster the faster the entity moves */
+  private getSpeedRatio(speedMultiplier: number, velocity?: number): number {
+    return velocity !== undefined && velocity > 0 ? speedMultiplier * velocity : speedMultiplier;
   }
 
   /**
