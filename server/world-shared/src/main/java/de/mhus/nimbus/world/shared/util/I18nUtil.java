@@ -149,7 +149,8 @@ public final class I18nUtil {
         if (!needsEncoding) {
             sb.append(value);
         } else {
-            sb.append(URLEncoder.encode(value, StandardCharsets.UTF_8));
+            // Clients decode it as a URI component, there + is no space
+            sb.append(URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20"));
         }
     }
 

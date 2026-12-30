@@ -219,6 +219,11 @@ async function initializeCoreServices(appContext: AppContext): Promise<void> {
       networkService.registerHandler(teamStatusHandler);
     }
 
+    // The server sends commands right after the login, e.g. the quests to show
+    if (appContext.services.command) {
+      networkService.registerHandler(new ServerCommandHandler(appContext.services.command));
+    }
+
     // Add error handler to prevent unhandled errors
     networkService.on('error', (error) => {
       logger.error('Network error', undefined, error);
@@ -352,11 +357,6 @@ async function initializeCoreServices(appContext: AppContext): Promise<void> {
       const commandResultHandler = new CommandResultHandler(commandService);
       networkService.registerHandler(commandResultHandler);
       logger.debug('CommandResultHandler registered for message type: cmd.rs');
-
-      // Register ServerCommandHandler for server -> client commands
-      const serverCommandHandler = new ServerCommandHandler(commandService);
-      networkService.registerHandler(serverCommandHandler);
-      logger.debug('ServerCommandHandler registered for message type: scmd');
     }
 
     logger.debug('Core services initialized');

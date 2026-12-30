@@ -171,6 +171,13 @@ class I18nUtilTest {
     }
 
     @Test
+    void spacesAreEncodedLikeInAUri() {
+        String encoded = builder().en("Key & lock").build();
+        assertThat(encoded).isEqualTo("¶en=Key%20%26%20lock");
+        assertThat(decode(EN, encoded)).isEqualTo("Key & lock");
+    }
+
+    @Test
     void roundtripWithUnicode() {
         String encoded = builder().en("Hello").de("Hallo").ja("こんにちは").build();
         assertThat(decode("ja", encoded)).isEqualTo("こんにちは");
