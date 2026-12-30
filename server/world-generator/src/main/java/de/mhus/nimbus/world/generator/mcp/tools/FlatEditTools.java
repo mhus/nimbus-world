@@ -138,7 +138,7 @@ public class FlatEditTools implements McpToolBean {
     @Tool(
             name = "flat_undo",
             description =
-                    "Take back the latest steps of a flat. The world is not changed: use ground_undo to take back an export.")
+                    "Take back the latest steps of a flat. The world is not changed: use ground_undo to take back an export, also for the layers of its plants.")
     public FlatEditService.UndoResult undo(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = FLAT_ID) String flatId,
@@ -160,7 +160,7 @@ public class FlatEditTools implements McpToolBean {
     @Tool(
             name = "flat_export",
             description =
-                    "Write what a flat changes into the ground of the world, players see it at once. Untouched columns stay as they are. Replaces an earlier export of the same flat, but keeps the paths that were built since and the ground of buildings, see flat_protect. Can be undone with ground_undo. Try it with preview first, it also returns blockers.")
+                    "Write what a flat changes into the ground of the world, players see it at once. Untouched columns stay as they are. Replaces an earlier export of the same flat, but keeps the paths that were built since and the ground of buildings, see flat_protect. Generated plants and trees follow the ground, those that can not grow there any more are removed, e.g. plants of the sea on new land; see plants in the result. Can be undone with ground_undo, once for the ground and once for each layer in plants. Try it with preview first, it also returns blockers.")
     public FlatEditService.ExportResult export(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = FLAT_ID) String flatId,

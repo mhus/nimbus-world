@@ -43,6 +43,9 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class FloraGeneratorService {
 
+    /** Blocks that belong together have the same group, it starts with this. */
+    public static final String GROUP_PREFIX = "gf_";
+
     private static final String FLORA_COLLECTION = "flora";
     private static final String FLORA_MODELS_COLLECTION = "flora-models";
     private static final String FLORA_LAYER_NAME = "flora";
@@ -163,7 +166,7 @@ public class FloraGeneratorService {
             if (groundBlock == null) continue;
             if (!fitsGround(plant, groundBlock, category)) continue;
 
-            String group = "gf_" + toHex(hexQ) + "_" + toHex(hexR) + "_" + plant.getName() + "_" + floraIndex;
+            String group = GROUP_PREFIX + toHex(hexQ) + "_" + toHex(hexR) + "_" + plant.getName() + "_" + floraIndex;
             floraIndex++;
 
             Vector3Int startPos = Vector3Int.builder()

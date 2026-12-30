@@ -53,6 +53,7 @@ public class FlatEditService {
     private final FlatExportService exportService;
     private final FlatManipulatorService manipulatorService;
     private final FlatProtectionService protectionService;
+    private final FlatPlantService plantService;
     private final GroundEditService groundService;
     private final TerrainCommitService commitService;
     private final WLayerService layerService;
@@ -109,6 +110,7 @@ public class FlatEditService {
      * @param columns    columns that differ from the world, with those next to them
      * @param protectedColumns columns that are not exported, since they are paths or below buildings
      * @param userChanges commits of users in the same area. They are kept, or replaced if the protection is off
+     * @param plants     layers in which plants follow the ground
      * @param blockers   why the export would be refused, only for the preview
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -121,7 +123,14 @@ public class FlatEditService {
             int unshaped,
             int protectedColumns,
             int userChanges,
+            List<PlantResult> plants,
             List<String> blockers) {}
+
+    /**
+     * @param moved   plants that stand higher or lower now
+     * @param removed plants that can not grow there any more, e.g. those of the sea on new land
+     */
+    public record PlantResult(String layer, int moved, int removed, int blocks) {}
 
     /** @param block surface, null for columns that belong to the neighbors or are not shaped yet */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -401,29 +410,40 @@ public class FlatEditService {
         WFlat flat = requireFlat(worldId, flatId);
         WLayer layer = requireLayer(flat);
         if (preview) {
-            FlatExportService.Calculation calculation = calculateExport(flat, world, layer);
-            TerrainCommitService.CommitPreview changes = commitService.preview(layer, calculation.chunks());
+            ExportPlan plan = calculateExport(flat, world, layer);
+            TerrainCommitService.CommitPreview changes =
+                    commitService.preview(layer, plan.ground().chunks());
             List<String> blockers = new ArrayList<>();
             findSharedEpoches(flat, layer, sharedEpoches).ifPresent(blockers::add);
             if (changes.conflict() != null) {
                 blockers.add(changes.conflict());
             }
-            return toResult(flat, world, layer, calculation.exportedColumns(), changes.result(), blockers);
+            List<PlantPreview> plants = previewPlants(flat, world, layer, plan, sharedEpoches);
+            plants.forEach(plant -> blockers.addAll(plant.blockers()));
+            return toResult(
+                    flat,
+                    world,
+                    layer,
+                    plan.ground().exportedColumns(),
+                    changes.result(),
+                    plants.stream().map(PlantPreview::result).toList(),
+                    blockers);
         }
         findSharedEpoches(flat, layer, sharedEpoches).ifPresent(reason -> {
             throw new IllegalArgumentException(reason);
         });
-        int[] columns = new int[1];
+        ExportPlan[] plan = new ExportPlan[1];
         Instant[] start = new Instant[1];
         TerrainCommitService.CommitResult written =
                 commitService.commit(layer, FlatExportService.sourceOf(flat), () -> {
                     // Nobody can change the ground from here on until the export is written
                     start[0] = Instant.now();
-                    FlatExportService.Calculation calculation = calculateExport(flat, world, layer);
-                    columns[0] = calculation.exportedColumns();
-                    return calculation.chunks();
+                    plan[0] = calculateExport(flat, world, layer);
+                    requirePlantsCanFollow(flat, world, layer, plan[0], sharedEpoches);
+                    return plan[0].ground().chunks();
                 });
-        ExportResult result = toResult(flat, world, layer, columns[0], written, null);
+        List<PlantResult> plants = movePlants(flat, world, layer, plan[0]);
+        ExportResult result = toResult(flat, world, layer, plan[0].ground().exportedColumns(), written, plants, null);
         if (flat.isProtectionDisabled()) {
             // The changes before were replaced, so there is nothing left to protect
             flat.setSyncedAt(start[0]);
@@ -432,10 +452,81 @@ public class FlatEditService {
         return result;
     }
 
+    /**
+     * @param before ground as it is in the world
+     * @param after  ground as it is after the export
+     */
+    private record ExportPlan(FlatExportService.Calculation ground, GroundSurface before, GroundSurface after) {}
+
     /** Only what differs from the world is written, so that untouched ground stays exactly as it is. */
-    private FlatExportService.Calculation calculateExport(WFlat flat, WWorld world, WLayer layer) {
-        GroundSurface surface = readWorld(flat, world, layer);
-        return exportService.calculate(flat, world, layer, true, new GroundReader(flat, surface).findUnchanged());
+    private ExportPlan calculateExport(WFlat flat, WWorld world, WLayer layer) {
+        GroundSurface before = readWorld(flat, world, layer);
+        FlatExportService.Calculation ground =
+                exportService.calculate(flat, world, layer, true, new GroundReader(flat, before).findUnchanged());
+        return new ExportPlan(ground, before, new GroundSurface(layerService, world, layer, ground.chunks()));
+    }
+
+    private record PlantPreview(PlantResult result, List<String> blockers) {}
+
+    /** Layers in which nothing has to be changed are left out. */
+    private List<PlantPreview> previewPlants(
+            WFlat flat, WWorld world, WLayer ground, ExportPlan plan, boolean sharedEpoches) {
+        List<PlantPreview> previews = new ArrayList<>();
+        for (WLayer layer : plantService.findLayers(ground, flat.getEpoch())) {
+            FlatPlantService.PlantChange change = calculatePlants(world, layer, plan);
+            TerrainCommitService.CommitPreview changes = commitService.preview(layer, change.chunks());
+            if (changes.result().blocks() == 0) {
+                continue;
+            }
+            List<String> blockers = new ArrayList<>();
+            findSharedEpoches(flat, layer, sharedEpoches).ifPresent(blockers::add);
+            if (changes.conflict() != null) {
+                blockers.add("Layer " + layer.getName() + ": " + changes.conflict());
+            }
+            previews.add(new PlantPreview(toPlantResult(layer, change, changes.result()), blockers));
+        }
+        return previews;
+    }
+
+    /** Checked before the ground is written, so that the plants do not stay behind. */
+    private void requirePlantsCanFollow(
+            WFlat flat, WWorld world, WLayer ground, ExportPlan plan, boolean sharedEpoches) {
+        previewPlants(flat, world, ground, plan, sharedEpoches).stream()
+                .flatMap(plant -> plant.blockers().stream())
+                .findFirst()
+                .ifPresent(reason -> {
+                    throw new IllegalArgumentException(reason);
+                });
+    }
+
+    private List<PlantResult> movePlants(WFlat flat, WWorld world, WLayer ground, ExportPlan plan) {
+        List<PlantResult> results = new ArrayList<>();
+        for (WLayer layer : plantService.findLayers(ground, flat.getEpoch())) {
+            FlatPlantService.PlantChange[] change = new FlatPlantService.PlantChange[1];
+            TerrainCommitService.CommitResult written =
+                    commitService.commit(layer, FlatExportService.sourceOf(flat), () -> {
+                        change[0] = calculatePlants(world, layer, plan);
+                        return change[0].chunks();
+                    });
+            if (written.blocks() > 0) {
+                results.add(toPlantResult(layer, change[0], written));
+            }
+        }
+        return results;
+    }
+
+    private FlatPlantService.PlantChange calculatePlants(WWorld world, WLayer layer, ExportPlan plan) {
+        return plantService.calculate(
+                world,
+                layer,
+                plan.before(),
+                plan.after(),
+                plan.ground().chunks().keySet());
+    }
+
+    private static PlantResult toPlantResult(
+            WLayer layer, FlatPlantService.PlantChange change, TerrainCommitService.CommitResult written) {
+        return new PlantResult(layer.getName(), change.moved(), change.removed(), written.blocks());
     }
 
     /** @param blockers null if it was written */
@@ -445,6 +536,7 @@ public class FlatEditService {
             WLayer layer,
             int columns,
             TerrainCommitService.CommitResult changes,
+            List<PlantResult> plants,
             List<String> blockers) {
         return new ExportResult(
                 blockers != null,
@@ -455,6 +547,7 @@ public class FlatEditService {
                 toInfo(flat).unshaped(),
                 protectionService.countProtected(flat, world),
                 protectionService.findUserChanges(flat).commits(),
+                plants,
                 blockers);
     }
 

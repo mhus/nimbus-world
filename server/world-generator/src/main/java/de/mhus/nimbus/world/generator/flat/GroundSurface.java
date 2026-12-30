@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.flat;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
+import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.TerrainColumn;
@@ -11,6 +12,7 @@ import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -28,7 +30,14 @@ public class GroundSurface {
     private final WLayerService layerService;
     private final WWorld world;
     private final WLayer layer;
+    /** Content that is not stored yet by chunk key, it counts instead of the stored one. */
+    private final Map<String, LayerChunkData> planned;
+
     private final Map<String, Map<TerrainColumn, GroundColumn>> chunks = new HashMap<>();
+
+    public GroundSurface(WLayerService layerService, WWorld world, WLayer layer) {
+        this(layerService, world, layer, Map.of());
+    }
 
     /**
      * @param top   upper end of the ground
@@ -39,6 +48,42 @@ public class GroundSurface {
         int level() {
             return top.getBlock().getPosition().getY();
         }
+    }
+
+    /**
+     * What a plant can stand on.
+     *
+     * @param ground height of the ground
+     * @param water  height of the water above it, the same as the ground if there is none
+     */
+    record Footing(int ground, int water) {
+
+        boolean isFlooded() {
+            return water > ground;
+        }
+
+        /** The plant is on the water and not on the ground below. */
+        boolean isAfloat(int footLevel) {
+            return isFlooded() && footLevel > water;
+        }
+
+        int standingLevel(boolean afloat) {
+            return afloat ? water : ground;
+        }
+    }
+
+    /** @return null if there is no ground */
+    Footing findFooting(TerrainColumn column) {
+        GroundColumn found = findColumn(column);
+        if (found == null) {
+            return null;
+        }
+        int water = found.above().values().stream()
+                .filter(GroundSurface::isWater)
+                .mapToInt(block -> block.getBlock().getPosition().getY())
+                .max()
+                .orElse(found.level());
+        return new Footing(found.level(), water);
     }
 
     /** @return null if there is no ground */
@@ -74,8 +119,8 @@ public class GroundSurface {
     }
 
     private Map<TerrainColumn, GroundColumn> load(String chunkKey) {
-        List<LayerBlock> blocks = layerService
-                .loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), chunkKey)
+        List<LayerBlock> blocks = Optional.ofNullable(planned.get(chunkKey))
+                .or(() -> layerService.loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), chunkKey))
                 .map(chunk -> chunk.getBlocks())
                 .orElseGet(List::of);
         Map<TerrainColumn, TreeMap<Integer, LayerBlock>> columns = new HashMap<>();

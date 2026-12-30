@@ -92,6 +92,7 @@ class FlatEditIntegrationTest {
     private static final String GROUND_FLAT = "edit_0_0_0";
     private static final String DATA = "town-data";
     private static final String MODELS = "town-models";
+    private static final String PLANTS = "town-plants";
     private static final int CHUNK = 16;
     private static final int HEX = 80;
     /** Hex 1;0 has its center at 70;0 and is 70 wide. */
@@ -118,6 +119,7 @@ class FlatEditIntegrationTest {
         FlatCreateService.class,
         FlatExportService.class,
         FlatProtectionService.class,
+        FlatPlantService.class,
         FlatManipulatorService.class,
         FlatEditService.class,
         CompositionManipulator.class,
@@ -771,6 +773,167 @@ class FlatEditIntegrationTest {
                 .hasMessageContaining("Unknown block type: n:typo");
 
         assertThat(open().surface()).isEmpty();
+    }
+
+    @Test
+    void movesATreeAsAWhole() {
+        // The trunk is next to the border of a chunk, the crown reaches over it and over the changed area
+        List<LayerBlock> tree = new ArrayList<>(tree(15, GROUND, 0, "gf_0_0_oak_1"));
+        // Not connected to the crown
+        tree.add(plant(20, GROUND + 8, 0, "r:leaves", "gf_0_0_oak_1"));
+        savePlants(tree);
+        savePlants(tree(-20, GROUND, 0, "gf_0_0_oak_2"));
+        Map<String, String> far = plants(-30, -10);
+
+        // A slope: the crown is above other heights than the trunk
+        var result = lower(change(14, -2, 3, 5, 60, null), change(17, -2, 6, 5, 64, null));
+
+        assertThat(result.plants()).containsExactly(new FlatEditService.PlantResult("flora", 1, 0, 2 * tree.size()));
+        Map<String, String> expected = new TreeMap<>();
+        tree.forEach(
+                block -> expected.put(key(block, GROUND - 60), block.getBlock().getBlockTypeId()));
+        assertThat(plants(0, 40)).isEqualTo(expected);
+        assertThat(plants(-30, -10)).isEqualTo(far);
+        assertThat(service.export(WORLD, GROUND_FLAT, true, false).plants()).isEmpty();
+    }
+
+    @Test
+    void movesThePlantsOfAGroupOnTheirOwn() {
+        savePlants(List.of(
+                plant(0, GROUND + 1, 0, "r:bush", "gf_0_0_bush_1"),
+                plant(1, GROUND + 1, 0, "r:bush", "gf_0_0_bush_1"),
+                plant(4, GROUND + 1, 0, "r:bush", "gf_0_0_bush_1")));
+        List<LayerBlock> trees = new ArrayList<>(tree(0, GROUND, 20, "gf_0_0_oak_2"));
+        trees.addAll(tree(8, GROUND, 20, "gf_0_0_oak_2"));
+        savePlants(trees);
+
+        var result = lower(change(1, 0, 1, 1, 65, null), change(8, 20, 1, 1, 66, null));
+
+        assertThat(result.plants().getFirst().moved()).isEqualTo(2);
+        assertThat(plants(-5, 10))
+                .containsKeys("0/71/0", "1/66/0", "4/71/0", "0/71/20", "8/67/20")
+                .doesNotContainKeys("1/71/0", "8/75/20");
+    }
+
+    @Test
+    void removesPlantsThatCanNotGrowThereAnyMore() {
+        seaLevel(GROUND + 6);
+        List<LayerBlock> water = new ArrayList<>();
+        for (int x = 0; x < 6; x++) {
+            water.add(block(x, GROUND + 6, 0, "n:o"));
+        }
+        save(DATA, water);
+        List<LayerBlock> plants = new ArrayList<>();
+        for (int y = 1; y <= 4; y++) {
+            plants.add(plant(0, GROUND + y, 0, "r:kelp", "gf_0_0_kelp_1"));
+            plants.add(plant(1, GROUND + y, 0, "r:kelp", "gf_0_0_kelp_2"));
+            plants.add(plant(2, GROUND + y, 0, "r:kelp", "gf_0_0_kelp_3"));
+        }
+        plants.add(plant(3, GROUND + 7, 0, "r:bush", "gf_0_0_shrub_4"));
+        plants.add(plant(4, GROUND + 7, 0, "r:bush", "gf_0_0_shrub_5"));
+        savePlants(plants);
+
+        var result = lower(
+                change(0, 0, 1, 1, GROUND + 9, null),
+                change(1, 0, 1, 1, GROUND + 1, null),
+                change(2, 0, 1, 1, GROUND + 3, null),
+                change(3, 0, 1, 1, GROUND + 9, null),
+                change(4, 0, 1, 1, GROUND + 2, null));
+
+        assertThat(result.plants()).hasSize(1);
+        assertThat(result.plants().getFirst().removed()).isEqualTo(2);
+        assertThat(result.plants().getFirst().moved()).isEqualTo(2);
+        assertThat(plants(0, 6)).containsOnlyKeys("1/72/0", "1/73/0", "1/74/0", "1/75/0", "3/80/0", "4/77/0");
+    }
+
+    @Test
+    void leavesWhatIsNoGeneratedPlant() {
+        savePlants(List.of(
+                plant(0, GROUND + 1, 0, "r:bush", null),
+                plant(1, GROUND + 1, 0, "r:bush", "garden"),
+                plant(2, GROUND + 1, 0, "r:bush", "gf_0_0_bush_1")));
+
+        lower(change(0, 0, 3, 1, 60, null));
+
+        assertThat(plants(0, 3)).containsOnlyKeys("0/71/0", "1/71/0", "2/61/0");
+        groundService.undo(WORLD, "flora", null, false);
+        assertThat(plants(0, 3)).containsOnlyKeys("0/71/0", "1/71/0", "2/71/0");
+    }
+
+    @Test
+    void doesNotMovePlantsOfOtherEpochesUnlessIntended() {
+        savePlants(List.of(plant(0, GROUND + 1, 0, "r:bush", "gf_0_0_bush_1")));
+        WLayer flora = layerService.findByWorldIdAndName(WORLD, "flora").orElseThrow();
+        flora.setEpoches(List.of(0, 1));
+        mongoTemplate.save(flora);
+        openGround(false);
+        service.set(WORLD, GROUND_FLAT, List.of(change(0, 0, 1, 1, 60, null)));
+
+        assertThat(service.export(WORLD, GROUND_FLAT, true, false).blockers()).hasSize(1);
+        assertThatThrownBy(() -> service.export(WORLD, GROUND_FLAT, false, false))
+                .hasMessageContaining("Layer flora");
+
+        assertThat(blocks(0, 0)).containsOnlyKeys(GROUND);
+        service.export(WORLD, GROUND_FLAT, false, true);
+        assertThat(plants(0, 1)).containsOnlyKeys("0/61/0");
+    }
+
+    private FlatEditService.ExportResult lower(FlatEditService.ColumnChange... changes) {
+        openGround(false);
+        service.set(WORLD, GROUND_FLAT, List.of(changes));
+        var preview = service.export(WORLD, GROUND_FLAT, true, false);
+        var result = service.export(WORLD, GROUND_FLAT, false, false);
+        assertThat(preview.blockers()).isEmpty();
+        assertThat(result.plants()).isEqualTo(preview.plants());
+        return result;
+    }
+
+    /** Trunk of 5 blocks with a crown of 5 x 5 at its upper end. */
+    private static List<LayerBlock> tree(int x, int ground, int z, String group) {
+        List<LayerBlock> blocks = new ArrayList<>();
+        for (int y = 1; y <= 5; y++) {
+            blocks.add(plant(x, ground + y, z, "r:log", group));
+        }
+        for (int offsetX = -2; offsetX <= 2; offsetX++) {
+            for (int offsetZ = -2; offsetZ <= 2; offsetZ++) {
+                blocks.add(plant(x + offsetX, ground + 6, z + offsetZ, "r:leaves", group));
+            }
+        }
+        return blocks;
+    }
+
+    private static LayerBlock plant(int x, int y, int z, String type, String group) {
+        LayerBlock block = block(x, y, z, type);
+        block.setGroup(group);
+        return block;
+    }
+
+    private void savePlants(List<LayerBlock> blocks) {
+        if (layerService.findByWorldIdAndName(WORLD, "flora").isEmpty()) {
+            saveLayer("flora", PLANTS, LayerType.GROUND, false, 0);
+        }
+        save(PLANTS, blocks);
+    }
+
+    /** Block types of all plants between two x by their position. */
+    private Map<String, String> plants(int fromX, int toX) {
+        Map<String, String> plants = new TreeMap<>();
+        layerService.findTerrainChunkKeys(WORLD, PLANTS).stream()
+                .flatMap(key -> layerService.loadTerrainChunk(WORLD, PLANTS, key).stream())
+                .flatMap(chunk -> chunk.getBlocks().stream())
+                .filter(block -> block.getBlock().getPosition().getX() >= fromX
+                        && block.getBlock().getPosition().getX() < toX)
+                .forEach(block -> plants.put(key(block, 0), block.getBlock().getBlockTypeId()));
+        return plants;
+    }
+
+    private static String key(LayerBlock block, int lowered) {
+        Vector3Int position = block.getBlock().getPosition();
+        return position.getX() + "/" + (position.getY() - lowered) + "/" + position.getZ();
+    }
+
+    private void seaLevel(int level) {
+        worldService.getByWorldId(WORLD).orElseThrow().setSeaLevel(level);
     }
 
     private static FlatEditService.ColumnChange change(
