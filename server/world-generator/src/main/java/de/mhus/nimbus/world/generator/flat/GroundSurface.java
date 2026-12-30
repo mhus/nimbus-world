@@ -6,10 +6,12 @@ import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.TerrainColumn;
+import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
@@ -63,10 +65,12 @@ public class GroundSurface {
         return ground == null ? null : ground.level();
     }
 
-    /** The ground around the hex of a flat, in coordinates of the flat. */
-    public StepCloser.FixedGround around(WFlat flat) {
+    /** The ground around the hex of a flat on some of its sides, in coordinates of the flat. */
+    public StepCloser.FixedGround around(WFlat flat, Set<WHexGrid.EDGE> sides) {
         HexArea hex = HexArea.of(flat, world);
-        return (x, z) -> hex.contains(x, z) ? null : findLevel(flat.getMountX() + x, flat.getMountZ() + z);
+        return (x, z) -> hex.contains(x, z) || !sides.contains(hex.sideOf(x, z))
+                ? null
+                : findLevel(flat.getMountX() + x, flat.getMountZ() + z);
     }
 
     private Map<TerrainColumn, GroundColumn> load(String chunkKey) {

@@ -21,6 +21,7 @@ import de.mhus.nimbus.world.generator.flat.manipulator.CompositionManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.CraterManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.FlatTerrainManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.HexEdgeBlendManipulator;
+import de.mhus.nimbus.world.generator.flat.manipulator.HexEdgeResetManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.HexGridExpandManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.IslandsManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.LakesManipulator;
@@ -123,6 +124,7 @@ class FlatEditIntegrationTest {
         CraterManipulator.class,
         FlatTerrainManipulator.class,
         HexEdgeBlendManipulator.class,
+        HexEdgeResetManipulator.class,
         HexGridExpandManipulator.class,
         IslandsManipulator.class,
         LakesManipulator.class,
@@ -410,6 +412,29 @@ class FlatEditIntegrationTest {
             assertThat(level(x + 1, 0)).isBetween(40, level(x, 0));
         }
         assertThat(level(WEST_SIDE, 0)).isBetween(GROUND - 1, GROUND);
+    }
+
+    @Test
+    void removesAWallAlongOneSide() {
+        open();
+        plane(50);
+        service.set(WORLD, FLAT, List.of(change(WEST_SIDE, -20, 3, 40, 80, null), change(102, -20, 3, 40, 80, null)));
+
+        apply(operation("hex-edge-reset", Map.of("width", "5", "sides", "west")));
+
+        assertThat(level(WEST_SIDE, 0)).isEqualTo(50);
+        assertThat(level(WEST_SIDE + 2, 0)).isEqualTo(50);
+        assertThat(level(102, 0)).isEqualTo(80);
+        assertThat(level(WEST_SIDE - 1, 0)).isEqualTo(GROUND);
+        assertFails("Unknown side: UP", operation("hex-edge-reset", Map.of("sides", "up")));
+
+        apply(operation("hex-edge-blend", Map.of("sides", "east, south-east")));
+        assertThat(level(WEST_SIDE, 0)).isEqualTo(50);
+        apply(operation("hex-edge-blend", Map.of("sides", "west")));
+        assertThat(level(WEST_SIDE, 0)).isBetween(GROUND - 1, GROUND);
+        // At the corner everything stays as it was, to fit to the other side
+        assertThat(level(WEST_SIDE, 18)).isBetween(78, 80);
+        assertThat(level(70, 38)).isEqualTo(50);
     }
 
     @Test
