@@ -661,6 +661,8 @@ export class SelectService {
       this.labelTextBlock.fontWeight = 'bold';
       this.labelTextBlock.outlineWidth = 2;
       this.labelTextBlock.outlineColor = 'black';
+      // Without it the block is as big as the screen, and the text is far away from the linked mesh
+      this.labelTextBlock.resizeToFit = true;
       this.labelTextBlock.isVisible = false;
       this.labelTextBlock.verticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
       this.labelTextBlock.textVerticalAlignment = Control.VERTICAL_ALIGNMENT_TOP;
