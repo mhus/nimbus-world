@@ -252,13 +252,13 @@ export function mergeBlockModifier(
       result = performModifierMerge(blockType, status, null);
       modifierCache.set(cacheKey, result);
     }
-    applyPlacementDefaults(block, result);
+    applyPlacement(block, blockType, status, result);
     return result;
   }
 
   // Block has custom modifiers - must merge each time (cannot cache)
   const result = performModifierMerge(blockType, status, block.modifiers ?? null);
-  applyPlacementDefaults(block, result);
+  applyPlacement(block, blockType, status, result);
   return result;
 }
 
@@ -272,17 +272,29 @@ function modifierOf(modifiers: Record<string, BlockModifier>, status: string): B
   return modifiers[status] ?? (status === BlockStatus.DEFAULT ? modifiers[LEGACY_DEFAULT_STATUS] : undefined);
 }
 
+/** Offsets and rotation as the server sent them, the ones in the block depend on its status. */
+const ownPlacements = new WeakMap<Block, Pick<Block, 'offsets' | 'rotation'>>();
+
 /**
- * Take offsets and rotation of the modifier for a block without its own ones.
- * Needed for each block, also if the modifier itself comes from the cache.
+ * Set offsets and rotation of a block for its status. Needed for each block, also if the modifier itself
+ * comes from the cache.
+ *
+ * Those of a status other than the default one win, e.g. an open door. A block type does not know the direction
+ * of the block, so only a rotation in the modifier of the block itself does. Then the own ones of the block are
+ * used, and those of the merged modifier if it has none.
  */
-function applyPlacementDefaults(block: Block, modifier: BlockModifier): void {
-  if (modifier.visibility?.offsets && modifier.visibility.offsets.length > 0 && !block.offsets) {
-    block.offsets = modifier.visibility.offsets;
+function applyPlacement(block: Block, blockType: BlockType, status: string, modifier: BlockModifier): void {
+  let own = ownPlacements.get(block);
+  if (!own) {
+    own = { offsets: block.offsets, rotation: block.rotation };
+    ownPlacements.set(block, own);
   }
-  if (modifier.visibility?.rotation && !block.rotation) {
-    block.rotation = modifier.visibility.rotation;
-  }
+  const ofBlock = status === BlockStatus.DEFAULT ? undefined : block.modifiers?.[status]?.visibility;
+  const ofType = status === BlockStatus.DEFAULT ? undefined : blockType.modifiers[status]?.visibility;
+
+  block.offsets = [ofBlock?.offsets, ofType?.offsets, own.offsets, modifier.visibility?.offsets]
+    .find(offsets => offsets && offsets.length > 0);
+  block.rotation = ofBlock?.rotation ?? own.rotation ?? modifier.visibility?.rotation;
 }
 
 /**

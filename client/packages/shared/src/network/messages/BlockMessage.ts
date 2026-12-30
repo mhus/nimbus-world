@@ -13,7 +13,7 @@ export type BlockUpdateMessage = BaseMessage<Block[]>;
 /**
  * Block progress status update (Server -> Client).
  * Notifies clients about block status changes (e.g. door open/closed).
- * Key: world coordinates "x,y,z", Value: status string or null for removal.
+ * Key: world coordinates "x,y,z", Value: status string, null or empty for removal.
  */
 export interface BlockProgressStatusData {
   /** Chunk X coordinate */
@@ -22,7 +22,7 @@ export interface BlockProgressStatusData {
   /** Chunk Z coordinate */
   cz: number; // javaType: int
 
-  /** Block status map: "x,y,z" -> status (null = removed) */
+  /** Block status map: "x,y,z" -> status (null or empty = removed) */
   s: Record<string, string | null>; // javaType: java.util.Map<String,String>
 }
 

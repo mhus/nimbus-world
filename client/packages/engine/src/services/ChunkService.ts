@@ -1055,7 +1055,8 @@ export class ChunkService {
       let changed = false;
 
       for (const [posKey, status] of Object.entries(data.s)) {
-        if (status === null || status === undefined) {
+        // The server sends an empty status for a removed one
+        if (!status) {
           clientChunk.statusData.delete(posKey);
         } else {
           clientChunk.statusData.set(posKey, status);
@@ -1067,7 +1068,7 @@ export class ChunkService {
           const blockType = await blockTypeService.getBlockType(clientBlock.block.blockTypeId);
           if (blockType) {
             clientBlock.currentModifier = mergeBlockModifier(
-              this.appContext, clientBlock.block, blockType, status ?? undefined
+              this.appContext, clientBlock.block, blockType, status || undefined
             );
             clientBlock.isDirty = true;
             changed = true;

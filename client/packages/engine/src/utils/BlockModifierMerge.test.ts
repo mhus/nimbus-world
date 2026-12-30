@@ -136,3 +136,51 @@ describe('BlockModifierMerge legacy default status', () => {
     expect(mergeBlockModifier(world, legacyBlock(), blockType({ shape: 1 })).visibility?.shape).toBe(26);
   });
 });
+
+describe('BlockModifierMerge placement of a status', () => {
+  const closed = [0, 0, 0];
+  const open = [0.5, 0, 0];
+  const door = {
+    name: 'door',
+    modifiers: { default: { visibility: { offsets: closed } }, open: { visibility: { offsets: open, rotation: { x: 0, y: 0 } } } },
+  } as unknown as BlockType;
+
+  beforeEach(() => {
+    clearModifierCache();
+  });
+
+  it('changes the offsets with the status and back', () => {
+    const placed = { ...block(), rotation: { x: 0, y: 90 } } as Block;
+
+    mergeBlockModifier(appContext, placed, door);
+    expect(placed.offsets).toEqual(closed);
+    mergeBlockModifier(appContext, placed, door, 'open');
+    expect(placed.offsets).toEqual(open);
+    expect(placed.rotation).toEqual({ x: 0, y: 90 });
+    mergeBlockModifier(appContext, placed, door);
+    expect(placed.offsets).toEqual(closed);
+  });
+
+  it('returns to the own offsets of the block', () => {
+    const own = [0, 0.2, 0];
+    const placed = { ...block(), offsets: own } as unknown as Block;
+
+    mergeBlockModifier(appContext, placed, door, 'open');
+    expect(placed.offsets).toEqual(open);
+    mergeBlockModifier(appContext, placed, door);
+    expect(placed.offsets).toEqual(own);
+  });
+
+  it('turns a block by the rotation of its own modifier', () => {
+    const placed = {
+      ...block(),
+      rotation: { x: 0, y: 90 },
+      modifiers: { open: { visibility: { rotation: { x: 0, y: 180 } } } },
+    } as unknown as Block;
+
+    mergeBlockModifier(appContext, placed, door, 'open');
+    expect(placed.rotation).toEqual({ x: 0, y: 180 });
+    mergeBlockModifier(appContext, placed, door);
+    expect(placed.rotation).toEqual({ x: 0, y: 90 });
+  });
+});

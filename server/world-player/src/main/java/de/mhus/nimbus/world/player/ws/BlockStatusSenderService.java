@@ -78,32 +78,13 @@ public class BlockStatusSenderService {
      * @param worldId World identifier
      * @param cx      Chunk X coordinate
      * @param cz      Chunk Z coordinate
-     * @param statusMap blockId -> status
+     * @param statusMap block key -> status, empty for a removed one
      */
     public void broadcastStatusUpdate(String worldId, int cx, int cz, Map<String, String> statusMap) {
         if (statusMap == null || statusMap.isEmpty()) return;
 
         BlockProgressStatusData data =
                 BlockProgressStatusData.builder().cx(cx).cz(cz).s(statusMap).build();
-
-        sendToChunkSessions(worldId, cx, cz, data);
-    }
-
-    /**
-     * Broadcast a block status removal to all sessions that have the chunk registered.
-     * Sends null as the status value to indicate removal.
-     *
-     * @param worldId  World identifier
-     * @param cx       Chunk X coordinate
-     * @param cz       Chunk Z coordinate
-     * @param blockKey Block identifier to remove
-     */
-    public void broadcastStatusRemoval(String worldId, int cx, int cz, String blockKey) {
-        // Send with null value to indicate removal
-        java.util.Map<String, String> removal = new java.util.HashMap<>();
-        removal.put(blockKey, null);
-        BlockProgressStatusData data =
-                BlockProgressStatusData.builder().cx(cx).cz(cz).s(removal).build();
 
         sendToChunkSessions(worldId, cx, cz, data);
     }

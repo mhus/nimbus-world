@@ -49,6 +49,24 @@ describe('ChunkService', () => {
     expect(events).toEqual(['chunk:loaded 0,0', 'chunk:updated 0,0']);
   });
 
+  it('returns to the look of the block when the server removes its status', async () => {
+    const door = {
+      position: { x: 1, y: 0, z: 1 },
+      blockTypeId: 'n:s',
+      modifiers: { default: { physics: { solid: true } }, open: { physics: { solid: false } } },
+    };
+    const loading = service.onChunkUpdate([{ cx: 0, cz: 0, b: [door] }] as never);
+    await settle();
+    finishProcessing.pop()!();
+    await loading;
+    const solid = () => service.getBlockAt(1, 0, 1)?.currentModifier.physics?.solid;
+
+    await service.onBlockProgressStatusUpdate({ cx: 0, cz: 0, s: { '1,0,1': 'open' } });
+    expect(solid()).toBe(false);
+    await service.onBlockProgressStatusUpdate({ cx: 0, cz: 0, s: { '1,0,1': '' } });
+    expect(solid()).toBe(true);
+  });
+
   it('does not update a chunk that was unloaded while its data was processed', async () => {
     await load(0, 0);
     const updating = receive(0, 0);

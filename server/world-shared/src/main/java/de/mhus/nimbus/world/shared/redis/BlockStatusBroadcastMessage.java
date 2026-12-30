@@ -29,6 +29,6 @@ public class BlockStatusBroadcastMessage {
     /** Chunk Z coordinate */
     private int cz;
 
-    /** Block status entries: posKey ("x,y,z") -> status (null = removed) */
+    /** Block status entries: posKey ("x,y,z") -> status (empty = removed) */
     private Map<String, String> statusEntries;
 }
