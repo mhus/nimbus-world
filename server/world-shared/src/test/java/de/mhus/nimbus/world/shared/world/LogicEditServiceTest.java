@@ -1,0 +1,68 @@
+package de.mhus.nimbus.world.shared.world;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import de.mhus.nimbus.world.shared.world.LogicEditService.Rule;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.Test;
+
+class LogicEditServiceTest {
+
+    private static final String WORLD = "earth:town";
+
+    private final WLogicStateService stateService = mock(WLogicStateService.class);
+    private final LogicEditService service =
+            new LogicEditService(mock(WLogicRuleService.class), stateService, mock(LogicConditionService.class));
+
+    @Test
+    void rulesTheMachineCannotExecuteAreRejected() {
+        LogicEffect effect = new LogicEffect("state_update", Map.of("solved", "true"));
+
+        assertInvalid("flags.a == 1", effect, "uses no state");
+        assertInvalid("state.a ==", effect, "Invalid condition");
+        assertInvalid("state.a == 1", new LogicEffect("LogicFlagUpdate", Map.of("a", "b")), "Unknown effect");
+        assertInvalid("state.a == 1", new LogicEffect("block_status", Map.of("value", "open")), "blockKey");
+        assertInvalid(
+                "state.a == 1",
+                new LogicEffect("block_status", Map.of("value", "open", "blockKey", "1, 2")),
+                "blockKey is x,y,z");
+        assertInvalid("state.a == 1", new LogicEffect("state_update", Map.of("delay", "3")), "needs parameters");
+    }
+
+    @Test
+    void aStateNeedsAPackage() {
+        when(stateService.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        assertThatThrownBy(() -> service.defineState(WORLD, "lever", false, null))
+                .hasMessageContaining("package.name");
+        assertThat(service.defineState(WORLD, "gate.lever", false, null).defaultValue())
+                .isEqualTo(false);
+    }
+
+    @Test
+    void expressionsKnowTheirStates() {
+        assertThat(LogicStateExpression.keysOf("state.a == 1 && state.gate.b == 2", "door"))
+                .containsExactly("door.a", "gate.b");
+
+        Map<String, Object> state = new HashMap<>();
+        state.put("gate", new HashMap<>(Map.of("b", 2)));
+        LogicStateExpression.declareKeys("state.gate.b == 2 && state.door.a == 1", state);
+        assertThat(state.get("gate")).isEqualTo(Map.of("b", 2));
+        assertThat((Map<?, ?>) state.get("door"))
+                .hasSize(1)
+                .satisfies(door -> assertThat(door.containsKey("a")).isTrue());
+    }
+
+    private void assertInvalid(String condition, LogicEffect effect, String message) {
+        assertThatThrownBy(() -> service.saveRule(
+                        WORLD, new Rule("rule", null, null, condition, List.of(effect), null, null, null), null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining(message);
+    }
+}
