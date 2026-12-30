@@ -28,6 +28,7 @@ import type {
 import { WalkModeController } from './physics/WalkModeController';
 import { FlyModeController } from './physics/FlyModeController';
 import type { PhysicsConfig } from './physics/MovementResolver';
+import { findStandingHeight } from './physics/StandingPlace';
 import type { Modifier, ModifierStack } from './ModifierService';
 import type { MovementStateValues } from '@nimbus/shared';
 
@@ -404,29 +405,16 @@ export class PhysicsService {
       return;
     }
 
-    // Try to get heightData for better positioning
-    const heightData = chunk.getHeightDataForPosition(entity.position);
+    // Stand where the target is, e.g. on the floor of a house. Without such a place use the level of the ground
+    const { x, y, z } = entity.position;
+    const targetY =
+      findStandingHeight(this.chunkService, x, y, z) ?? chunk.getHeightDataForPosition(entity.position)?.[0];
 
-    if (heightData) {
-      // We have heightData - use groundLevel for precise positioning
-      const oldY = entity.position.y;
-      const targetY = heightData[0]; // groundLevel
+    logger.debug('Teleportation ready - positioning player', { entityId, x, y, z, targetY });
 
-      logger.debug('Teleportation ready - positioning player with heightData', {
-        entityId,
-        oldY,
-        targetY,
-        playerX: entity.position.x,
-        playerZ: entity.position.z
-      });
-
+    // Otherwise just enable physics and let player fall naturally
+    if (targetY !== undefined) {
       entity.position.y = targetY;
-    } else {
-      // No heightData available - just enable physics and let player fall/spawn naturally
-      logger.debug('Teleportation ready - no heightData, enabling physics', {
-        entityId,
-        position: entity.position,
-      });
     }
 
     entity.velocity.y = 0; // Reset vertical velocity
