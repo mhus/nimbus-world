@@ -66,6 +66,11 @@ public class EditDraftService {
         return drafts;
     }
 
+    /** Write some blocks of the draft of a model into the layer, the others stay uncommitted. */
+    void commit(WLayer layer, int epoch, String model, Set<Vector3Int> positions) {
+        dirtyService.applyChanges(instanceOf(layer, epoch), layer.getLayerDataId(), model, positions);
+    }
+
     /**
      * Drop the drafts of a layer.
      *

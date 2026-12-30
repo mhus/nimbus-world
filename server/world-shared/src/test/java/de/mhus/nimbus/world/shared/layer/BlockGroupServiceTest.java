@@ -180,6 +180,44 @@ class BlockGroupServiceTest {
     }
 
     @Test
+    void commitsOnlyTheDraftsOfAGroupWithThePlacesItHasLeft() {
+        service.add(WORLD, "flora", null, List.of(List.of(block(8, 61, 8, "log", "palm"))), false);
+        service.move(WORLD, "flora", null, List.of(new GroupRef("tree", 14, 5)), new Offset(60, 0, 0), false);
+
+        var result = service.commit(WORLD, "flora", null, List.of("tree"));
+
+        assertThat(result.blocks()).isEqualTo(4);
+        assertThat(result.removed()).isEqualTo(4);
+        verify(draftService)
+                .commit(
+                        any(),
+                        eq(0),
+                        isNull(),
+                        eq(Set.of(
+                                vector(14, 61, 5),
+                                vector(14, 62, 5),
+                                vector(15, 63, 5),
+                                vector(16, 63, 5),
+                                vector(74, 61, 5),
+                                vector(74, 62, 5),
+                                vector(75, 63, 5),
+                                vector(76, 63, 5))));
+        assertThatThrownBy(() -> service.commit(WORLD, "flora", null, List.of("bush")))
+                .hasMessageContaining("No uncommitted blocks of [bush]");
+    }
+
+    @Test
+    void commitsGroupsThatReplaceEachOtherOnlyTogether() {
+        service.remove(WORLD, "flora", null, List.of(new GroupRef("bush", 3, 3)), false);
+        service.add(WORLD, "flora", null, List.of(List.of(block(3, 61, 3, "log", "palm"))), false);
+
+        assertThatThrownBy(() -> service.commit(WORLD, "flora", null, List.of("palm")))
+                .hasMessageContaining("also needed: [bush]");
+        assertThat(service.commit(WORLD, "flora", null, List.of("palm", "bush")).blocks())
+                .isEqualTo(1);
+    }
+
+    @Test
     void refusesTheGroundAndUnknownBlocks() {
         assertThatThrownBy(() -> service.remove(WORLD, "ground", null, List.of(new GroupRef("road", 0, 0)), false))
                 .hasMessageContaining("is the ground itself");

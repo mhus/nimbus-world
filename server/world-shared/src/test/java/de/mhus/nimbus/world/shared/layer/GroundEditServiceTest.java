@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
@@ -159,6 +160,33 @@ class GroundEditServiceTest {
         Map<Vector3Int, String> blocks = drafted();
         assertThat(blocks.keySet()).noneMatch(position -> position.getX() == 5 && position.getZ() <= 14);
         assertThat(blocks).containsEntry(vector(5, 60, 15), "road");
+    }
+
+    @Test
+    void crossesWhatADraftOfItsLayerRemoves() {
+        List<LayerBlock> plants = new ArrayList<>();
+        Map<String, List<LayerBlock>> removed = Map.of("", new ArrayList<>());
+        for (int z = 0; z < SIZE; z++) {
+            plants.add(block(5, 61, z, "bush"));
+            removed.get("").add(ModelEditService.air(vector(5, 61, z)));
+        }
+        chunk("structures", plants);
+        // The draft of another layer does not remove them
+        lenient()
+                .when(draftService.findBlocksByModel(
+                        argThat(layer -> layer != null && "flora".equals(layer.getName())), anyInt()))
+                .thenReturn(removed);
+        assertThatThrownBy(() ->
+                        service.drawPath(WORLD, path(2, 10, 8, 10).width(1).build()))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        lenient()
+                .when(draftService.findBlocksByModel(
+                        argThat(layer -> layer != null && "structures".equals(layer.getName())), anyInt()))
+                .thenReturn(removed);
+        service.drawPath(WORLD, path(2, 10, 8, 10).width(1).build());
+
+        assertThat(drafted()).containsEntry(vector(5, 60, 10), "road");
     }
 
     @Test

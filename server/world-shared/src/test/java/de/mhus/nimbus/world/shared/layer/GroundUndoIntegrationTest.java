@@ -178,6 +178,23 @@ class GroundUndoIntegrationTest {
     }
 
     @Test
+    void commitsSomeBlocksAndKeepsTheOtherDrafts() {
+        set(position(1, 60, 1), "road");
+        set(position(2, 60, 1), "draft");
+        WLayer layer = service.requireGroundLayer(WORLD, LAYER, 0);
+
+        draftService.commit(
+                layer, 0, null, Set.of(Vector3Int.builder().x(1).y(60).z(1).build()));
+        dirtyService.processEditCacheDirty();
+
+        assertThat(types()).containsEntry(position(1, 60, 1), "road").containsEntry(position(2, 60, 1), "grass");
+        assertThat(draftService.findBlocks(layer, 0, "")).hasSize(1);
+        assertThat(undo(false).restored()).isEqualTo(1);
+        assertThat(types()).containsEntry(position(1, 60, 1), "grass");
+        assertThat(draftService.findBlocks(layer, 0, "")).hasSize(1);
+    }
+
+    @Test
     void undoesCommitsBackToTheOriginalGround() {
         Set<LayerBlock> original = ground();
         set(position(1, 60, 1), "road");

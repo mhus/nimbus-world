@@ -239,6 +239,17 @@ public class WEditCacheDirtyService {
             return;
         }
 
+        mergeIntoLayer(worldId, layerDataId, cachedBlocks);
+
+        // Remove dirty flag (dirty entries use original worldId)
+        clearDirty(worldId, layerDataId);
+    }
+
+    /**
+     * Write cached blocks into their layer and delete them from the cache.
+     * The caller holds the write lock of the layer.
+     */
+    private void mergeIntoLayer(String worldId, String layerDataId, List<WEditCache> cachedBlocks) {
         log.debug("Found {} cached blocks to merge into layer", cachedBlocks.size());
 
         // Convert to base worldId for all layer/terrain/chunk operations.
@@ -256,7 +267,6 @@ public class WEditCacheDirtyService {
         Optional<WLayer> layerOpt = layerService.findByWorldIdAndLayerDataId(baseWorldId, layerDataId);
         if (layerOpt.isEmpty()) {
             log.error("Layer not found: worldId={} (base={}), layerDataId={}", worldId, baseWorldId, layerDataId);
-            clearDirty(worldId, layerDataId);
             return;
         }
         WLayer layer = layerOpt.get();
@@ -290,16 +300,13 @@ public class WEditCacheDirtyService {
         }
 
         // Delete cached blocks after successful merge (EditCache uses original worldId)
-        long deletedCount = cacheService.deleteByWorldIdAndLayerDataId(worldId, layerDataId);
-        log.debug("Deleted {} cached blocks after merge", deletedCount);
+        cacheService.deleteEntries(cachedBlocks);
+        log.debug("Deleted {} cached blocks after merge", cachedBlocks.size());
 
         // Mark affected chunks as dirty for regeneration (use base worldId)
         dirtyChunkService.markChunksDirty(
                 baseWorldId, new ArrayList<>(affectedChunks), "edit_cache_applied:layer=" + layerDataId);
         log.debug("Marked {} chunks as dirty", affectedChunks.size());
-
-        // Remove dirty flag (dirty entries use original worldId)
-        clearDirty(worldId, layerDataId);
 
         log.info(
                 "Successfully processed dirty layer: worldId={} (base={}), layerDataId={}, blocks={}, chunks={}",
@@ -323,6 +330,23 @@ public class WEditCacheDirtyService {
         // The scheduler of another pod finds the dirty marker at once, so the lock comes first
         writeLock.call(baseWorldIdOf(worldId), layerDataId, () -> {
             applyLocked(worldId, layerDataId);
+            return null;
+        });
+    }
+
+    /**
+     * Apply the changes at some positions, the others stay uncommitted.
+     *
+     * @param modelName null for GROUND layers
+     */
+    @Transactional
+    public void applyChanges(String worldId, String layerDataId, String modelName, Set<Vector3Int> positions) {
+        writeLock.call(baseWorldIdOf(worldId), layerDataId, () -> {
+            // Without a dirty marker, the scheduler would commit all blocks of the layer
+            List<WEditCache> cachedBlocks = cacheService.findBlocks(worldId, layerDataId, modelName, positions);
+            if (!cachedBlocks.isEmpty()) {
+                mergeIntoLayer(worldId, layerDataId, cachedBlocks);
+            }
             return null;
         });
     }

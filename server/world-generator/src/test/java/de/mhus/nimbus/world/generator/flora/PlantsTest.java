@@ -208,7 +208,8 @@ class PlantsTest {
                 .thenReturn(Optional.of(flora(
                         "coast",
                         spaced("oak", 9.0),
-                        spaced("birch", 5.0),
+                        // Seldom, otherwise birches can leave no room for a single oak
+                        spaced("birch", 5.0).toBuilder().weight(0.2).build(),
                         plant("grass").blocks(List.of("r:grass")).land(true).build())));
 
         var result = generator.generateFlora(WORLD, 0, 0, false);

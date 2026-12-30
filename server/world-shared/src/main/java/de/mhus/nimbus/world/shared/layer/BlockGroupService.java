@@ -13,6 +13,7 @@ import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
@@ -20,9 +21,12 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -70,6 +74,12 @@ public class BlockGroupService {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record GroupResult(boolean preview, String layer, int epoch, List<GroupInfo> groups, int covered) {}
+
+    /**
+     * @param blocks  number of written blocks
+     * @param removed number of removed blocks
+     */
+    public record GroupCommit(String layer, int epoch, List<String> groups, int blocks, int removed) {}
 
     /** Groups with a block in the area, also those that are only drafted. */
     public List<GroupInfo> find(String worldId, String layerName, Integer epoch, Area area) {
@@ -127,6 +137,23 @@ public class BlockGroupService {
         }
         content.draft(preview);
         return new GroupResult(preview, content.layer.getName(), content.epoch, removed, 0);
+    }
+
+    /**
+     * Write the drafts of some groups into the layer, all other drafts stay as they are. Includes the places that the
+     * groups have left.
+     */
+    public GroupCommit commit(String worldId, String layerName, Integer epoch, Collection<String> groups) {
+        if (groups == null || groups.isEmpty()) {
+            throw new IllegalArgumentException("No groups");
+        }
+        Content content = open(worldId, layerName, epoch);
+        Map<Vector3Int, LayerBlock> drafts = content.draftsOf(Set.copyOf(groups));
+        int removed =
+                (int) drafts.values().stream().filter(BlockGroupService::isAir).count();
+        draftService.commit(content.layer, content.epoch, null, drafts.keySet());
+        return new GroupCommit(
+                content.layer.getName(), content.epoch, List.copyOf(groups), drafts.size() - removed, removed);
     }
 
     /**
@@ -222,6 +249,11 @@ public class BlockGroupService {
         return block.getBlock().getPosition();
     }
 
+    private static boolean isAir(LayerBlock block) {
+        return StringUtils.isBlank(block.getBlock().getBlockTypeId())
+                || BlockUtil.isAirType(block.getBlock().getBlockTypeId());
+    }
+
     private static LayerBlock copyTo(LayerBlock source, int dx, int dy, int dz) {
         Block block = source.getBlock();
         Vector3Int position = block.getPosition();
@@ -254,7 +286,7 @@ public class BlockGroupService {
         private final int epoch;
         private final Map<String, Map<Vector3Int, LayerBlock>> drafts = new HashMap<>();
         private final Map<String, Map<Vector3Int, LayerBlock>> chunks = new HashMap<>();
-        private final Set<Vector3Int> stored = new HashSet<>();
+        private final Map<Vector3Int, LayerBlock> stored = new HashMap<>();
         private final Map<Vector3Int, LayerBlock> changes = new LinkedHashMap<>();
         private final Set<Vector3Int> withdrawn = new HashSet<>();
 
@@ -312,6 +344,39 @@ public class BlockGroupService {
             return blocks;
         }
 
+        /** Drafts that write a block of the groups or replace a stored one, which is air without a group. */
+        Map<Vector3Int, LayerBlock> draftsOf(Set<String> groups) {
+            Map<Vector3Int, LayerBlock> found = new HashMap<>();
+            Set<String> written = new TreeSet<>();
+            drafts.forEach((key, blocks) -> {
+                chunk(key);
+                blocks.forEach((position, block) -> {
+                    Set<String> involved = Stream.of(block, stored.get(position))
+                            .filter(Objects::nonNull)
+                            .map(LayerBlock::getGroup)
+                            .filter(StringUtils::isNotBlank)
+                            .collect(Collectors.toSet());
+                    if (!Collections.disjoint(involved, groups)) {
+                        found.put(position, block);
+                        written.addAll(involved);
+                    }
+                });
+            });
+            List<String> unchanged =
+                    groups.stream().filter(group -> !written.contains(group)).toList();
+            if (!unchanged.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "No uncommitted blocks of " + unchanged + " in layer " + layer.getName());
+            }
+            written.removeAll(groups);
+            if (!written.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Groups that take the place of each other have to be committed together, also needed: "
+                                + written);
+            }
+            return found;
+        }
+
         /** Difference of the ground between the old and the new place. */
         int climb(BlockPosition foot, Offset offset) {
             GroundHeights heights = new GroundHeights(
@@ -324,7 +389,7 @@ public class BlockGroupService {
             for (LayerBlock block : blocks) {
                 Vector3Int position = positionOf(block);
                 chunk(keyOf(position)).remove(position);
-                if (stored.contains(position)) {
+                if (stored.containsKey(position)) {
                     changes.put(position, ModelEditService.air(position));
                 } else {
                     // Only drafted. Air would hide the block of the layer below, e.g. the ground
@@ -373,16 +438,11 @@ public class BlockGroupService {
                     .stream()
                     .filter(block -> block.getBlock() != null && positionOf(block) != null)
                     .forEach(block -> blocks.put(positionOf(block), block));
-            blocks.values().removeIf(this::isAir);
-            stored.addAll(blocks.keySet());
+            blocks.values().removeIf(BlockGroupService::isAir);
+            stored.putAll(blocks);
             blocks.putAll(drafts.getOrDefault(key, Map.of()));
-            blocks.values().removeIf(this::isAir);
+            blocks.values().removeIf(BlockGroupService::isAir);
             return blocks;
-        }
-
-        private boolean isAir(LayerBlock block) {
-            return StringUtils.isBlank(block.getBlock().getBlockTypeId())
-                    || BlockUtil.isAirType(block.getBlock().getBlockTypeId());
         }
 
         private String keyOf(Vector3Int position) {

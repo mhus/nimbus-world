@@ -212,12 +212,28 @@ public class WEditCacheService {
     @Transactional
     public List<WEditCache> deleteBlocks(
             String worldId, String layerDataId, String modelName, Set<Vector3Int> positions) {
-        List<WEditCache> entries = repository.findByWorldIdAndLayerDataId(worldId, layerDataId).stream()
+        List<WEditCache> entries = findBlocks(worldId, layerDataId, modelName, positions);
+        deleteEntries(entries);
+        return entries;
+    }
+
+    @Transactional
+    public void deleteEntries(List<WEditCache> entries) {
+        repository.deleteAll(entries);
+    }
+
+    /**
+     * Cached blocks of one model at some positions.
+     *
+     * @param modelName null for GROUND layers
+     */
+    @Transactional(readOnly = true)
+    public List<WEditCache> findBlocks(
+            String worldId, String layerDataId, String modelName, Set<Vector3Int> positions) {
+        return repository.findByWorldIdAndLayerDataId(worldId, layerDataId).stream()
                 .filter(cache -> Objects.equals(modelName, cache.getModelName()))
                 .filter(cache -> positions.contains(cache.getBlock().getBlock().getPosition()))
                 .toList();
-        repository.deleteAll(entries);
-        return entries;
     }
 
     /** The edit cache belongs to an instance, never to the base world. */

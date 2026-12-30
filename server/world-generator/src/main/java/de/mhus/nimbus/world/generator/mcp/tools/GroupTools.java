@@ -77,6 +77,18 @@ public class GroupTools implements McpToolBean {
         return groupService.remove(world(worldId), groundLayer, epoch, toRefs(groups), Boolean.TRUE.equals(preview));
     }
 
+    @Tool(
+            name = "group_commit",
+            description =
+                    "Write the drafts of single groups into the world for all players, all other drafts of the layer stay drafts. Works for placed, moved and removed groups. Can be undone with ground_undo. draft_commit writes the whole layer.")
+    public BlockGroupService.GroupCommit commit(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER) String groundLayer,
+            @ToolParam(description = "Names of the groups") List<String> groups,
+            @ToolParam(description = EPOCH, required = false) Integer epoch) {
+        return groupService.commit(world(worldId), groundLayer, epoch, groups);
+    }
+
     private static List<BlockGroupService.GroupRef> toRefs(List<GroupRequest> groups) {
         return groups.stream()
                 .map(group -> new BlockGroupService.GroupRef(group.group(), group.x(), group.z()))

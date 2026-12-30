@@ -39,6 +39,8 @@ class GroundTerrain implements PathFinder.Terrain {
     private final Map<Vector3Int, LayerBlock> drafts;
     private final List<WLayer> otherLayers;
     private final Set<Vector3Int> otherDrafts = new HashSet<>();
+    /** Positions where a draft of another layer removes the block of this layer, by layerDataId. */
+    private final Map<String, Set<Vector3Int>> otherRemovals = new HashMap<>();
 
     private final Set<PathFinder.Column> loadedChunks = new HashSet<>();
     private final Map<PathFinder.Column, NavigableMap<Integer, LayerBlock>> columns = new HashMap<>();
@@ -68,10 +70,12 @@ class GroundTerrain implements PathFinder.Terrain {
                         && other.getEpoches().contains(epoch))
                 .toList();
         for (WLayer other : otherLayers) {
+            Set<Vector3Int> removals = new HashSet<>();
             draftService.findBlocksByModel(other, epoch).values().stream()
                     .flatMap(Collection::stream)
-                    .filter(block -> !isAir(block))
-                    .forEach(block -> otherDrafts.add(block.getBlock().getPosition()));
+                    .forEach(block -> (isAir(block) ? removals : otherDrafts)
+                            .add(block.getBlock().getPosition()));
+            otherRemovals.put(other.getLayerDataId(), removals);
         }
     }
 
@@ -183,8 +187,11 @@ class GroundTerrain implements PathFinder.Terrain {
                 .filter(block -> chunk.equals(chunkOf(block.getBlock().getPosition())))
                 .forEach(this::put);
         for (WLayer other : otherLayers) {
-            blocksOf(other, chunk)
-                    .forEach(block -> obstacles.add(block.getBlock().getPosition()));
+            Set<Vector3Int> removals = otherRemovals.get(other.getLayerDataId());
+            blocksOf(other, chunk).stream()
+                    .map(block -> block.getBlock().getPosition())
+                    .filter(position -> !removals.contains(position))
+                    .forEach(obstacles::add);
         }
         List<GroundColumn> area = new ArrayList<>();
         for (int x = chunk.x() * chunkSize; x < (chunk.x() + 1) * chunkSize; x++) {
