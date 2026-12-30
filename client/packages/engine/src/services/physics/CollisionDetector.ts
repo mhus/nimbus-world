@@ -262,6 +262,12 @@ export class CollisionDetector {
         return { x: entity.position.x, z: entity.position.z };
     }
 
+    /** Whether the block at the feet is one with offsets that carries the entity */
+    private standsOnSlope(blockX: number, feetY: number, blockZ: number): boolean {
+        const block = this.chunkService.getBlockAt(blockX, feetY, blockZ);
+        return block?.currentModifier?.physics?.solid === true && this.surfaceAnalyzer.isSemiSolid(block);
+    }
+
     /**
      * Check if intended position would cause collision with solid blocks
      * Returns blocking block info if collision detected
@@ -439,19 +445,23 @@ export class CollisionDetector {
 
                 // Check if can climb over this block
 
-                // Check 1: Slope blocks with low corner heights (always passable)
+                // Check 1: Blocks with offsets, e.g. slopes. The offsets of the top corners start at the full height.
                 const cornerHeights = this.surfaceAnalyzer.getCornerHeights(block);
+                let currentY = entity.position.y;
                 if (cornerHeights) {
-                    const maxHeight = Math.max(...cornerHeights);
-                    if (maxHeight <= this.maxClimbHeight) {
-                        // Low slope - can step over without climb
+                    const surfaceY = blockY + 1.0 + Math.max(...cornerHeights);
+                    if (surfaceY - currentY <= this.maxClimbHeight) {
+                        // Low enough - can step over without climb
                         continue;
+                    }
+                    if (this.standsOnSlope(currentBlockX, feetY, currentBlockZ)) {
+                        // The feet are inside the slope, the next step starts at its top
+                        currentY = feetY + 1.0;
                     }
                 }
 
                 // Check 2: Full 1-block step - check autoClimbable property
                 const blockHeight = block.block.position.y + 1.0; // Top of block
-                const currentY = entity.position.y;
                 const heightDiff = blockHeight - currentY;
 
                 if (heightDiff > 0 && heightDiff <= 1.0) {

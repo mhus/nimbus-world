@@ -29,6 +29,18 @@ export class Color3 {
 export class Vector3 {
   constructor(public x: number, public y: number, public z: number) {}
 
+  clone(): Vector3 {
+    return new Vector3(this.x, this.y, this.z);
+  }
+
+  normalize(): Vector3 {
+    const length = Math.hypot(this.x, this.y, this.z) || 1;
+    this.x /= length;
+    this.y /= length;
+    this.z /= length;
+    return this;
+  }
+
   static TransformCoordinates(vector: Vector3, matrix: Matrix): Vector3 {
     // Simple mock transformation
     return new Vector3(

@@ -239,6 +239,14 @@ export class SelectService {
     const stepY = direction.y * stepSize;
     const stepZ = direction.z * stepSize;
 
+    // Something to use right in front of the player, e.g. a door, hides everything behind it
+    if (mode !== SelectMode.NONE && mode !== SelectMode.AIR) {
+      const near = this.findNearInteractive(origin, direction, Math.min(MIN_SELECT_DISTANCE, maxDistance), stepSize);
+      if (near) {
+        return near;
+      }
+    }
+
     // Start ray at minimum distance to avoid selecting blocks too close to camera
     const startDistance = MIN_SELECT_DISTANCE;
 
@@ -298,6 +306,32 @@ export class SelectService {
       );
     }
 
+    return null;
+  }
+
+  /**
+   * Find an interactive block closer than the minimum distance of the ray, but not the one the eyes are in,
+   * e.g. an open door while walking through it.
+   */
+  private findNearInteractive(
+    origin: Vector3,
+    direction: Vector3,
+    maxDistance: number,
+    stepSize: number
+  ): ClientBlock | null {
+    const own = { x: Math.floor(origin.x), y: Math.floor(origin.y), z: Math.floor(origin.z) };
+    for (let distance = 0; distance < maxDistance; distance += stepSize) {
+      const x = Math.floor(origin.x + direction.x * distance);
+      const y = Math.floor(origin.y + direction.y * distance);
+      const z = Math.floor(origin.z + direction.z * distance);
+      if (x === own.x && y === own.y && z === own.z) {
+        continue;
+      }
+      const clientBlock = this.chunkService.getBlockAt(x, y, z);
+      if (clientBlock && this.matchesMode(SelectMode.INTERACTIVE, clientBlock, false)) {
+        return clientBlock;
+      }
+    }
     return null;
   }
 
