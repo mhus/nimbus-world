@@ -1,4 +1,4 @@
-package de.mhus.nimbus.world.generator.flora;
+package de.mhus.nimbus.world.shared.layer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -9,10 +9,6 @@ import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.world.shared.dto.HeightDataDto;
-import de.mhus.nimbus.world.shared.layer.LayerBlock;
-import de.mhus.nimbus.world.shared.layer.LayerChunkData;
-import de.mhus.nimbus.world.shared.layer.WLayer;
-import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.List;
 import java.util.Map;
@@ -53,7 +49,6 @@ class GroundHeightsTest {
         GroundHeights heights = new GroundHeights(layerService, world, layer);
 
         assertThat(heights.find(0, 0)).isEqualTo(new HeightDataDto(40, 50, null));
-        assertThat(FloraCategory.determine(40, 50, 50)).isEqualTo(FloraCategory.SEA);
         assertThat(heights.find(1, 0)).isEqualTo(new HeightDataDto(55, -1, null));
         assertThat(heights.find(2, 0)).isEqualTo(new HeightDataDto(52, -1, null));
         assertThat(heights.find(3, 0)).isEqualTo(new HeightDataDto(49, 50, null));

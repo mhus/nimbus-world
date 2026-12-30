@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import de.mhus.nimbus.world.shared.layer.GroundHeights;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.WLayer;
@@ -181,7 +182,7 @@ public class GroundSurface {
     }
 
     private static boolean isWater(LayerBlock block) {
-        return FlatExportService.isWaterBlockTypeId(typeOf(block));
+        return GroundHeights.isWater(typeOf(block));
     }
 
     private static String typeOf(LayerBlock block) {

@@ -1,17 +1,13 @@
-package de.mhus.nimbus.world.generator.flora;
+package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.shared.utils.TypeUtil;
-import de.mhus.nimbus.world.generator.flat.FlatExportService;
 import de.mhus.nimbus.world.shared.dto.HeightDataDto;
-import de.mhus.nimbus.world.shared.layer.LayerBlock;
-import de.mhus.nimbus.world.shared.layer.LayerChunkData;
-import de.mhus.nimbus.world.shared.layer.WLayer;
-import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.TerrainColumn;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 
@@ -23,6 +19,7 @@ import lombok.RequiredArgsConstructor;
 public class GroundHeights {
 
     private static final int NO_WATER = -1;
+    private static final Set<String> WATER_BLOCKS = Set.of("n:o", "n:w", "5000", "w:5000");
 
     private final WLayerService layerService;
     private final WWorld world;
@@ -32,6 +29,10 @@ public class GroundHeights {
     private final Map<String, Chunk> chunks = new HashMap<>();
 
     private record Chunk(Map<String, int[]> heightData, Map<TerrainColumn, TreeMap<Integer, LayerBlock>> columns) {}
+
+    public static boolean isWater(String blockTypeId) {
+        return WATER_BLOCKS.contains(blockTypeId);
+    }
 
     /** The highest block that is not water is the ground. */
     public HeightDataDto find(int x, int z) {
@@ -44,7 +45,7 @@ public class GroundHeights {
         int water = NO_WATER;
         for (LayerBlock block : findColumn(chunk, x, z).values()) {
             int y = block.getBlock().getPosition().getY();
-            if (FlatExportService.isWaterBlockTypeId(block.getBlock().getBlockTypeId())) {
+            if (isWater(block.getBlock().getBlockTypeId())) {
                 water = y;
             } else {
                 ground = y;

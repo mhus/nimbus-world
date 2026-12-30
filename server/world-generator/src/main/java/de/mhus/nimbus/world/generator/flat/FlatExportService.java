@@ -10,6 +10,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
+import de.mhus.nimbus.world.shared.layer.GroundHeights;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.LayerType;
@@ -56,13 +57,6 @@ public class FlatExportService {
 
     // Check all 8 neighbors
     static final int[][] SIBLING_OFFSETS = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}};
-
-    // Block type ids that represent water and must not be used as the surface block of a NOT_SET column.
-    private static final Set<String> WATER_BLOCK_TYPE_IDS = Set.of("n:o", "n:w", "5000", "w:5000");
-
-    public static boolean isWaterBlockTypeId(String blockTypeId) {
-        return WATER_BLOCK_TYPE_IDS.contains(blockTypeId);
-    }
 
     /**
      * Export WFlat to a WLayer of type GROUND.
@@ -390,7 +384,7 @@ public class FlatExportService {
             return;
         }
         BlockDef topBlockDef = topBlockDefOpt.get();
-        if (isWaterBlockTypeId(topBlockDef.getBlockTypeId())) {
+        if (GroundHeights.isWater(topBlockDef.getBlockTypeId())) {
             log.debug("Top block is water for NOT_SET column at ({},{}), using bedrock instead", worldX, worldZ);
             topBlockDef = BlockDef.of(
                             flat.getMaterial(FlatMaterialService.BEDROCK).getBlockDef())

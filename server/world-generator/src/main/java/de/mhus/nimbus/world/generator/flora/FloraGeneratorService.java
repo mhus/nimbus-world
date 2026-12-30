@@ -1,34 +1,36 @@
 package de.mhus.nimbus.world.generator.flora;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.Vector2Int;
 import de.mhus.nimbus.generated.types.Vector3Int;
-import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.generator.modelbuilder.ConditionEvaluator;
 import de.mhus.nimbus.world.generator.modelbuilder.FloraConstraints;
-import de.mhus.nimbus.world.generator.modelbuilder.ModelBuilderContext;
 import de.mhus.nimbus.world.generator.modelbuilder.ModelBuilderException;
-import de.mhus.nimbus.world.generator.modelbuilder.ModelBuilderService;
 import de.mhus.nimbus.world.shared.dto.HeightDataDto;
+import de.mhus.nimbus.world.shared.layer.GroundHeights;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
+import de.mhus.nimbus.world.shared.layer.TerrainCommitService;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
-import de.mhus.nimbus.world.shared.world.WAnything;
-import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.stereotype.Service;
 
@@ -44,108 +46,125 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class FloraGeneratorService {
 
-    /** Blocks that belong together have the same group, it starts with this. */
-    public static final String GROUP_PREFIX = "gf_";
-
-    private static final String FLORA_COLLECTION = "flora";
-    private static final String FLORA_MODELS_COLLECTION = "flora-models";
-    private static final String FLORA_LAYER_NAME = "flora";
+    private static final String SOURCE = "flora-generator";
+    public static final String FLORA_LAYER_NAME = "flora";
     private static final String GROUND_LAYER_NAME = "ground";
-    private static final String STACKED_MODEL = "stacked";
     private static final double DENSITY_DIVIDER = 10.0; // reduce density by this factor to avoid overpopulation
 
     private final WWorldService worldService;
     private final WHexGridService hexGridService;
-    private final WAnythingService anythingService;
+    private final PlantCatalogService catalogService;
     private final WLayerService layerService;
-    private final ModelBuilderService modelBuilderService;
+    private final PlantBuilder plantBuilder;
+    private final TerrainCommitService commitService;
 
-    private static String toHex(int value) {
-        return Integer.toHexString(value);
-    }
+    /**
+     * @param flora    type of the flora from the parameters of the hex, null if there is none
+     * @param plants   number of new plants by name
+     * @param placed   blocks of the new plants
+     * @param blocks   changed blocks, with those of the plants that were there before
+     * @param conflict why it can not be written now, only for the preview
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record FloraResult(
+            boolean preview,
+            String layer,
+            String flora,
+            Map<String, Integer> plants,
+            int placed,
+            int blocks,
+            int chunks,
+            String conflict) {}
 
-    /** Start of the groups of all plants of a hex, followed by the name of the plant and a number. */
-    public static String groupPrefixOf(int hexQ, int hexR) {
-        return GROUP_PREFIX + toHex(hexQ) + "_" + toHex(hexR) + "_";
-    }
+    /** New plants of a hex by chunk key. */
+    private record Growth(Map<String, List<LayerBlock>> chunks, Map<String, Integer> plants) {
 
-    /** Hex of a group as it is written there. */
-    public static String hexOf(String group) {
-        return group.substring(0, StringUtils.ordinalIndexOf(group, "_", 3));
-    }
+        void add(WWorld world, String plant, List<LayerBlock> blocks) {
+            plants.merge(plant, 1, Integer::sum);
+            for (LayerBlock block : blocks) {
+                Vector3Int position = block.getBlock().getPosition();
+                chunks.computeIfAbsent(world.getChunkKey(position.getX(), position.getZ()), key -> new ArrayList<>())
+                        .add(block);
+            }
+        }
 
-    /** Name of the plant of a group. */
-    public static String plantOf(String group) {
-        return group.substring(StringUtils.ordinalIndexOf(group, "_", 3) + 1, group.lastIndexOf('_'));
+        int countBlocks() {
+            return chunks.values().stream().mapToInt(List::size).sum();
+        }
     }
 
     /**
-     * Generate flora for a single hex grid.
-     *
-     * @param worldId the world identifier
-     * @param hexQ    hex axial coordinate Q
-     * @param hexR    hex axial coordinate R
-     * @return number of blocks placed
+     * Replace the generated plants of a hex by new ones. All others stay: those of the neighbors and those that were
+     * placed on purpose. Can be undone like other commits of a layer.
      */
-    public int generateFlora(String worldId, int hexQ, int hexR) throws ModelBuilderException {
+    public FloraResult generateFlora(String worldId, int hexQ, int hexR, boolean preview) throws ModelBuilderException {
         WWorld world = worldService
                 .getByWorldId(worldId)
                 .orElseThrow(() -> new ModelBuilderException("World not found: " + worldId));
-
-        String position = hexQ + ";" + hexR;
-        HexVector2 hexPos = HexVector2.builder().q(hexQ).r(hexR).build();
         WHexGrid hexGrid = hexGridService
-                .findByWorldIdAndPosition(worldId, hexPos)
-                .orElseThrow(() -> new ModelBuilderException("HexGrid not found: " + position));
-
-        Map<String, String> params = hexGrid.getParameters();
-        String floraType = params.get("gf_flora");
-        double density = parseDouble(params.get("gf_density"), 0.2) / DENSITY_DIVIDER;
-
-        if (floraType == null || floraType.isBlank()) {
-            log.info("No flora configured for hex {},{}", hexQ, hexR);
-            return 0;
-        }
-
-        // Extract hex grid context parameters (g_* without prefix) for conditions and model building
-        Map<String, String> hexContext = extractHexContext(params);
-
-        WorldId regionWorldId = WorldId.of(worldId).orElseThrow().toRegionCollection();
-
-        FloraTypeDefinition floraDef = loadFloraTypeDefinition(regionWorldId.getId(), floraType);
-        if (floraDef == null
-                || floraDef.getPlants() == null
-                || floraDef.getPlants().isEmpty()) {
-            log.info("Flora type '{}' has no plants for hex {},{}", floraType, hexQ, hexR);
-            return 0;
-        }
-
+                .findByWorldIdAndPosition(
+                        worldId, HexVector2.builder().q(hexQ).r(hexR).build())
+                .orElseThrow(() -> new ModelBuilderException("HexGrid not found: " + hexQ + ";" + hexR));
         WLayer floraLayer = layerService
                 .findByWorldIdAndName(worldId, FLORA_LAYER_NAME)
                 .orElseThrow(() -> new ModelBuilderException("Flora layer not found for world: " + worldId));
 
-        WLayer groundLayer =
-                layerService.findByWorldIdAndName(worldId, GROUND_LAYER_NAME).orElse(null);
+        String floraType = hexGrid.getParameters().get("gf_flora");
+        FloraTypeDefinition floraDef = Strings.isBlank(floraType)
+                ? null
+                : catalogService.findFlora(worldId, floraType).orElse(null);
+        if (floraDef == null
+                || floraDef.getPlants() == null
+                || floraDef.getPlants().isEmpty()) {
+            log.info("Flora type '{}' has no plants for hex {},{}", floraType, hexQ, hexR);
+            return new FloraResult(preview, FLORA_LAYER_NAME, null, Map.of(), 0, 0, 0, null);
+        }
 
-        // Clear existing flora in this hex grid before generating new flora
-        layerService.clearTerrainInHexGrid(worldId, floraLayer, hexGrid);
+        Growth growth = grow(world, hexGrid, floraLayer, floraDef, hexQ, hexR);
+        String prefix = PlantGroup.generatedPrefixOf(hexQ, hexR);
+        TerrainCommitService.CommitPreview changes = preview
+                ? commitService.preview(floraLayer, replacePlants(world, hexGrid, floraLayer, prefix, growth))
+                : new TerrainCommitService.CommitPreview(
+                        commitService.commit(
+                                floraLayer, SOURCE, () -> replacePlants(world, hexGrid, floraLayer, prefix, growth)),
+                        null);
+        log.info(
+                "Generated flora for hex {},{}: {} blocks in {} chunks",
+                hexQ,
+                hexR,
+                growth.countBlocks(),
+                growth.chunks().size());
+        return new FloraResult(
+                preview,
+                FLORA_LAYER_NAME,
+                floraType,
+                growth.plants(),
+                growth.countBlocks(),
+                changes.result().blocks(),
+                changes.result().chunks(),
+                changes.conflict());
+    }
 
+    private Growth grow(
+            WWorld world, WHexGrid hexGrid, WLayer floraLayer, FloraTypeDefinition floraDef, int hexQ, int hexR) {
+        double density = parseDouble(hexGrid.getParameters().get("gf_density"), 0.2) / DENSITY_DIVIDER;
+        // Hex grid context parameters (g_* without prefix) for conditions and model building
+        Map<String, String> hexContext = extractHexContext(hexGrid.getParameters());
+        WLayer groundLayer = layerService
+                .findByWorldIdAndName(world.getWorldId(), GROUND_LAYER_NAME)
+                .orElse(null);
         Integer seaLevel = world.getSeaLevel();
         Random random = new Random();
-        Map<String, LayerChunkData> allChunkData = new HashMap<>();
         GroundHeights heights = new GroundHeights(layerService, world, groundLayer);
-        int totalBlockCount = 0;
+        Growth growth = new Growth(new HashMap<>(), new TreeMap<>());
         int floraIndex = 0;
 
         for (Vector2Int flatPos : hexGrid.getFlatPositionSet(world)) {
-
-            HeightDataDto heightInfo = heights.find(flatPos.getX(), flatPos.getZ());
-
-            FloraCategory category =
-                    FloraCategory.determine(heightInfo.groundLevel(), heightInfo.waterLevel(), seaLevel);
-
             if (random.nextDouble() >= density) continue;
 
+            HeightDataDto heightInfo = heights.find(flatPos.getX(), flatPos.getZ());
+            FloraCategory category =
+                    FloraCategory.determine(heightInfo.groundLevel(), heightInfo.waterLevel(), seaLevel);
             int waterDepth = heightInfo.waterLevel() - heightInfo.groundLevel();
 
             Map<String, Object> conditionVars = buildFloraConditionContext(
@@ -161,59 +180,58 @@ public class FloraGeneratorService {
                 plant = plant.toBuilder().parameters(mergedParams).build();
             }
 
-            // Ground block check
             LayerBlock groundBlock = heights.findBlock(flatPos.getX(), heightInfo.groundLevel(), flatPos.getZ());
             if (groundBlock == null) continue;
             if (!fitsGround(plant, groundBlock, category)) continue;
 
-            String group = groupPrefixOf(hexQ, hexR) + plant.getName() + "_" + floraIndex;
+            String group = PlantGroup.generated(hexQ, hexR, plant.getName(), floraIndex);
             floraIndex++;
-
-            Vector3Int startPos = Vector3Int.builder()
-                    .x(flatPos.getX())
-                    .y(heightInfo.groundLevel() + 1)
-                    .z(flatPos.getZ())
-                    .build();
-
-            totalBlockCount += buildPlantWithClustering(
-                    world,
-                    floraLayer,
-                    plant,
-                    startPos,
-                    waterDepth,
-                    category,
-                    heights,
-                    seaLevel,
-                    random,
-                    allChunkData,
-                    group);
+            growCluster(world, floraLayer, plant, flatPos, category, heights, seaLevel, random, group, growth);
         }
-
-        for (Map.Entry<String, LayerChunkData> entry : allChunkData.entrySet()) {
-            layerService.saveTerrainChunkSilent(worldId, floraLayer.getLayerDataId(), entry.getKey(), entry.getValue());
-        }
-
-        // Mark all hex grid chunks as dirty (covers both cleared and newly generated chunks)
-        layerService.markHexGridDirty(worldId, hexGrid);
-
-        log.info(
-                "Generated flora for hex {},{}: {} blocks in {} chunks",
-                hexQ,
-                hexR,
-                totalBlockCount,
-                allChunkData.size());
-        return totalBlockCount;
+        return growth;
     }
 
-    private FloraTypeDefinition loadFloraTypeDefinition(String regionWorldId, String floraType) {
-        WAnything entry = anythingService
-                .findByWorldIdAndCollectionAndName(regionWorldId, FLORA_COLLECTION, floraType)
-                .orElse(null);
-        if (entry == null) {
-            log.warn("Flora type definition not found: {}", floraType);
-            return null;
+    /** The chunks as they are now with the new plants. What stays there keeps its place if a new plant meets it. */
+    private Map<String, LayerChunkData> replacePlants(
+            WWorld world, WHexGrid hexGrid, WLayer layer, String prefix, Growth growth) {
+        Set<String> keys = new HashSet<>(growth.chunks().keySet());
+        for (String key : hexGrid.getAffectedChunkKeys(world)) {
+            String[] position = key.split(":");
+            // Crowns reach into the chunks around
+            for (int x = -1; x <= 1; x++) {
+                for (int z = -1; z <= 1; z++) {
+                    keys.add(TypeUtil.toStringChunkCoord(
+                            Integer.parseInt(position[0]) + x, Integer.parseInt(position[1]) + z));
+                }
+            }
         }
-        return entry.getDataAs(FloraTypeDefinition.class).orElse(null);
+        Map<String, LayerChunkData> chunks = new HashMap<>();
+        for (String key : keys) {
+            List<LayerBlock> added = growth.chunks().getOrDefault(key, List.of());
+            Optional<LayerChunkData> stored =
+                    layerService.loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), key);
+            if (stored.isEmpty() && added.isEmpty()) {
+                continue;
+            }
+            String[] position = key.split(":");
+            LayerChunkData chunk = stored.orElseGet(() -> LayerChunkData.builder()
+                    .cx(Integer.parseInt(position[0]))
+                    .cz(Integer.parseInt(position[1]))
+                    .build());
+            List<LayerBlock> blocks = new ArrayList<>(chunk.getBlocks().stream()
+                    .filter(block ->
+                            block.getGroup() == null || !block.getGroup().startsWith(prefix))
+                    .toList());
+            Set<Vector3Int> occupied = blocks.stream()
+                    .map(block -> block.getBlock().getPosition())
+                    .collect(Collectors.toCollection(HashSet::new));
+            added.stream()
+                    .filter(block -> occupied.add(block.getBlock().getPosition()))
+                    .forEach(blocks::add);
+            chunk.setBlocks(blocks);
+            chunks.put(key, chunk);
+        }
+        return chunks;
     }
 
     /**
@@ -294,152 +312,57 @@ public class FloraGeneratorService {
         return context;
     }
 
-    /**
-     * Build a plant at the given position, optionally with clustering.
-     * Returns total block count placed.
-     */
-    private int buildPlantWithClustering(
+    /** Build a plant and, if it grows in clusters, others of its kind around it. */
+    private void growCluster(
             WWorld world,
             WLayer floraLayer,
             FloraPlantDefinition plant,
-            Vector3Int startPos,
-            int waterDepth,
+            Vector2Int center,
             FloraCategory category,
             GroundHeights heights,
             Integer seaLevel,
             Random random,
-            Map<String, LayerChunkData> allChunkData,
-            String group) {
-        int totalBlocks = 0;
-
-        // Build the first plant at original position
-        totalBlocks += buildSinglePlant(world, floraLayer, plant, startPos, waterDepth, category, allChunkData, group);
-
-        // Build cluster copies if configured
-        if (plant.getClusterCount() != null && plant.getClusterCount() > 1) {
-            int spread = plant.getClusterSpread();
-            for (int i = 1; i < plant.getClusterCount(); i++) {
-                int offsetX = random.nextInt(spread * 2 + 1) - spread;
-                int offsetZ = random.nextInt(spread * 2 + 1) - spread;
-                int clusterX = startPos.getX() + offsetX;
-                int clusterZ = startPos.getZ() + offsetZ;
-
-                HeightDataDto clusterHeight = heights.find(clusterX, clusterZ);
-
-                FloraCategory clusterCategory =
-                        FloraCategory.determine(clusterHeight.groundLevel(), clusterHeight.waterLevel(), seaLevel);
-                if (clusterCategory != category) continue;
-
-                int clusterWaterDepth = clusterHeight.waterLevel() - clusterHeight.groundLevel();
-                FloraConstraints constraints = plant.toConstraints();
-                if (!constraints.fitsPosition(clusterWaterDepth, clusterCategory)) continue;
-
-                // Ground block check for cluster position
-                LayerBlock clusterGroundBlock = heights.findBlock(clusterX, clusterHeight.groundLevel(), clusterZ);
-                if (clusterGroundBlock == null) continue;
-                if (!fitsGround(plant, clusterGroundBlock, clusterCategory)) continue;
-
-                Vector3Int clusterPos = Vector3Int.builder()
-                        .x(clusterX)
-                        .y(clusterHeight.groundLevel() + 1)
-                        .z(clusterZ)
-                        .build();
-
-                totalBlocks += buildSinglePlant(
-                        world, floraLayer, plant, clusterPos, clusterWaterDepth, clusterCategory, allChunkData, group);
+            String group,
+            Growth growth) {
+        growPlant(world, floraLayer, plant, center.getX(), center.getZ(), heights, group, growth);
+        int count = plant.getClusterCount() == null ? 1 : plant.getClusterCount();
+        int spread = plant.getClusterSpread();
+        for (int i = 1; i < count; i++) {
+            int x = center.getX() + random.nextInt(spread * 2 + 1) - spread;
+            int z = center.getZ() + random.nextInt(spread * 2 + 1) - spread;
+            HeightDataDto height = heights.find(x, z);
+            FloraCategory clusterCategory =
+                    FloraCategory.determine(height.groundLevel(), height.waterLevel(), seaLevel);
+            if (clusterCategory != category
+                    || !plant.toConstraints()
+                            .fitsPosition(height.waterLevel() - height.groundLevel(), clusterCategory)) {
+                continue;
+            }
+            LayerBlock ground = heights.findBlock(x, height.groundLevel(), z);
+            if (ground != null && fitsGround(plant, ground, clusterCategory)) {
+                growPlant(world, floraLayer, plant, x, z, heights, group, growth);
             }
         }
-
-        return totalBlocks;
     }
 
-    /**
-     * Build a single plant at the given position. Dispatches to block stacking
-     * or model building depending on the model name.
-     */
-    private int buildSinglePlant(
+    private void growPlant(
             WWorld world,
             WLayer floraLayer,
             FloraPlantDefinition plant,
-            Vector3Int startPos,
-            int waterDepth,
-            FloraCategory category,
-            Map<String, LayerChunkData> allChunkData,
-            String group) {
+            int x,
+            int z,
+            GroundHeights heights,
+            String group,
+            Growth growth) {
         try {
-            Map<String, String> buildParams = new HashMap<>();
-            if (plant.getParameters() != null) {
-                buildParams.putAll(plant.getParameters());
-            }
-            if (category != FloraCategory.LAND) {
-                buildParams.put("waterLevel", String.valueOf(startPos.getY() - 1 + waterDepth));
-                buildParams.put("waterDepth", String.valueOf(waterDepth));
-            }
-
-            ModelBuilderContext ctx;
-            if (STACKED_MODEL.equals(plant.getModel())
-                    || (plant.getModel() == null
-                            && plant.getBlocks() != null
-                            && !plant.getBlocks().isEmpty())) {
-                ctx = buildBlockStack(world, floraLayer, plant.getBlocks(), startPos, group);
-            } else {
-                ctx = modelBuilderService.buildModel(
-                        world, floraLayer, FLORA_MODELS_COLLECTION, plant.getModel(), startPos, buildParams, group);
-            }
-
-            for (Map.Entry<String, LayerChunkData> entry : ctx.getChunkDataMap().entrySet()) {
-                LayerChunkData existing = allChunkData.get(entry.getKey());
-                if (existing == null) {
-                    allChunkData.put(entry.getKey(), entry.getValue());
-                } else {
-                    existing.getBlocks().addAll(entry.getValue().getBlocks());
-                }
-            }
-            return ctx.getBlockCount();
-        } catch (Exception e) {
-            log.warn(
-                    "Failed to build flora '{}' at ({},{},{}): {}",
+            growth.add(
+                    world,
                     plant.getName(),
-                    startPos.getX(),
-                    startPos.getY(),
-                    startPos.getZ(),
-                    e.getMessage());
-            return 0;
+                    plantBuilder.build(world, floraLayer, plant, x, z, heights.find(x, z), group));
+        } catch (Exception e) {
+            // One broken blueprint does not prevent the others
+            log.warn("Failed to build flora '{}' at {},{}", plant.getName(), x, z, e);
         }
-    }
-
-    /**
-     * Build a vertical block stack from a list of block types.
-     */
-    private ModelBuilderContext buildBlockStack(
-            WWorld world, WLayer layer, List<String> blockTypes, Vector3Int startPos, String group)
-            throws ModelBuilderException {
-        if (blockTypes == null || blockTypes.isEmpty()) {
-            throw new ModelBuilderException("Block stack has no block types");
-        }
-
-        ModelBuilderContext context = ModelBuilderContext.builder()
-                .world(world)
-                .layer(layer)
-                .position(Vector3Int.builder()
-                        .x(startPos.getX())
-                        .y(startPos.getY())
-                        .z(startPos.getZ())
-                        .build())
-                .random(new Random())
-                .blockCount(0)
-                .group(group)
-                .fillBlockLevel(true)
-                .startY(startPos.getY())
-                .build();
-
-        for (String blockType : blockTypes) {
-            context.setBlockType(blockType);
-            context.paintAtCursor();
-            context.incrementY();
-        }
-
-        return context;
     }
 
     private boolean fitsGround(FloraPlantDefinition plant, LayerBlock groundBlock, FloraCategory category) {

@@ -2,7 +2,7 @@ package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.utils.TypeUtil;
-import de.mhus.nimbus.world.generator.flora.FloraGeneratorService;
+import de.mhus.nimbus.world.generator.flora.PlantGroup;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.LayerType;
@@ -19,10 +19,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
-/** Lets the generated plants follow the ground they stand on. What else is in their layers is not touched. */
+/** Lets the plants follow the ground they stand on. What else is in their layers is not touched. */
 @Service
 @RequiredArgsConstructor
 public class FlatPlantService {
@@ -62,7 +61,7 @@ public class FlatPlantService {
         Map<String, List<LayerBlock>> groups = new HashMap<>();
         for (LayerChunkData chunk : chunks.values()) {
             for (LayerBlock block : chunk.getBlocks()) {
-                if (StringUtils.startsWith(block.getGroup(), FloraGeneratorService.GROUP_PREFIX)
+                if (PlantGroup.isPlant(block.getGroup())
                         && block.getBlock() != null
                         && block.getBlock().getPosition() != null) {
                     groups.computeIfAbsent(block.getGroup(), group -> new ArrayList<>())

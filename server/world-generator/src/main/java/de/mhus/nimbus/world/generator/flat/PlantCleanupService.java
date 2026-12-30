@@ -2,7 +2,7 @@ package de.mhus.nimbus.world.generator.flat;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.shared.utils.TypeUtil;
-import de.mhus.nimbus.world.generator.flora.FloraGeneratorService;
+import de.mhus.nimbus.world.generator.flora.PlantGroup;
 import de.mhus.nimbus.world.shared.layer.GroundEditService;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
@@ -20,7 +20,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 /** Removes generated plants from places where they can not grow. */
@@ -116,7 +115,7 @@ public class PlantCleanupService {
                     if (footing == null || !footing.isFlooded() || plant.footLevel() != footing.water() + 1) {
                         continue;
                     }
-                    found.plants().merge(FloraGeneratorService.plantOf(group), 1, Integer::sum);
+                    found.plants().merge(PlantGroup.plantOf(group), 1, Integer::sum);
                     found.hexes().add(hex);
                     plant.blocks()
                             .forEach(block -> found.blocks()
@@ -131,21 +130,21 @@ public class PlantCleanupService {
     /** Blocks by hex and group. */
     private Map<String, Map<String, List<LayerBlock>>> loadPlants(WLayer layer, Selection selection) {
         String prefix = selection.hex() == null
-                ? FloraGeneratorService.GROUP_PREFIX
-                : FloraGeneratorService.groupPrefixOf(
+                ? ""
+                : PlantGroup.generatedPrefixOf(
                         selection.hex().q(), selection.hex().r());
         Map<String, Map<String, List<LayerBlock>>> plants = new HashMap<>();
         for (String key : layerService.findTerrainChunkKeys(layer.getWorldId(), layer.getLayerDataId())) {
             for (LayerBlock block : loadBlocks(layer, key)) {
                 String group = block.getGroup();
-                if (!StringUtils.startsWith(group, prefix)
+                if (!PlantGroup.isGenerated(group)
+                        || !group.startsWith(prefix)
                         || block.getBlock() == null
                         || block.getBlock().getPosition() == null
-                        || !selection.plants().isEmpty()
-                                && !selection.plants().contains(FloraGeneratorService.plantOf(group))) {
+                        || !selection.plants().isEmpty() && !selection.plants().contains(PlantGroup.plantOf(group))) {
                     continue;
                 }
-                plants.computeIfAbsent(FloraGeneratorService.hexOf(group), hex -> new HashMap<>())
+                plants.computeIfAbsent(PlantGroup.hexOf(group), hex -> new HashMap<>())
                         .computeIfAbsent(group, name -> new ArrayList<>())
                         .add(block);
             }
