@@ -61,6 +61,7 @@ class AnimalFactory {
         AnimalPlace place = middle;
         for (int attempt = 0; attempt < ATTEMPTS; attempt++) {
             if (place.category() == middle.category()
+                    && place.fits(herd.animal())
                     && Math.abs(place.height().groundLevel() - middle.height().groundLevel()) <= MAX_STEP
                     && taken.add(Vector2Int.builder().x(place.x()).z(place.z()).build())) {
                 return place;

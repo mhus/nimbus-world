@@ -104,7 +104,7 @@ public class FaunaGeneratorService {
             }
             List<AnimalPlace> candidates = places.values().stream()
                     .flatMap(List::stream)
-                    .filter(place -> animal.fitsCategory(place.category()))
+                    .filter(place -> place.fits(animal))
                     .toList();
             int amount = randomRange(random, animal.getAmountMin(), animal.getAmountMax());
             // A loner is a group of its own

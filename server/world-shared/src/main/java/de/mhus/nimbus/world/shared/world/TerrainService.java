@@ -25,6 +25,9 @@ import org.springframework.stereotype.Service;
 @ConditionalOnProperty(value = "nimbus.services.terrain", havingValue = "true", matchIfMissing = false)
 public class TerrainService {
 
+    /** Blocks of water that are needed to swim, in less of it the back would be above the surface. */
+    public static final int MIN_SWIM_DEPTH = 2;
+
     private final WChunkService chunkService;
     private final WWorldService worldService;
     private final WWorldInstanceService instanceService;
@@ -182,7 +185,7 @@ public class TerrainService {
      * @param x X coordinate (world space)
      * @param z Z coordinate (world space)
      * @param epoch Current world epoch
-     * @return Y coordinate within water bounds, or -1 if no water at this position
+     * @return Y coordinate within water bounds, or -1 if there is not enough water to swim
      */
     public int getWaterPosition(WorldId worldId, int x, int z, int epoch) {
         try {
@@ -193,8 +196,11 @@ public class TerrainService {
                 int groundLevel = heightDataDto.groundLevel();
                 int waterLevel = heightDataDto.waterLevel();
 
-                // Rounded up, in shallow water it would be the ground
-                int waterY = (groundLevel + waterLevel + 1) / 2;
+                if (waterLevel - groundLevel < MIN_SWIM_DEPTH) {
+                    log.trace("Water is too shallow at position ({}, {})", x, z);
+                    return -1;
+                }
+                int waterY = (groundLevel + waterLevel) / 2;
                 log.trace(
                         "Water position at ({}, {}): y={} (ground={}, water={})",
                         x,

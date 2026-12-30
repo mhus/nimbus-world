@@ -83,9 +83,15 @@ public class AnimalPlacementService {
         for (Placement placement : placements) {
             FaunaAnimalDefinition animal = resolve(worldId, placement);
             AnimalPlace middle = requirePlace(ground, animal.getName(), placement.x(), placement.z());
-            if (!animal.fitsCategory(middle.category())) {
+            if (!middle.fits(animal)) {
                 throw new IllegalArgumentException(animal.getName() + " can not live at " + placement.x() + ","
-                        + placement.z() + ": it is " + middle.category() + ". See animals_list");
+                        + placement.z() + ": it is " + middle.category()
+                        + (middle.category() == FaunaCategory.LAND
+                                ? ""
+                                : ", "
+                                        + (middle.height().waterLevel()
+                                                - middle.height().groundLevel()) + " deep")
+                        + ". See animals_list");
             }
             String group = AnimalNames.placedGroup(
                     HexMathUtil.flatToHex(

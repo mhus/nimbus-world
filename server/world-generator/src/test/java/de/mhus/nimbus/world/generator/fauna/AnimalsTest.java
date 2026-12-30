@@ -47,7 +47,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import tools.jackson.databind.ObjectMapper;
 
-/** The ground is at 60, from x = 20 on at 70, with the sea above it for z below 0. Chunks have 16 blocks. */
+/** The ground is at 60, from x = 20 on at 70, with 2 blocks of sea above it for z below 0 and 1 below -20. Chunks have 16 blocks. */
 @ExtendWith(MockitoExtension.class)
 class AnimalsTest {
 
@@ -275,6 +275,7 @@ class AnimalsTest {
     @Test
     void refusesWhatCanNotLiveThere() {
         assertFails("deer can not live at 5,-5: it is SEA", new Placement(5, -5, "deer", null, null, 1, null, null));
+        assertFails("SEA, 1 deep", new Placement(5, -25, "fish_school", null, null, 1, null, null));
         assertFails("Unknown animal: unicorn", new Placement(5, 5, "unicorn", null, null, 1, null, null));
         assertFails("Unknown model", new Placement(5, 5, null, null, "farmer", 1, null, null));
         assertFails("either an animal or a model", new Placement(5, 5, "deer", null, "husky", 1, null, null));
@@ -324,7 +325,9 @@ class AnimalsTest {
         for (int x = Integer.parseInt(chunk[0]) * SIZE; x < (Integer.parseInt(chunk[0]) + 1) * SIZE; x++) {
             for (int z = Integer.parseInt(chunk[1]) * SIZE; z < (Integer.parseInt(chunk[1]) + 1) * SIZE; z++) {
                 int height = x < 20 ? 60 : 70;
-                blocks.add(block(x, height, z, "grass"));
+                // Shallow in the south
+                int ground = z < -20 ? height + 1 : height;
+                blocks.add(block(x, ground, z, "grass"));
                 if (z < 0) {
                     blocks.add(block(x, height + 2, z, "n:o"));
                 }
