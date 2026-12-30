@@ -60,7 +60,7 @@ public class FlatExportService {
     // Block type ids that represent water and must not be used as the surface block of a NOT_SET column.
     private static final Set<String> WATER_BLOCK_TYPE_IDS = Set.of("n:o", "n:w", "5000", "w:5000");
 
-    static boolean isWaterBlockTypeId(String blockTypeId) {
+    public static boolean isWaterBlockTypeId(String blockTypeId) {
         return WATER_BLOCK_TYPE_IDS.contains(blockTypeId);
     }
 

@@ -28,6 +28,7 @@ import java.util.Random;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.stereotype.Service;
 
@@ -61,6 +62,21 @@ public class FloraGeneratorService {
 
     private static String toHex(int value) {
         return Integer.toHexString(value);
+    }
+
+    /** Start of the groups of all plants of a hex, followed by the name of the plant and a number. */
+    public static String groupPrefixOf(int hexQ, int hexR) {
+        return GROUP_PREFIX + toHex(hexQ) + "_" + toHex(hexR) + "_";
+    }
+
+    /** Hex of a group as it is written there. */
+    public static String hexOf(String group) {
+        return group.substring(0, StringUtils.ordinalIndexOf(group, "_", 3));
+    }
+
+    /** Name of the plant of a group. */
+    public static String plantOf(String group) {
+        return group.substring(StringUtils.ordinalIndexOf(group, "_", 3) + 1, group.lastIndexOf('_'));
     }
 
     /**
@@ -114,25 +130,16 @@ public class FloraGeneratorService {
         // Clear existing flora in this hex grid before generating new flora
         layerService.clearTerrainInHexGrid(worldId, floraLayer, hexGrid);
 
-        int chunkSize = world.getPublicData().getChunkSize();
-        int defaultGroundLevel = world.getGroundLevel();
         Integer seaLevel = world.getSeaLevel();
         Random random = new Random();
         Map<String, LayerChunkData> allChunkData = new HashMap<>();
-        Map<String, LayerChunkData> groundChunkCache = new HashMap<>();
+        GroundHeights heights = new GroundHeights(layerService, world, groundLayer);
         int totalBlockCount = 0;
         int floraIndex = 0;
 
         for (Vector2Int flatPos : hexGrid.getFlatPositionSet(world)) {
 
-            HeightDataDto heightInfo = getHeightDataDto(
-                    worldId,
-                    groundLayer,
-                    flatPos.getX(),
-                    flatPos.getZ(),
-                    chunkSize,
-                    defaultGroundLevel,
-                    groundChunkCache);
+            HeightDataDto heightInfo = heights.find(flatPos.getX(), flatPos.getZ());
 
             FloraCategory category =
                     FloraCategory.determine(heightInfo.groundLevel(), heightInfo.waterLevel(), seaLevel);
@@ -155,18 +162,11 @@ public class FloraGeneratorService {
             }
 
             // Ground block check
-            LayerBlock groundBlock = findGroundBlock(
-                    worldId,
-                    groundLayer,
-                    flatPos.getX(),
-                    heightInfo.groundLevel(),
-                    flatPos.getZ(),
-                    chunkSize,
-                    groundChunkCache);
+            LayerBlock groundBlock = heights.findBlock(flatPos.getX(), heightInfo.groundLevel(), flatPos.getZ());
             if (groundBlock == null) continue;
             if (!fitsGround(plant, groundBlock, category)) continue;
 
-            String group = GROUP_PREFIX + toHex(hexQ) + "_" + toHex(hexR) + "_" + plant.getName() + "_" + floraIndex;
+            String group = groupPrefixOf(hexQ, hexR) + plant.getName() + "_" + floraIndex;
             floraIndex++;
 
             Vector3Int startPos = Vector3Int.builder()
@@ -182,12 +182,7 @@ public class FloraGeneratorService {
                     startPos,
                     waterDepth,
                     category,
-                    heightInfo,
-                    worldId,
-                    groundLayer,
-                    chunkSize,
-                    defaultGroundLevel,
-                    groundChunkCache,
+                    heights,
                     seaLevel,
                     random,
                     allChunkData,
@@ -310,12 +305,7 @@ public class FloraGeneratorService {
             Vector3Int startPos,
             int waterDepth,
             FloraCategory category,
-            HeightDataDto heightInfo,
-            String worldId,
-            WLayer groundLayer,
-            int chunkSize,
-            int defaultGroundLevel,
-            Map<String, LayerChunkData> groundChunkCache,
+            GroundHeights heights,
             Integer seaLevel,
             Random random,
             Map<String, LayerChunkData> allChunkData,
@@ -334,8 +324,7 @@ public class FloraGeneratorService {
                 int clusterX = startPos.getX() + offsetX;
                 int clusterZ = startPos.getZ() + offsetZ;
 
-                HeightDataDto clusterHeight = getHeightDataDto(
-                        worldId, groundLayer, clusterX, clusterZ, chunkSize, defaultGroundLevel, groundChunkCache);
+                HeightDataDto clusterHeight = heights.find(clusterX, clusterZ);
 
                 FloraCategory clusterCategory =
                         FloraCategory.determine(clusterHeight.groundLevel(), clusterHeight.waterLevel(), seaLevel);
@@ -346,14 +335,7 @@ public class FloraGeneratorService {
                 if (!constraints.fitsPosition(clusterWaterDepth, clusterCategory)) continue;
 
                 // Ground block check for cluster position
-                LayerBlock clusterGroundBlock = findGroundBlock(
-                        worldId,
-                        groundLayer,
-                        clusterX,
-                        clusterHeight.groundLevel(),
-                        clusterZ,
-                        chunkSize,
-                        groundChunkCache);
+                LayerBlock clusterGroundBlock = heights.findBlock(clusterX, clusterHeight.groundLevel(), clusterZ);
                 if (clusterGroundBlock == null) continue;
                 if (!fitsGround(plant, clusterGroundBlock, clusterCategory)) continue;
 
@@ -460,37 +442,6 @@ public class FloraGeneratorService {
         return context;
     }
 
-    private LayerBlock findGroundBlock(
-            String worldId,
-            WLayer groundLayer,
-            int worldX,
-            int groundY,
-            int worldZ,
-            int chunkSize,
-            Map<String, LayerChunkData> groundChunkCache) {
-        if (groundLayer == null) return null;
-
-        int cx = Math.floorDiv(worldX, chunkSize);
-        int cz = Math.floorDiv(worldZ, chunkSize);
-        String chunkKey = cx + ":" + cz;
-
-        LayerChunkData chunkData = groundChunkCache.computeIfAbsent(
-                chunkKey,
-                key -> layerService
-                        .loadTerrainChunk(worldId, groundLayer.getLayerDataId(), key)
-                        .orElse(null));
-
-        if (chunkData == null) return null;
-
-        for (LayerBlock lb : chunkData.getBlocks()) {
-            var pos = lb.getBlock().getPosition();
-            if (pos.getX() == worldX && pos.getY() == groundY && pos.getZ() == worldZ) {
-                return lb;
-            }
-        }
-        return null;
-    }
-
     private boolean fitsGround(FloraPlantDefinition plant, LayerBlock groundBlock, FloraCategory category) {
         // 1. Group check
         String groundGroup = groundBlock.getGroup();
@@ -522,51 +473,6 @@ public class FloraGeneratorService {
         }
 
         return true;
-    }
-
-    private HeightDataDto getHeightDataDto(
-            String worldId,
-            WLayer groundLayer,
-            int worldX,
-            int worldZ,
-            int chunkSize,
-            int defaultGroundLevel,
-            Map<String, LayerChunkData> cache) {
-        if (groundLayer == null) return new HeightDataDto(defaultGroundLevel, -1, null);
-
-        int cx = Math.floorDiv(worldX, chunkSize);
-        int cz = Math.floorDiv(worldZ, chunkSize);
-        String chunkKey = cx + ":" + cz;
-
-        LayerChunkData chunkData = cache.computeIfAbsent(
-                chunkKey,
-                key -> layerService
-                        .loadTerrainChunk(worldId, groundLayer.getLayerDataId(), key)
-                        .orElse(null));
-
-        if (chunkData == null) return new HeightDataDto(defaultGroundLevel, -1, null);
-
-        // heightData keys are world coordinates "worldX,worldZ"
-        String heightKey = worldX + "," + worldZ;
-        int[] heightData = chunkData.getHeightData().get(heightKey);
-        if (heightData != null && heightData.length >= 2) {
-            int groundLevel = heightData[0];
-            int waterLevel = heightData[1]; // -1 = no water
-            Integer maxHeight = heightData.length > 2 ? heightData[2] : null;
-            return new HeightDataDto(groundLevel, waterLevel, maxHeight);
-        }
-
-        // Fallback: find max Y from blocks at this position
-        int maxY = Integer.MIN_VALUE;
-        for (LayerBlock lb : chunkData.getBlocks()) {
-            var blockPos = lb.getBlock().getPosition();
-            if (blockPos.getX() == worldX && blockPos.getZ() == worldZ) {
-                maxY = Math.max(maxY, blockPos.getY());
-            }
-        }
-
-        int fallbackLevel = maxY > Integer.MIN_VALUE ? maxY : defaultGroundLevel;
-        return new HeightDataDto(fallbackLevel, -1, null);
     }
 
     private static double parseDouble(String value, double defaultValue) {

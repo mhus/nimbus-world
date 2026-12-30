@@ -5,10 +5,9 @@ import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.Vector2Int;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.generator.flora.GroundHeights;
 import de.mhus.nimbus.world.generator.modelbuilder.ConditionEvaluator;
 import de.mhus.nimbus.world.shared.dto.HeightDataDto;
-import de.mhus.nimbus.world.shared.layer.LayerBlock;
-import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.world.WAnything;
@@ -101,11 +100,9 @@ public class FaunaGeneratorService {
         WLayer groundLayer =
                 layerService.findByWorldIdAndName(worldId, GROUND_LAYER_NAME).orElse(null);
 
-        int chunkSize = world.getPublicData().getChunkSize();
-        int defaultGroundLevel = world.getGroundLevel();
         Integer seaLevel = world.getSeaLevel();
         Random random = new Random();
-        Map<String, LayerChunkData> groundChunkCache = new HashMap<>();
+        GroundHeights heights = new GroundHeights(layerService, world, groundLayer);
 
         // Collect all flat positions and categorize them
         List<PositionInfo> landPositions = new ArrayList<>();
@@ -113,14 +110,7 @@ public class FaunaGeneratorService {
         List<PositionInfo> seaPositions = new ArrayList<>();
 
         for (Vector2Int flatPos : hexGrid.getFlatPositionSet(world)) {
-            HeightDataDto heightInfo = getHeightDataDto(
-                    worldId,
-                    groundLayer,
-                    flatPos.getX(),
-                    flatPos.getZ(),
-                    chunkSize,
-                    defaultGroundLevel,
-                    groundChunkCache);
+            HeightDataDto heightInfo = heights.find(flatPos.getX(), flatPos.getZ());
 
             FaunaCategory category =
                     FaunaCategory.determine(heightInfo.groundLevel(), heightInfo.waterLevel(), seaLevel);
@@ -358,51 +348,6 @@ public class FaunaGeneratorService {
         }
 
         return null;
-    }
-
-    private HeightDataDto getHeightDataDto(
-            String worldId,
-            WLayer groundLayer,
-            int worldX,
-            int worldZ,
-            int chunkSize,
-            int defaultGroundLevel,
-            Map<String, LayerChunkData> cache) {
-        if (groundLayer == null) return new HeightDataDto(defaultGroundLevel, -1, null);
-
-        int cx = Math.floorDiv(worldX, chunkSize);
-        int cz = Math.floorDiv(worldZ, chunkSize);
-        String chunkKey = cx + ":" + cz;
-
-        LayerChunkData chunkData = cache.computeIfAbsent(
-                chunkKey,
-                key -> layerService
-                        .loadTerrainChunk(worldId, groundLayer.getLayerDataId(), key)
-                        .orElse(null));
-
-        if (chunkData == null) return new HeightDataDto(defaultGroundLevel, -1, null);
-
-        // heightData keys are world coordinates "worldX,worldZ"
-        String heightKey = worldX + "," + worldZ;
-        int[] heightData = chunkData.getHeightData().get(heightKey);
-        if (heightData != null && heightData.length >= 2) {
-            int groundLevel = heightData[0];
-            int waterLevel = heightData[1]; // -1 = no water
-            Integer maxHeight = heightData.length > 2 ? heightData[2] : null;
-            return new HeightDataDto(groundLevel, waterLevel, maxHeight);
-        }
-
-        // Fallback: find max Y from blocks at this position
-        int maxY = Integer.MIN_VALUE;
-        for (LayerBlock lb : chunkData.getBlocks()) {
-            var blockPos = lb.getBlock().getPosition();
-            if (blockPos.getX() == worldX && blockPos.getZ() == worldZ) {
-                maxY = Math.max(maxY, blockPos.getY());
-            }
-        }
-
-        int fallbackLevel = maxY > Integer.MIN_VALUE ? maxY : defaultGroundLevel;
-        return new HeightDataDto(fallbackLevel, -1, null);
     }
 
     private record AnimalIdentity(FaunaGender gender, String displayName) {}

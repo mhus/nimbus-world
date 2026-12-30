@@ -56,6 +56,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -120,6 +121,7 @@ class FlatEditIntegrationTest {
         FlatExportService.class,
         FlatProtectionService.class,
         FlatPlantService.class,
+        PlantCleanupService.class,
         FlatManipulatorService.class,
         FlatEditService.class,
         CompositionManipulator.class,
@@ -188,6 +190,9 @@ class FlatEditIntegrationTest {
 
     @Autowired
     private FlatEditService service;
+
+    @Autowired
+    private PlantCleanupService cleanupService;
 
     private final Map<String, byte[]> storage = new HashMap<>();
 
@@ -876,6 +881,44 @@ class FlatEditIntegrationTest {
         assertThat(blocks(0, 0)).containsOnlyKeys(GROUND);
         service.export(WORLD, GROUND_FLAT, false, true);
         assertThat(plants(0, 1)).containsOnlyKeys("0/61/0");
+    }
+
+    @Test
+    void removesPlantsThatStandOnTheWater() {
+        List<LayerBlock> water = new ArrayList<>();
+        for (int x = 0; x < 20; x++) {
+            water.add(block(x, GROUND + 3, 0, "n:o"));
+        }
+        save(DATA, water);
+        List<LayerBlock> palm = tree(15, GROUND + 3, 0, "gf_0_0_palm_tree_1");
+        savePlants(palm);
+        savePlants(tree(-10, GROUND, 0, "gf_0_0_palm_tree_2"));
+        savePlants(List.of(
+                plant(0, GROUND + 4, 0, "r:bush", "gf_0_0_dune_shrub_3"),
+                plant(1, GROUND + 1, 0, "r:kelp", "gf_0_0_kelp_4"),
+                plant(2, GROUND + 4, 0, "r:bush", null),
+                plant(3, GROUND + 4, 0, "r:bush", "gf_ffffffff_0_dune_shrub_1")));
+        var all = new PlantCleanupService.Selection(null, Set.of());
+        var shrubs = new PlantCleanupService.Selection(new PlantCleanupService.Hex(-1, 0), Set.of("dune_shrub"));
+
+        var preview = cleanupService.removeAfloat(WORLD, 0, all, true).getFirst();
+
+        assertThat(preview.plants()).isEqualTo(Map.of("palm_tree", 1, "dune_shrub", 2));
+        assertThat(preview.hexes()).isEqualTo(2);
+        assertThat(plants(0, 5)).hasSize(4);
+        assertThat(cleanupService
+                        .removeAfloat(WORLD, 0, shrubs, false)
+                        .getFirst()
+                        .blocks())
+                .isEqualTo(1);
+        assertThat(plants(0, 5)).containsOnlyKeys("0/74/0", "1/71/0", "2/74/0");
+        assertThat(cleanupService.removeAfloat(WORLD, 0, all, false).getFirst().blocks())
+                .isEqualTo(1 + palm.size());
+        assertThat(plants(0, 40)).containsOnlyKeys("1/71/0", "2/74/0");
+        assertThat(plants(-20, 0)).hasSize(palm.size());
+        assertThat(cleanupService.removeAfloat(WORLD, 0, all, false)).isEmpty();
+        groundService.undo(WORLD, "flora", null, false);
+        assertThat(plants(0, 40)).hasSize(3 + palm.size());
     }
 
     private FlatEditService.ExportResult lower(FlatEditService.ColumnChange... changes) {
