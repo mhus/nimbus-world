@@ -1,8 +1,8 @@
 package de.mhus.nimbus.world.shared.world;
 
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.spel.SafeSpel;
 import java.util.*;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.expression.EvaluationContext;
@@ -31,13 +31,9 @@ public class LogicConditionService {
     private static final String LOGIC_FLAG_TYPE = "logic-flag";
     private static final SpelExpressionParser PARSER = new SpelExpressionParser();
 
-    /**
-     * Matches unqualified state references: "state.xxx" NOT followed by ".yyy"
-     */
-    private static final Pattern UNQUALIFIED_STATE = Pattern.compile("state\\.([a-zA-Z_]\\w*)(?![\\w.])");
-
     private final WProgressService progressService;
     private final WLogicRuleService ruleService;
+    private final WLogicStateService stateService;
 
     /**
      * Evaluate a SpEL condition against the current logic state of a world.
@@ -83,7 +79,7 @@ public class LogicConditionService {
                     return result;
                 }
                 spelCondition = rule.getSpelCondition();
-                rulePackage = rule.getRulePackage() != null ? rule.getRulePackage() : "default";
+                rulePackage = LogicStateExpression.packageOf(rule);
                 result.put("ruleName", rule.getName());
                 result.put("rulePackage", rulePackage);
             } else if (inlineData != null) {
@@ -98,7 +94,7 @@ public class LogicConditionService {
             Map<String, Object> state = loadState(worldId);
             result.put("state", state);
 
-            String resolvedCondition = resolveShorthand(spelCondition, rulePackage);
+            String resolvedCondition = LogicStateExpression.qualify(spelCondition, rulePackage);
             result.put("spelCondition", spelCondition);
             result.put("resolvedCondition", resolvedCondition);
             result.put("conditionResult", evaluateCondition(resolvedCondition, state));
@@ -129,13 +125,13 @@ public class LogicConditionService {
             }
             result.put("ruleName", rule.getName());
 
-            String rulePackage = rule.getRulePackage() != null ? rule.getRulePackage() : "default";
+            String rulePackage = LogicStateExpression.packageOf(rule);
             result.put("rulePackage", rulePackage);
 
             Map<String, Object> state = deepCopyState(userState);
             result.put("stateBefore", deepCopyState(state));
 
-            String resolvedCondition = resolveShorthand(rule.getSpelCondition(), rulePackage);
+            String resolvedCondition = LogicStateExpression.qualify(rule.getSpelCondition(), rulePackage);
             result.put("spelCondition", rule.getSpelCondition());
             result.put("resolvedCondition", resolvedCondition);
 
@@ -150,17 +146,17 @@ public class LogicConditionService {
                     er.put("parameters", effect.getParameters());
 
                     String delayStr = effect.getParameters() != null
-                            ? effect.getParameters().get("delay")
+                            ? effect.getParameters().get(LogicEffect.DELAY)
                             : null;
                     if (delayStr != null && !delayStr.isBlank()) {
                         er.put("status", "would be delayed " + delayStr + "s");
                     } else if ("state_update".equals(effect.getType()) && effect.getParameters() != null) {
                         Set<String> changed = new LinkedHashSet<>();
                         for (Map.Entry<String, String> param :
-                                effect.getParameters().entrySet()) {
+                                effect.handlerParameters().entrySet()) {
                             String key = param.getKey();
-                            String qualifiedKey = key.contains(".") ? key : rulePackage + "." + key;
-                            Object newValue = parseValue(param.getValue());
+                            String qualifiedKey = LogicStateExpression.qualifyKey(key, rulePackage);
+                            Object newValue = LogicStateExpression.parseValue(param.getValue());
                             setNestedValue(state, qualifiedKey, newValue);
                             changed.add(qualifiedKey);
                         }
@@ -193,6 +189,7 @@ public class LogicConditionService {
                     "SpEL condition must use 'state.' prefix, e.g. 'state.myKey == true'. Got: " + resolvedExpression);
         }
 
+        LogicStateExpression.declareKeys(resolvedExpression, state);
         Map<String, Object> root = new HashMap<>();
         root.put("state", state);
 
@@ -203,18 +200,27 @@ public class LogicConditionService {
         return r != null && r;
     }
 
-    public static String resolveShorthand(String expression, String rulePackage) {
-        if (expression == null || rulePackage == null || rulePackage.isBlank()) {
-            return expression;
-        }
-        return UNQUALIFIED_STATE.matcher(expression).replaceAll("state." + rulePackage + ".$1");
-    }
-
-    private Map<String, Object> loadState(String worldId) {
-        return progressService
+    /**
+     * Current values of all states of a world, by package and name. States that nothing has changed yet have the
+     * value of their definition.
+     */
+    public Map<String, Object> loadState(String worldId) {
+        Map<String, Object> state = new HashMap<>(stateService.findDefaults(
+                WorldId.unchecked(worldId).toBaseWorldId().getId()));
+        progressService
                 .findByWorldIdAndPlayerIdAndTypeAndQuest(worldId, LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null)
                 .map(WProgress::getProgressData)
-                .orElseGet(HashMap::new);
+                .ifPresent(progress -> progress.forEach((name, values) -> state.merge(name, values, this::override)));
+        return state;
+    }
+
+    private Object override(Object defaults, Object values) {
+        if (!(defaults instanceof Map<?, ?> first) || !(values instanceof Map<?, ?> second)) {
+            return values;
+        }
+        Map<Object, Object> merged = new HashMap<>(first);
+        merged.putAll(second);
+        return merged;
     }
 
     @SuppressWarnings("unchecked")
@@ -239,16 +245,5 @@ public class LogicConditionService {
             }
         }
         return copy;
-    }
-
-    private Object parseValue(String raw) {
-        if (raw == null || "null".equals(raw)) return null;
-        if ("true".equalsIgnoreCase(raw)) return true;
-        if ("false".equalsIgnoreCase(raw)) return false;
-        try {
-            return Long.parseLong(raw);
-        } catch (NumberFormatException e) {
-            return raw;
-        }
     }
 }

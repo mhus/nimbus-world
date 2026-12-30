@@ -152,15 +152,6 @@ public class BasicGameplay implements Gameplay {
     }
 
     /**
-     * Check the "condition" parameter in serverInfo against Logic Machine state.
-     * If no condition is set, returns true (action allowed).
-     * If condition evaluates to false, the action is blocked.
-     *
-     * @param session    player session (provides worldId)
-     * @param serverInfo block metadata containing optional "condition" SpEL expression
-     * @return true if action is allowed
-     */
-    /**
      * Fire a LogicEvent based on the "logic" parameter in serverInfo.
      * Supports variable placeholders that get replaced before sending:
      *   {status}  - raw status string (e.g. "open", "closed")
@@ -203,16 +194,14 @@ public class BasicGameplay implements Gameplay {
     }
 
     /**
-     * Check if the "logic" parameter contains placeholders that require
-     * action-specific variable replacement (e.g. {status}, {open}).
-     * If true, the action itself must call fireLogicEffect with variables.
+     * Check the "condition" parameter in serverInfo against Logic Machine state.
+     * If no condition is set, returns true (action allowed).
+     * If condition evaluates to false, the action is blocked.
+     *
+     * @param session    player session (provides worldId)
+     * @param serverInfo block metadata containing optional "condition" SpEL expression
+     * @return true if action is allowed
      */
-    protected boolean logicHasPlaceholders(Map<String, String> serverInfo) {
-        if (serverInfo == null) return false;
-        String logic = serverInfo.get("logic");
-        return logic != null && logic.contains("{");
-    }
-
     protected boolean checkLogicCondition(PlayerSession session, Map<String, String> serverInfo) {
         if (serverInfo == null) return true;
         String condition = serverInfo.get("condition");
@@ -278,7 +267,7 @@ public class BasicGameplay implements Gameplay {
                         session, x, y, z, blockId, groupId, blockAction, params, userAction, shortcutKey, serverInfo);
                 if (success) {
                     sendItemUseFeedback(session, shortcutKey);
-                    if (!logicHasPlaceholders(serverInfo)) fireLogicEffect(session, serverInfo, Map.of());
+                    if (!handler.firesLogic()) fireLogicEffect(session, serverInfo, Map.of());
                 }
                 return;
             }
@@ -302,7 +291,7 @@ public class BasicGameplay implements Gameplay {
                         session, x, y, z, blockId, groupId, itemAction, params, userAction, shortcutKey, serverInfo);
                 if (success) {
                     sendItemUseFeedback(session, shortcutKey);
-                    if (!logicHasPlaceholders(serverInfo)) fireLogicEffect(session, serverInfo, Map.of());
+                    if (!handler.firesLogic()) fireLogicEffect(session, serverInfo, Map.of());
                 }
                 return;
             }
@@ -331,7 +320,7 @@ public class BasicGameplay implements Gameplay {
         }
         boolean success = handler.handleBlockAction(
                 session, x, y, z, blockId, groupId, blockAction, params, userAction, null, serverInfo);
-        if (success) {
+        if (success && !handler.firesLogic()) {
             fireLogicEffect(session, serverInfo, Map.of());
         }
     }

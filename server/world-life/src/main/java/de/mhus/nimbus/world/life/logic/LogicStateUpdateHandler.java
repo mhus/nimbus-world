@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.life.logic;
 
+import de.mhus.nimbus.world.shared.world.LogicStateExpression;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
@@ -32,10 +33,10 @@ public class LogicStateUpdateHandler implements LogicEffectHandler {
 
         for (Map.Entry<String, String> entry : parameters.entrySet()) {
             String key = entry.getKey();
-            Object newValue = parseValue(entry.getValue());
+            Object newValue = LogicStateExpression.parseValue(entry.getValue());
 
             // Resolve package: "flag1" -> "rulePackage.flag1", "pkg.flag" stays as-is
-            String qualifiedKey = key.contains(".") ? key : rulePackage + "." + key;
+            String qualifiedKey = LogicStateExpression.qualifyKey(key, rulePackage);
 
             Object oldValue = flags.getQualified(qualifiedKey);
 
@@ -46,22 +47,6 @@ public class LogicStateUpdateHandler implements LogicEffectHandler {
             }
         }
         return changed;
-    }
-
-    /**
-     * Parse a string value to a typed object.
-     * "true"/"false" -> Boolean, numeric strings -> Number, null -> null, else String.
-     */
-    static Object parseValue(String raw) {
-        if (raw == null || "null".equals(raw)) return null;
-        if ("true".equalsIgnoreCase(raw)) return true;
-        if ("false".equalsIgnoreCase(raw)) return false;
-        try {
-            if (raw.contains(".")) return Double.parseDouble(raw);
-            return Long.parseLong(raw);
-        } catch (NumberFormatException e) {
-            return raw;
-        }
     }
 
     @Override

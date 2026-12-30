@@ -1,6 +1,8 @@
 package de.mhus.nimbus.world.life.logic;
 
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.LogicEffect;
+import de.mhus.nimbus.world.shared.world.LogicStateExpression;
 import de.mhus.nimbus.world.shared.world.WLogicRule;
 import de.mhus.nimbus.world.shared.world.WLogicRuleService;
 import java.time.Instant;
@@ -48,12 +50,8 @@ public class LogicRuleApplyHandler implements LogicEffectHandler {
             return Set.of();
         }
 
-        parameters.getOrDefault("rulePackage", context.getRulePackage() != null ? context.getRulePackage() : "default");
-
-        String worldId = context.getWorldId();
-
-        // Find the target rule by worldId and name
-        // Rules are stored with the base worldId, but we look up by the full worldId first
+        // Rules belong to the base world, not to an instance
+        String worldId = WorldId.unchecked(context.getWorldId()).toBaseWorldId().getId();
         WLogicRule targetRule =
                 ruleService.findByWorldIdAndName(worldId, ruleName).orElse(null);
         if (targetRule == null) {
@@ -67,7 +65,7 @@ public class LogicRuleApplyHandler implements LogicEffectHandler {
         }
 
         // Check the target rule's condition
-        String rulePackage = targetRule.getRulePackage() != null ? targetRule.getRulePackage() : "default";
+        String rulePackage = LogicStateExpression.packageOf(targetRule);
         boolean conditionMet =
                 spelService.evaluateCondition(targetRule.getSpelCondition(), context.getFlags(), rulePackage);
 

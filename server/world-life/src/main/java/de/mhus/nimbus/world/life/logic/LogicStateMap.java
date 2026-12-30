@@ -84,7 +84,9 @@ public class LogicStateMap extends HashMap<String, Object> {
         Map<String, Object> result = new HashMap<>();
         for (Map.Entry<String, Object> entry : entrySet()) {
             if (entry.getValue() instanceof TrackingMap tm) {
-                result.put(entry.getKey(), new HashMap<>(tm));
+                Map<String, Object> values = new HashMap<>(tm);
+                values.values().removeIf(Objects::isNull);
+                result.put(entry.getKey(), values);
             } else {
                 result.put(entry.getKey(), entry.getValue());
             }

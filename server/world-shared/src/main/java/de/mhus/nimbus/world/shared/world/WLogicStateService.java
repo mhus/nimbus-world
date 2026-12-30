@@ -1,7 +1,9 @@
 package de.mhus.nimbus.world.shared.world;
 
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,6 +31,22 @@ public class WLogicStateService {
 
     public Optional<WLogicStateDef> findByWorldIdAndName(String worldId, String name) {
         return repository.findByWorldIdAndName(worldId, name);
+    }
+
+    /**
+     * Values of the defined states of a world before something changes them, by package and name.
+     *
+     * @param worldId base world identifier, definitions do not belong to an instance
+     */
+    public Map<String, Map<String, Object>> findDefaults(String worldId) {
+        Map<String, Map<String, Object>> defaults = new HashMap<>();
+        for (WLogicStateDef def : repository.findByWorldId(worldId)) {
+            String[] parts = def.getName().split("\\.", 2);
+            if (def.getDefaultValue() != null && parts.length == 2) {
+                defaults.computeIfAbsent(parts[0], name -> new HashMap<>()).put(parts[1], def.getDefaultValue());
+            }
+        }
+        return defaults;
     }
 
     /**

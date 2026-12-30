@@ -36,6 +36,11 @@ public class ToggleAction implements GameplayAction {
     }
 
     @Override
+    public boolean firesLogic() {
+        return true;
+    }
+
+    @Override
     public boolean handleBlockAction(
             PlayerSession session,
             int x,

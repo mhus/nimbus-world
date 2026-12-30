@@ -1,8 +1,11 @@
 package de.mhus.nimbus.world.life.logic;
 
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.redis.WaitingLock;
 import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
+import de.mhus.nimbus.world.shared.world.LogicConditionService;
 import de.mhus.nimbus.world.shared.world.LogicEffect;
+import de.mhus.nimbus.world.shared.world.LogicStateExpression;
 import de.mhus.nimbus.world.shared.world.WLogicRule;
 import de.mhus.nimbus.world.shared.world.WLogicRuleService;
 import de.mhus.nimbus.world.shared.world.WLogicStateDef;
@@ -17,6 +20,9 @@ import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -39,10 +45,12 @@ public class LogicMachineService {
     private static final String LOGIC_PLAYER_ID = "logic";
     private static final String LOGIC_FLAG_TYPE = "logic-flag";
     private static final Duration LOCK_TTL = Duration.ofSeconds(30);
+    private static final Duration MAX_WAIT = Duration.ofSeconds(10);
 
     private final WProgressService progressService;
     private final WLogicRuleService ruleService;
     private final WLogicStateService logicStateService;
+    private final LogicConditionService conditionService;
     private final LogicEffectRegistry effectRegistry;
     private final LogicSpelService spelService;
     private final WorldRedisLockService lockService;
@@ -65,32 +73,15 @@ public class LogicMachineService {
     }
 
     /**
-     * Process a LogicEvent synchronously (used internally and for testing).
+     * Process a LogicEvent synchronously. Events of the same world are processed one after the other.
      */
     public void processEvent(LogicEvent event) {
         String worldId = event.getWorldId();
-        String lockKey = "logic:" + worldId;
-        String token = lockService.acquireGenericLock(lockKey, LOCK_TTL);
-
-        if (token == null) {
-            log.warn(
-                    "Logic Machine: could not acquire lock for worldId={}, dropping event from source={}",
-                    worldId,
-                    event.getSource());
-            return;
-        }
-
-        List<LogicContext.DelayedEffect> delayedEffects = List.of();
         try {
-            delayedEffects = doProcessEvent(event);
+            scheduleDelayedEffects(worldId, event.getSource(), inLock(worldId, () -> doProcessEvent(event)));
         } catch (Exception e) {
             log.error("Logic Machine: error processing event for worldId={}: {}", worldId, e.getMessage(), e);
-        } finally {
-            lockService.releaseGenericLock(lockKey, token);
         }
-
-        // Schedule delayed effects AFTER lock release
-        scheduleDelayedEffects(worldId, event.getSource(), delayedEffects);
     }
 
     /**
@@ -98,50 +89,40 @@ public class LogicMachineService {
      * Used by the test/execute feature in the rule editor.
      */
     public void executeRuleDirectly(String worldId, WLogicRule rule) {
-        String lockKey = "logic:" + worldId;
-        String token = lockService.acquireGenericLock(lockKey, LOCK_TTL);
-        if (token == null) {
-            throw new LogicEvaluationException("Could not acquire lock for worldId=" + worldId, null);
-        }
+        executeEffects(
+                worldId,
+                "execute:" + rule.getName(),
+                LogicStateExpression.packageOf(rule),
+                context -> rule.getEffects().stream()
+                        .flatMap(effect -> effectRegistry.executeEffect(effect, context).stream())
+                        .collect(Collectors.toSet()));
+    }
 
-        List<LogicContext.DelayedEffect> delayedEffects;
-        try {
-            String rulePackage = rule.getRulePackage() != null ? rule.getRulePackage() : "default";
+    /** Execute effects in the lock of the world, rules that depend on the flags they change follow. */
+    private void executeEffects(
+            String worldId, String source, String rulePackage, Function<LogicContext, Set<String>> effects) {
+        scheduleDelayedEffects(worldId, source, inLock(worldId, () -> {
             LogicStateMap flags = loadFlags(worldId);
-
             LogicContext context = LogicContext.builder()
                     .worldId(worldId)
-                    .source("execute:" + rule.getName())
+                    .source(source)
                     .rulePackage(rulePackage)
                     .flags(flags)
                     .changedFlags(new HashSet<>())
                     .build();
-
-            Set<String> changedFlags = new HashSet<>();
-            for (LogicEffect effect : rule.getEffects()) {
-                Set<String> effectChanges = effectRegistry.executeEffect(effect, context);
-                changedFlags.addAll(effectChanges);
-            }
-
+            Set<String> changedFlags = effects.apply(context);
             if (!changedFlags.isEmpty()) {
                 saveFlags(worldId, flags);
                 flags.clearChanges();
-
-                // Cascade
-                int epoch = resolveEpoch(worldId);
-                cascadeRules(worldId, changedFlags, flags, context, epoch, 0);
-
-                if (!flags.getChangedKeys().isEmpty()) {
-                    saveFlags(worldId, flags);
-                }
+                cascadeRules(worldId, changedFlags, flags, context, resolveEpoch(worldId), 0);
             }
+            return context.getDelayedEffects();
+        }));
+    }
 
-            delayedEffects = context.getDelayedEffects();
-        } finally {
-            lockService.releaseGenericLock(lockKey, token);
-        }
-
-        scheduleDelayedEffects(worldId, "execute:" + rule.getName(), delayedEffects);
+    private <T> T inLock(String worldId, Supplier<T> action) {
+        return new WaitingLock(lockService, LOCK_TTL, MAX_WAIT, "Other logic events of " + worldId + " do not finish")
+                .call("logic:" + worldId, action);
     }
 
     /**
@@ -226,7 +207,8 @@ public class LogicMachineService {
         }
 
         // Find rules affected by the changed flags, filtered by epoch
-        List<WLogicRule> affectedRules = ruleService.findAffectedRules(worldId, List.copyOf(changedFlags), epoch);
+        List<WLogicRule> affectedRules =
+                ruleService.findAffectedRules(baseWorldId(worldId), List.copyOf(changedFlags), epoch);
 
         // Sort by priority (lower = first)
         affectedRules.sort((a, b) -> Integer.compare(a.getPriority(), b.getPriority()));
@@ -236,7 +218,7 @@ public class LogicMachineService {
         for (WLogicRule rule : affectedRules) {
             long startNanos = System.nanoTime();
             try {
-                String rulePackage = rule.getRulePackage() != null ? rule.getRulePackage() : "default";
+                String rulePackage = LogicStateExpression.packageOf(rule);
                 boolean conditionMet = spelService.evaluateCondition(rule.getSpelCondition(), flags, rulePackage);
 
                 if (!conditionMet) {
@@ -293,7 +275,7 @@ public class LogicMachineService {
     /**
      * Schedule delayed effects after lock release.
      * Each delayed effect runs independently after its delay.
-     * If a delayed effect changes flags, it fires a new LogicEvent for cascade.
+     * If a delayed effect changes flags, the rules that depend on them follow.
      */
     private void scheduleDelayedEffects(
             String worldId, String source, List<LogicContext.DelayedEffect> delayedEffects) {
@@ -309,32 +291,11 @@ public class LogicMachineService {
                                     delayed.delaySeconds(),
                                     worldId);
 
-                            // Build a minimal context for the delayed execution
-                            LogicStateMap flags = loadFlags(worldId);
-                            LogicContext ctx = LogicContext.builder()
-                                    .worldId(worldId)
-                                    .source(source)
-                                    .rulePackage(delayed.rulePackage())
-                                    .flags(flags)
-                                    .changedFlags(new HashSet<>())
-                                    .build();
-
-                            Set<String> changedFlags = effectRegistry.executeEffectDirect(delayed.effect(), ctx);
-
-                            // If the delayed effect changed flags, trigger cascade via new event
-                            if (!changedFlags.isEmpty()) {
-                                log.debug(
-                                        "Logic Machine: delayed effect changed flags {}, triggering cascade",
-                                        changedFlags);
-                                // Build eval expressions from changed flags to trigger cascade
-                                // Re-process as a new event (acquires its own lock)
-                                LogicEvent cascadeEvent = LogicEvent.builder()
-                                        .worldId(worldId)
-                                        .eval(List.of()) // no eval, just cascade
-                                        .source("delayed:" + delayed.effect().getType())
-                                        .build();
-                                processEvent(cascadeEvent);
-                            }
+                            executeEffects(
+                                    worldId,
+                                    source,
+                                    delayed.rulePackage(),
+                                    context -> effectRegistry.executeEffectDirect(delayed.effect(), context));
                         } catch (Exception e) {
                             log.error(
                                     "Logic Machine: delayed effect '{}' failed for worldId={}: {}",
@@ -373,13 +334,15 @@ public class LogicMachineService {
     }
 
     /**
-     * Load flags from WProgress for the given world.
+     * Load the flags of the given world, those that nothing has changed yet have their defined value.
      */
     private LogicStateMap loadFlags(String worldId) {
-        return progressService
-                .findByWorldIdAndPlayerIdAndTypeAndQuest(worldId, LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null)
-                .map(progress -> new LogicStateMap(progress.getProgressData()))
-                .orElseGet(LogicStateMap::new);
+        return new LogicStateMap(conditionService.loadState(worldId));
+    }
+
+    /** Rules and definitions belong to the base world, all instances use them. */
+    private static String baseWorldId(String worldId) {
+        return WorldId.unchecked(worldId).toBaseWorldId().getId();
     }
 
     /**
@@ -393,17 +356,18 @@ public class LogicMachineService {
      * Auto-create WLogicStateDef definitions for flags that don't exist yet.
      */
     private void autoCreateFlagDefinitions(String worldId, Set<String> names) {
+        String definitionWorldId = baseWorldId(worldId);
         for (String name : names) {
-            if (logicStateService.findByWorldIdAndName(worldId, name).isEmpty()) {
+            if (logicStateService.findByWorldIdAndName(definitionWorldId, name).isEmpty()) {
                 WLogicStateDef flag = WLogicStateDef.builder()
-                        .worldId(worldId)
+                        .worldId(definitionWorldId)
                         .name(name)
                         .autoCreated(true)
                         .description("auto-created")
                         .createdAt(Instant.now())
                         .build();
                 logicStateService.save(flag);
-                log.info("Logic Machine: auto-created flag definition '{}' for worldId={}", name, worldId);
+                log.info("Logic Machine: auto-created flag definition '{}' for worldId={}", name, definitionWorldId);
             }
         }
     }

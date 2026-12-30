@@ -54,7 +54,7 @@ public class LogicEffectRegistry {
             return Set.of();
         }
 
-        return handler.execute(effect.getParameters(), context);
+        return handler.execute(effect.handlerParameters(), context);
     }
 
     /**
@@ -66,12 +66,12 @@ public class LogicEffectRegistry {
             log.error("Unknown LogicEffect type for delayed execution: {}", effect.getType());
             return Set.of();
         }
-        return handler.execute(effect.getParameters(), context);
+        return handler.execute(effect.handlerParameters(), context);
     }
 
     private int parseDelay(Map<String, String> parameters) {
         if (parameters == null) return 0;
-        String delayStr = parameters.get("delay");
+        String delayStr = parameters.get(LogicEffect.DELAY);
         if (delayStr == null || delayStr.isBlank()) return 0;
         try {
             int delay = Integer.parseInt(delayStr.trim());

@@ -6,8 +6,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -26,18 +24,6 @@ public class WLogicRuleService {
     private final WLogicRuleRepository repository;
     private final WLogicStateService logicStateService;
     private final MongoTemplate mongoTemplate;
-
-    /**
-     * Matches fully qualified state references: "state.pkg.key"
-     */
-    private static final Pattern QUALIFIED_STATE = Pattern.compile("state\\.([a-zA-Z_]\\w*)\\.([a-zA-Z_]\\w*)");
-
-    /**
-     * Matches unqualified state references: "state.xxx" NOT followed by ".yyy"
-     */
-    private static final Pattern UNQUALIFIED_STATE = Pattern.compile("state\\.([a-zA-Z_]\\w*)(?![\\w.])");
-
-    private static final String DEFAULT_PACKAGE = "default";
 
     public Optional<WLogicRule> findById(String id) {
         return repository.findById(id);
@@ -59,7 +45,7 @@ public class WLogicRuleService {
      * Find all enabled rules that are affected by any of the changed flags and
      * match the given epoch. Used by the Logic Machine cascade.
      *
-     * @param worldId      world identifier
+     * @param worldId      base world identifier, rules do not belong to an instance
      * @param changedFlags qualified flag names that changed
      * @param epoch        current epoch of the world instance
      * @return affected, enabled rules for the epoch
@@ -176,14 +162,11 @@ public class WLogicRuleService {
      * Unqualified references are resolved using the rule's rulePackage.
      */
     List<String> computeAffected(WLogicRule rule) {
-        String pkg = rule.getRulePackage() != null && !rule.getRulePackage().isBlank()
-                ? rule.getRulePackage()
-                : DEFAULT_PACKAGE;
-
+        String pkg = LogicStateExpression.packageOf(rule);
         Set<String> affected = new LinkedHashSet<>();
 
         // 1. Extract state keys from spelCondition
-        affected.addAll(extractKeysFromExpression(rule.getSpelCondition(), pkg));
+        affected.addAll(LogicStateExpression.keysOf(rule.getSpelCondition(), pkg));
 
         // 2. Extract output flags from effects
         if (rule.getEffects() != null) {
@@ -193,28 +176,6 @@ public class WLogicRuleService {
         }
 
         return new ArrayList<>(affected);
-    }
-
-    /**
-     * Extract qualified state keys from a SpEL expression.
-     * - "state.pkg.key" -> "pkg.key" (already qualified)
-     * - "state.key"     -> "{rulePackage}.key" (shorthand resolved)
-     */
-    static Set<String> extractKeysFromExpression(String expression, String rulePackage) {
-        Set<String> keys = new LinkedHashSet<>();
-        if (expression == null || expression.isBlank()) return keys;
-
-        Matcher qualified = QUALIFIED_STATE.matcher(expression);
-        while (qualified.find()) {
-            keys.add(qualified.group(1) + "." + qualified.group(2));
-        }
-
-        Matcher unqualified = UNQUALIFIED_STATE.matcher(expression);
-        while (unqualified.find()) {
-            keys.add(rulePackage + "." + unqualified.group(1));
-        }
-
-        return keys;
     }
 
     /**
@@ -228,8 +189,8 @@ public class WLogicRuleService {
         if (effect == null || effect.getType() == null) return flags;
 
         if ("state_update".equals(effect.getType()) && effect.getParameters() != null) {
-            for (String key : effect.getParameters().keySet()) {
-                flags.add(key.contains(".") ? key : rulePackage + "." + key);
+            for (String key : effect.handlerParameters().keySet()) {
+                flags.add(LogicStateExpression.qualifyKey(key, rulePackage));
             }
         }
 

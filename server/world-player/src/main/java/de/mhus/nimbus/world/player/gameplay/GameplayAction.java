@@ -8,6 +8,14 @@ import tools.jackson.databind.JsonNode;
 
 public interface GameplayAction {
 
+    /**
+     * @return true if the action fires the parameter "logic" of a block itself, because its result is part of it,
+     *         e.g. the new status. Otherwise it is fired after the action.
+     */
+    default boolean firesLogic() {
+        return false;
+    }
+
     boolean handleBlockAction(
             PlayerSession session,
             int x,

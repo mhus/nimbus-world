@@ -1,9 +1,9 @@
 package de.mhus.nimbus.world.life.logic;
 
 import de.mhus.nimbus.world.shared.spel.SafeSpel;
+import de.mhus.nimbus.world.shared.world.LogicStateExpression;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.expression.EvaluationContext;
 import org.springframework.expression.Expression;
@@ -25,18 +25,6 @@ import org.springframework.stereotype.Service;
 public class LogicSpelService {
 
     private static final SpelExpressionParser PARSER = new SpelExpressionParser();
-    private static final String DEFAULT_PACKAGE = "default";
-
-    /**
-     * Matches "state.xxx" where xxx is NOT followed by ".identifier"
-     * (i.e., unqualified references that need package prefix insertion).
-     *
-     * state.key1          -> match (unqualified)
-     * state.pkg.key1      -> no match on "state.pkg" because followed by ".key1"
-     * state.key1 == true  -> match on "state.key1"
-     */
-    private static final Pattern UNQUALIFIED_STATE = Pattern.compile("state\\.([a-zA-Z_]\\w*)(?![\\w.])");
-
     /**
      * Evaluate an assignment expression with package-scoped shorthand resolution.
      *
@@ -45,7 +33,8 @@ public class LogicSpelService {
      * @param rulePackage  current rule's package (null = no shorthand resolution)
      */
     public void evaluateAssignment(String expression, LogicStateMap stateMap, String rulePackage) {
-        String resolved = resolveShorthand(expression, rulePackage);
+        String resolved = LogicStateExpression.qualify(expression, rulePackage);
+        LogicStateExpression.declareKeys(resolved, stateMap);
         try {
             EvaluationContext context = SafeSpel.readWrite(buildRoot(stateMap));
             Expression expr = PARSER.parseExpression(resolved);
@@ -68,7 +57,8 @@ public class LogicSpelService {
         if (spelCondition == null || spelCondition.isBlank()) {
             return true;
         }
-        String resolved = resolveShorthand(spelCondition, rulePackage);
+        String resolved = LogicStateExpression.qualify(spelCondition, rulePackage);
+        LogicStateExpression.declareKeys(resolved, stateMap);
         try {
             EvaluationContext context = SafeSpel.readOnly(buildRoot(stateMap));
             Expression expr = PARSER.parseExpression(resolved);
@@ -92,17 +82,6 @@ public class LogicSpelService {
      */
     public void evaluateAssignment(String expression, LogicStateMap stateMap) {
         evaluateAssignment(expression, stateMap, null);
-    }
-
-    /**
-     * Resolve shorthand state references by inserting the rule's package.
-     * "state.key1" -> "state.{package}.key1" when key1 is not followed by ".xxx".
-     */
-    static String resolveShorthand(String expression, String rulePackage) {
-        if (expression == null || rulePackage == null || rulePackage.isBlank()) {
-            return expression;
-        }
-        return UNQUALIFIED_STATE.matcher(expression).replaceAll("state." + rulePackage + ".$1");
     }
 
     private Map<String, Object> buildRoot(LogicStateMap stateMap) {
