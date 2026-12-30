@@ -20,7 +20,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -41,6 +40,7 @@ public class GroundEditService {
     private final WBlockTypeService blockTypeService;
     private final WWorldService worldService;
     private final WLayerTerrainChangeService changeService;
+    private final TerrainCommitService commitService;
     private final LayerWriteLock writeLock;
 
     /**
@@ -136,7 +136,7 @@ public class GroundEditService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("There is no change to undo in " + layer.getName()));
         Map<String, List<TerrainBlockChange>> changes = changeService.loadBlocks(commit.commitId());
-        requireNoDraft(layer, changes);
+        commitService.requireNoDraft(layer, changes);
 
         Map<String, LayerChunkData> chunks = new HashMap<>();
         int restored = 0;
@@ -179,22 +179,6 @@ public class GroundEditService {
                 layerService.saveTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), chunkKey, chunk));
         changeService.delete(commit.commitId());
         return new UndoResult(layer.getName(), toInfo(commit), restored, discarded);
-    }
-
-    /** A draft on top of the commit was made for the ground as it is now. */
-    private void requireNoDraft(WLayer layer, Map<String, List<TerrainBlockChange>> changes) {
-        Set<Vector3Int> positions = changes.values().stream()
-                .flatMap(List::stream)
-                .map(TerrainBlockChange::position)
-                .collect(Collectors.toSet());
-        List<Integer> epoches =
-                layer.getEpoches() == null || layer.getEpoches().isEmpty() ? List.of(0) : layer.getEpoches();
-        for (int epoch : epoches) {
-            if (draftService.findBlocks(layer, epoch, "").keySet().stream().anyMatch(positions::contains)) {
-                throw new IllegalArgumentException("Uncommitted blocks in epoch " + epoch
-                        + " cover the change. Use draft_commit or draft_discard first");
-            }
-        }
     }
 
     private static ChangeInfo toInfo(TerrainCommit commit) {
@@ -362,7 +346,7 @@ public class GroundEditService {
     }
 
     /** The named layer, otherwise the topmost base ground of the epoch. */
-    private WLayer requireGroundLayer(String worldId, String layerName, Integer epoch) {
+    public WLayer requireGroundLayer(String worldId, String layerName, Integer epoch) {
         List<WLayer> layers = layerService.findByWorldId(worldId).stream()
                 .filter(layer -> layer.getLayerType() == LayerType.GROUND && layer.getLayerDataId() != null)
                 .toList();

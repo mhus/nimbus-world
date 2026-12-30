@@ -1,9 +1,11 @@
 package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
@@ -111,6 +113,11 @@ public class FlatManipulatorService {
 
         // Execute manipulator
         try {
+            if (manipulator.isWholeHex() && manipulator.isReplacing()) {
+                flat.clearExtraBlocks(0, 0, flat.getSizeX(), flat.getSizeZ());
+            } else if (manipulator.isReplacing()) {
+                flat.clearExtraBlocks(x, z, sizeX, sizeZ);
+            }
             manipulator.manipulate(flat, x, z, sizeX, sizeZ, parameters != null ? parameters : new HashMap<>());
             log.debug("Manipulator executed successfully: name={}, region=({},{},{},{})", name, x, z, sizeX, sizeZ);
         } catch (Exception e) {
@@ -126,6 +133,17 @@ public class FlatManipulatorService {
      */
     public java.util.Set<String> getAvailableManipulators() {
         return manipulators.keySet();
+    }
+
+    /** All manipulators, sorted by name. */
+    public List<FlatManipulator> getManipulators() {
+        return manipulators.values().stream()
+                .sorted(Comparator.comparing(FlatManipulator::getName))
+                .toList();
+    }
+
+    public Optional<FlatManipulator> findManipulator(String name) {
+        return Optional.ofNullable(manipulators.get(name));
     }
 
     /**

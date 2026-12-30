@@ -27,6 +27,7 @@ public class WFlatService {
 
     private final WFlatRepository wFlatRepository;
     private final MongoTemplate mongoTemplate;
+    private final WFlatStepService stepService;
 
     /**
      * Create a new flat and persist it to database.
@@ -133,6 +134,7 @@ public class WFlatService {
     public void deleteById(String id) {
         log.debug("Deleting flat by id={}", id);
         wFlatRepository.deleteById(id);
+        stepService.deleteByFlat(id);
         log.info("Deleted flat with id={}", id);
     }
 
@@ -145,6 +147,8 @@ public class WFlatService {
     @Transactional
     public void delete(String worldId, String layerDataId, String flatId) {
         log.debug("Deleting flat: worldId={}, layerDataId={}, flatId={}", worldId, layerDataId, flatId);
+        findByWorldIdAndLayerDataIdAndFlatId(worldId, layerDataId, flatId)
+                .ifPresent(flat -> stepService.deleteByFlat(flat.getId()));
         wFlatRepository.deleteByWorldIdAndLayerDataIdAndFlatId(worldId, layerDataId, flatId);
         log.info("Deleted flat: worldId={}, layerDataId={}, flatId={}", worldId, layerDataId, flatId);
     }
@@ -157,6 +161,7 @@ public class WFlatService {
     @Transactional
     public void deleteByWorldIdAndLayerDataId(String worldId, String layerDataId) {
         log.debug("Deleting flats: worldId={}, layerDataId={}", worldId, layerDataId);
+        findByWorldIdAndLayerDataId(worldId, layerDataId).forEach(flat -> stepService.deleteByFlat(flat.getId()));
         wFlatRepository.deleteByWorldIdAndLayerDataId(worldId, layerDataId);
         log.info("Deleted flats: worldId={}, layerDataId={}", worldId, layerDataId);
     }
@@ -185,6 +190,10 @@ public class WFlatService {
 
     public void delete(String worldId, String flatId) {
         log.debug("Deleting flat: worldId={}, flatId={}", worldId, flatId);
+        WFlat flat = findByWorldAndFlatId(worldId, flatId);
+        if (flat != null) {
+            stepService.deleteByFlat(flat.getId());
+        }
         wFlatRepository.deleteByWorldIdAndFlatId(worldId, flatId);
     }
 
@@ -201,6 +210,7 @@ public class WFlatService {
     public int deleteByWorldId(String worldId) {
         log.info("Deleting flats for world {}", worldId);
         var result = mongoTemplate.remove(new Query(Criteria.where("worldId").is(worldId)), WFlat.class);
+        stepService.deleteByWorldId(worldId);
         long deleted = result.getDeletedCount();
         log.info("Deleted {} flats for world {}", deleted, worldId);
         return (int) deleted;

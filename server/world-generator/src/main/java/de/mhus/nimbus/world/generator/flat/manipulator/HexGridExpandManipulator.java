@@ -2,12 +2,14 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,6 +43,21 @@ public class HexGridExpandManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Allow changes in a wider area around the hex. The added columns belong to the neighbors.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(FlatParameter.of(PARAM_EXPAND_BY, "Blocks added to the diameter of the hex", 5));
+    }
+
+    @Override
+    public boolean isStepwise() {
+        return false;
     }
 
     @Override
@@ -118,13 +135,9 @@ public class HexGridExpandManipulator implements FlatManipulator {
                 int worldX = flat.getMountX() + localX;
                 int worldZ = flat.getMountZ() + localZ;
 
-                // Adjust coordinates for hex grid check (accounting for 10-pixel border offset)
-                int hexCheckX = worldX + 10;
-                int hexCheckZ = worldZ + 10;
-
                 // Check if this position is inside the EXPANDED HexGrid
                 boolean isInExpandedHex =
-                        HexMathUtil.isPointInHex(hexCheckX, hexCheckZ, hexCenterX, hexCenterZ, expandedGridSize);
+                        HexMathUtil.isPointInHex(worldX, worldZ, hexCenterX, hexCenterZ, expandedGridSize);
 
                 if (isInExpandedHex) {
                     // Position is inside expanded hex: change from NOT_SET (0) to NOT_SET_MUTABLE (255)

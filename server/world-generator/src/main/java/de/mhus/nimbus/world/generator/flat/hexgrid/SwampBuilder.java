@@ -306,7 +306,7 @@ public class SwampBuilder extends HexGridBuilder {
             // Only fill if ground is below water level
             if (groundLevel < waterLevel) {
                 // Set water at the water level
-                flat.setExtraBlock(x, z, waterLevel, waterBlockDef);
+                flat.setExtraBlock(x, waterLevel, z, waterBlockDef);
             }
         }
 

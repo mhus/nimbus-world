@@ -1,7 +1,9 @@
 package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -11,7 +13,7 @@ import org.springframework.stereotype.Component;
  * Sets material for all positions within a level range.
  * <p>
  * Parameters:
- * - material: Material ID or name (required)
+ * - material: Material ID or block type (required)
  * - fromLevel: Start level (inclusive) (required)
  * - toLevel: End level (inclusive) (required)
  */
@@ -27,6 +29,19 @@ public class SetMaterialManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Change the surface of all columns within a range of heights.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_MATERIAL, "Material id of the flat or block type, e.g. n:s"),
+                FlatParameter.of(PARAM_FROM_LEVEL, "Lowest height, required"),
+                FlatParameter.of(PARAM_TO_LEVEL, "Highest height, required"));
     }
 
     @Override
@@ -50,14 +65,7 @@ public class SetMaterialManipulator implements FlatManipulator {
         }
 
         // Parse material ID
-        int materialId;
-        try {
-            materialId = Integer.parseInt(materialParam);
-        } catch (NumberFormatException e) {
-            // If not a number, try to resolve as material name
-            throw new IllegalArgumentException(
-                    "Material must be an integer ID (material names not yet supported): " + materialParam, e);
-        }
+        int materialId = flat.resolveMaterial(materialParam);
 
         // Validate parameters
         fromLevel = Math.max(0, Math.min(255, fromLevel));

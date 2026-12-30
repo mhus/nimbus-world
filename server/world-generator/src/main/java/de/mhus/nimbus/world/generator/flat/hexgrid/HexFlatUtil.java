@@ -4,6 +4,8 @@ import de.mhus.nimbus.generated.types.ChunkData;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.generator.flat.FlatMaterialService;
+import de.mhus.nimbus.world.generator.flat.GroundSurface;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.WChunkService;
@@ -151,6 +153,45 @@ public class HexFlatUtil {
             {worldCenter[0] + corners[0][0], worldCenter[1] + corners[0][1]},
             {worldCenter[0] + corners[1][0], worldCenter[1] + corners[1][1]}
         };
+    }
+
+    /**
+     * Ground of a neighbor as it is stored in the layer.
+     *
+     * @param reach columns further away from the flat are left out
+     * @return null if the neighbor has no ground there
+     */
+    public static WFlat createNeighborFlat(
+            WFlat centerFlat, WHexGrid.EDGE side, GroundSurface surface, WWorld world, int reach) {
+        int hexGridSize = world.getPublicData().getHexGridSize();
+        int[] center = HexMathUtil.hexToCartesian(centerFlat.getHexGrid(), hexGridSize);
+        HexVector2 neighborHex = HexMathUtil.getNeighborPosition(centerFlat.getHexGrid(), side);
+        int[] neighborCenter = HexMathUtil.hexToCartesian(neighborHex, hexGridSize);
+        WFlat neighbor = WFlat.builder()
+                .flatId("neighbor-" + side.name().toLowerCase(Locale.ROOT))
+                .mountX(centerFlat.getMountX() + neighborCenter[0] - center[0])
+                .mountZ(centerFlat.getMountZ() + neighborCenter[1] - center[1])
+                .seaLevel(centerFlat.getSeaLevel())
+                .hexGrid(neighborHex)
+                .borderProtected(false)
+                .build();
+        neighbor.initWithSize(centerFlat.getSizeX(), centerFlat.getSizeZ());
+        int firstX = Math.max(neighbor.getMountX(), centerFlat.getMountX() - reach);
+        int firstZ = Math.max(neighbor.getMountZ(), centerFlat.getMountZ() - reach);
+        int lastX = Math.min(neighbor.getMountX(), centerFlat.getMountX() + reach) + neighbor.getSizeX() - 1;
+        int lastZ = Math.min(neighbor.getMountZ(), centerFlat.getMountZ() + reach) + neighbor.getSizeZ() - 1;
+        boolean found = false;
+        for (int x = firstX; x <= lastX; x++) {
+            for (int z = firstZ; z <= lastZ; z++) {
+                Integer level = surface.findLevel(x, z);
+                if (level != null) {
+                    neighbor.setLevel(x - neighbor.getMountX(), z - neighbor.getMountZ(), level);
+                    neighbor.setColumn(x - neighbor.getMountX(), z - neighbor.getMountZ(), FlatMaterialService.BEDROCK);
+                    found = true;
+                }
+            }
+        }
+        return found ? neighbor : null;
     }
 
     /**

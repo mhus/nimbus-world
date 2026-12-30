@@ -3,7 +3,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 import de.mhus.nimbus.shared.utils.FastNoiseLite;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatMaterialService;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -40,6 +42,25 @@ public class NormalTerrainManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Replace the terrain by gentle hills.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_BASE_HEIGHT, "Mean height", DEFAULT_BASE_HEIGHT),
+                FlatParameter.of(
+                        PARAM_HEIGHT_VARIATION, "Maximum difference to the mean height", DEFAULT_HEIGHT_VARIATION),
+                FlatParameter.seed());
+    }
+
+    @Override
+    public boolean isReplacing() {
+        return true;
     }
 
     @Override

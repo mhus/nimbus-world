@@ -75,7 +75,14 @@ class GroundEditServiceTest {
     @BeforeEach
     void setUp() {
         service = new GroundEditService(
-                layerService, draftService, surveyService, blockTypeService, worldService, changeService, writeLock);
+                layerService,
+                draftService,
+                surveyService,
+                blockTypeService,
+                worldService,
+                changeService,
+                new TerrainCommitService(layerService, changeService, draftService, writeLock),
+                writeLock);
         WWorld world = new WWorld();
         WorldInfo info = new WorldInfo();
         info.setChunkSize(SIZE);

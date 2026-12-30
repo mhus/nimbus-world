@@ -1,16 +1,20 @@
 package de.mhus.nimbus.world.generator.flat.manipulator;
 
+import de.mhus.nimbus.shared.utils.CastUtil;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 /**
  * Roughen manipulator.
  * Adds random variation to terrain heights, creating a rougher, more natural appearance.
- * Uses FlatPainter's fillRectangle() method with RANDOM_ADDITIVE painter.
+ * Uses FlatPainter's fillRectangle() method with a random painter.
  * <p>
  * Parameters:
  * - level: Maximum random height variation to add (default: 5)
@@ -30,18 +34,30 @@ public class RoughenManipulator implements FlatManipulator {
     }
 
     @Override
+    public String getDescription() {
+        return "Add random heights.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_LEVEL, "Maximum height added, 1 to 50", DEFAULT_LEVEL), FlatParameter.seed());
+    }
+
+    @Override
     public void manipulate(WFlat flat, int x, int z, int sizeX, int sizeZ, Map<String, String> parameters) {
         log.debug("Roughening terrain: region=({},{},{},{})", x, z, sizeX, sizeZ);
 
         // Parse parameters
         int level = parseIntParameter(parameters, PARAM_LEVEL, DEFAULT_LEVEL);
+        long seed = CastUtil.tolong(parameters.get(FlatParameter.SEED), System.currentTimeMillis());
 
         // Clamp level to reasonable range (1-50)
         level = Math.max(1, Math.min(50, level));
 
-        // Create FlatPainter with RANDOM_ADDITIVE painter
+        // Create FlatPainter with a random painter
         FlatPainter painter = new FlatPainter(flat);
-        painter.setPainter(FlatPainter.RANDOM_ADDITIVE);
+        painter.setPainter(FlatPainter.randomAdditive(new Random(seed)));
 
         int x2 = x + sizeX - 1;
         int z2 = z + sizeZ - 1;

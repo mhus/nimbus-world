@@ -335,6 +335,17 @@ public class FlatMaterialService {
             throw new IllegalArgumentException("Palette name required");
         }
 
+        Map<Integer, WFlat.MaterialDefinition> materials = palette(paletteName);
+
+        // Set all materials using typed method
+        WFlat result = setMaterialDefinitionsTyped(flatId, materials);
+        log.info("Palette set: flatId={}, paletteName={}, materials={}", flatId, paletteName, materials.size());
+
+        return result;
+    }
+
+    /** Materials of a predefined palette by material id. */
+    public static Map<Integer, WFlat.MaterialDefinition> palette(String paletteName) {
         // Get palette from presets
         Map<Integer, String> palette = PRESET_MATERIALS.get(paletteName);
         if (palette == null) {
@@ -368,11 +379,6 @@ public class FlatMaterialService {
 
             materials.put(materialId, materialDef);
         }
-
-        // Set all materials using typed method
-        WFlat result = setMaterialDefinitionsTyped(flatId, materials);
-        log.info("Palette set: flatId={}, paletteName={}, materials={}", flatId, paletteName, materials.size());
-
-        return result;
+        return materials;
     }
 }

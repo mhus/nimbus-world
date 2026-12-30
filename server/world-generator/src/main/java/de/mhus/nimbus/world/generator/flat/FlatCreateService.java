@@ -14,6 +14,9 @@ import de.mhus.nimbus.world.shared.world.WChunkService;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +31,16 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class FlatCreateService {
 
-    private static final int HEX_BORDER = 0; // Because of small borders around the hexagons
+    /** Columns around the hex that belong to its neighbors. */
+    private static final int HEX_MARGIN = 15;
+
+    /** The export of a neighbor closes its sides with blocks in the first columns of the next hex. */
+    private static final double MAX_FOREIGN_GROUND = 0.05;
+
+    /** Depth of the sea around a hex without neighbors. */
+    private static final int DEFAULT_DEPTH = 10;
+
+    static final int HEX_BORDER = 0; // Because of small borders around the hexagons
     private final WWorldService worldService;
     private final WFlatService flatService;
     private final WLayerService layerService;
@@ -870,8 +882,6 @@ public class FlatCreateService {
                 title,
                 description);
 
-        var worldIdObj = WorldId.of(worldId).orElseThrow();
-
         // Load world
         WWorld world = worldService
                 .getByWorldId(worldId)
@@ -903,14 +913,129 @@ public class FlatCreateService {
             flatService.deleteById(existingFlat.get().getId());
         }
 
+        // Persist to database
+        return flatService.create(readHexGrid(
+                        world,
+                        layer.getLayerDataId(),
+                        flatId,
+                        sizeX,
+                        sizeZ,
+                        mountX,
+                        mountZ,
+                        TypeUtil.hexVector2(hexQ, hexR),
+                        title,
+                        description,
+                        null,
+                        readRenderedGround(world, sizeX, sizeZ, mountX, mountZ))
+                .flat());
+    }
+
+    /**
+     * Create a flat for a hex that has no ground yet. The heights around the hex are those of the world, so
+     * that its edges can be adapted to them.
+     *
+     * @param epoch the epoch to read the surroundings from
+     * @throws IllegalArgumentException if the hex already has ground
+     */
+    public WFlat createNewHexGridFlat(WWorld world, WLayer layer, String flatId, HexVector2 hex, int epoch) {
+        int gridSize = world.getPublicData().getHexGridSize();
+        int[] center = HexMathUtil.hexToCartesian(hex, gridSize);
+        int sizeX = HexMathUtil.getGridWidth(gridSize) + 2 * HEX_MARGIN;
+        int sizeZ = gridSize + 2 * HEX_MARGIN;
+        GroundSurface surface = new GroundSurface(layerService, world, layer);
+        HexGridContent content = readHexGrid(
+                world,
+                layer.getLayerDataId(),
+                flatId,
+                sizeX,
+                sizeZ,
+                center[0] - sizeX / 2,
+                center[1] - sizeZ / 2,
+                hex,
+                null,
+                null,
+                epoch,
+                surface::findLevel);
+        if (content.groundColumns() > content.columns() * MAX_FOREIGN_GROUND) {
+            throw new IllegalArgumentException("Hex " + hex.getQ() + ";" + hex.getR()
+                    + " already has ground. Only hexes without ground can be created, use ground_edit_blocks or"
+                    + " path_draw to change existing ground");
+        }
+        WFlat flat = content.flat();
+        // The outermost columns are protected, so their heights were not set yet
+        refreshSurroundings(flat, surface);
+        FlatMaterialService.palette(FlatMaterialService.PALETTE_MIMBUS).forEach(flat::setMaterial);
+        flat.setSyncedAt(Instant.now());
+        return flatService.create(flat);
+    }
+
+    /** Read the heights around the hex again, they may have changed since the flat was created. */
+    public void refreshSurroundings(WFlat flat, GroundSurface surface) {
+        byte[] levels = flat.getLevels().clone();
+        for (int x = 0; x < flat.getSizeX(); x++) {
+            for (int z = 0; z < flat.getSizeZ(); z++) {
+                if (flat.getColumn(x, z) == WFlat.MATERIAL_NOT_SET) {
+                    Integer level = surface.findLevel(flat.getMountX() + x, flat.getMountZ() + z);
+                    levels[x + z * flat.getSizeX()] =
+                            (byte) (level == null ? flat.getSeaLevel() - DEFAULT_DEPTH : level.intValue());
+                }
+            }
+        }
+        flat.setLevels(levels);
+    }
+
+    /** Heights of the ground in world coordinates. */
+    @FunctionalInterface
+    private interface GroundHeights {
+
+        /** @return null if there is no ground */
+        Integer findLevel(int x, int z);
+    }
+
+    /** Heights of the chunks as players see them, with the ground of all layers. */
+    private GroundHeights readRenderedGround(WWorld world, int sizeX, int sizeZ, int mountX, int mountZ) {
+        WorldId worldId = WorldId.of(world.getWorldId()).orElseThrow();
+        int chunkSize = world.getPublicData().getChunkSize();
+        Map<String, ChunkData> chunks = new HashMap<>();
+        for (int x = world.getChunkX(mountX); x <= world.getChunkX(mountX + sizeX - 1); x++) {
+            for (int z = world.getChunkZ(mountZ); z <= world.getChunkZ(mountZ + sizeZ - 1); z++) {
+                String chunkKey = TypeUtil.toStringChunkCoord(x, z);
+                chunkService.loadChunkData(worldId, chunkKey, false).ifPresent(chunk -> chunks.put(chunkKey, chunk));
+            }
+        }
+        return (x, z) -> {
+            int level = findGroundLevel(
+                    x, z, chunks.get(TypeUtil.toStringChunkCoord(world.getChunkX(x), world.getChunkZ(z))), chunkSize);
+            return level == -1 ? null : level;
+        };
+    }
+
+    /** A flat that is not stored yet, and how many of the columns of its hex have ground in the world. */
+    private record HexGridContent(WFlat flat, int columns, int groundColumns) {}
+
+    private HexGridContent readHexGrid(
+            WWorld world,
+            String layerDataId,
+            String flatId,
+            int sizeX,
+            int sizeZ,
+            int mountX,
+            int mountZ,
+            HexVector2 hexPosition,
+            String title,
+            String description,
+            Integer epoch,
+            GroundHeights heights) {
+        int gridSize = world.getPublicData().getHexGridSize();
+
         // Get ocean level and block from world
         int oceanLevel = world.getSeaLevel() == null ? 60 : world.getSeaLevel();
         String oceanBlockId = world.getSeaBlockType() == null ? "n:o" : world.getSeaBlockType();
 
         // Build WFlat instance (without persisting yet)
         WFlat flat = WFlat.builder()
-                .worldId(worldId)
-                .layerDataId(layer.getLayerDataId())
+                .worldId(world.getWorldId())
+                .layerDataId(layerDataId)
                 .flatId(flatId)
                 .title(title)
                 .description(description)
@@ -918,48 +1043,22 @@ public class FlatCreateService {
                 .mountZ(mountZ)
                 .seaLevel(oceanLevel)
                 .seaBlockId(oceanBlockId)
-                .hexGrid(TypeUtil.hexVector2(hexQ, hexR))
+                .hexGrid(hexPosition)
+                .epoch(epoch)
                 .build();
 
         // Initialize with size
         flat.initWithSize(sizeX, sizeZ);
-        int chunkSize = world.getPublicData().getChunkSize();
-        int defaultLevel = oceanLevel - 10; // Default level if no blocks found
+        int defaultLevel = oceanLevel - DEFAULT_DEPTH; // Default level if no blocks found
 
         // Calculate hex center in cartesian coordinates
-        de.mhus.nimbus.generated.types.HexVector2 hexPosition = de.mhus.nimbus.generated.types.HexVector2.builder()
-                .q(hexQ)
-                .r(hexR)
-                .build();
         int[] hexCenter = HexMathUtil.hexToCartesian(hexPosition, gridSize);
         int hexCenterX = hexCenter[0];
         int hexCenterZ = hexCenter[1];
 
         log.debug("Hex center in cartesian: ({}, {})", hexCenterX, hexCenterZ);
 
-        // Calculate which chunks are needed for layer import
-        java.util.Set<String> requiredChunkKeys = new java.util.HashSet<>();
-        int minChunkX = world.getChunkX(mountX);
-        int minChunkZ = world.getChunkZ(mountZ);
-        int maxChunkX = world.getChunkX(mountX + sizeX - 1);
-        int maxChunkZ = world.getChunkZ(mountZ + sizeZ - 1);
-
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                requiredChunkKeys.add(TypeUtil.toStringChunkCoord(chunkX, chunkZ));
-            }
-        }
-
-        log.debug("Loading {} chunks for importHexGridFlat", requiredChunkKeys.size());
-
-        // Load all required chunks at once
-        //        java.util.Map<String, LayerChunkData> chunkCache = new java.util.HashMap<>();
-        java.util.Map<String, ChunkData> chunkCache = new java.util.HashMap<>();
-        for (String chunkKey : requiredChunkKeys) {
-            Optional<ChunkData> chunkDataOpt = chunkService.loadChunkData(worldIdObj, chunkKey, false);
-            chunkDataOpt.ifPresent(data -> chunkCache.put(chunkKey, data));
-        }
-
+        boolean[][] ground = new boolean[sizeX][sizeZ];
         int importedColumns = 0;
         int outsideColumns = 0;
         int emptyColumns = 0;
@@ -967,35 +1066,14 @@ public class FlatCreateService {
         // Step 1: Import ALL columns from layer and set material to 255
         for (int localX = 0; localX < sizeX; localX++) {
             for (int localZ = 0; localZ < sizeZ; localZ++) {
-                // Calculate world coordinates
-                int worldX = mountX + localX;
-                int worldZ = mountZ + localZ;
-
-                // Calculate chunk coordinates
-                int chunkX = world.getChunkX(worldX);
-                int chunkZ = world.getChunkZ(worldZ);
-                String chunkKey = TypeUtil.toStringChunkCoord(chunkX, chunkZ);
-
-                // Get chunk from cache
-                ChunkData chunkData = chunkCache.get(chunkKey);
-
-                if (chunkData == null) {
-                    // No chunk data, use default level and material 255
-                    flat.setLevel(localX, localZ, defaultLevel);
-                    flat.setColumn(localX, localZ, 255); // Material 255 (UNKNOWN_NOT_PROTECTED)
-                    emptyColumns++;
-                    continue;
-                }
-
-                // Find highest ground block at this position
-                int groundLevel = findGroundLevel(worldX, worldZ, chunkData, chunkSize);
-
-                if (groundLevel == -1) {
+                Integer groundLevel = heights.findLevel(mountX + localX, mountZ + localZ);
+                if (groundLevel == null) {
                     // No ground block found, use default level
                     flat.setLevel(localX, localZ, defaultLevel);
                     emptyColumns++;
                 } else {
                     flat.setLevel(localX, localZ, groundLevel);
+                    ground[localX][localZ] = true;
                     importedColumns++;
                 }
 
@@ -1004,35 +1082,29 @@ public class FlatCreateService {
             }
         }
 
-        int gapX = (sizeX - HexMathUtil.getGridWidth(gridSize)) / 2;
-        int gapZ = (sizeZ - gridSize) / 2;
-
         // Step 2: Set positions OUTSIDE HexGrid to material 0 (UNKNOWN_PROTECTED)
-        // The hex grid is positioned with a 10-pixel offset to allow for border connections
         log.debug(
                 "Step 2: Setting outside positions to material 0. HexCenter: ({}, {}), gridSize: {}",
                 hexCenterX,
                 hexCenterZ,
                 gridSize);
+        int groundColumns = 0;
         for (int localX = 0; localX < sizeX; localX++) {
             for (int localZ = 0; localZ < sizeZ; localZ++) {
                 // Calculate world coordinates
                 int worldX = mountX + localX;
                 int worldZ = mountZ + localZ;
 
-                // Adjust coordinates for hex grid check: hex is positioned 10 pixels into the flat
-                // to allow for a 10-pixel border on each side for connections
-                int hexCheckX = worldX + gapX;
-                int hexCheckZ = worldZ + gapZ;
-
                 // Check if this position is inside the HexGrid
-                boolean isInHex = HexMathUtil.isPointInHex(
-                        hexCheckX, hexCheckZ, hexCenterX, hexCenterZ, gridSize + HEX_BORDER); // test
+                boolean isInHex =
+                        HexMathUtil.isPointInHex(worldX, worldZ, hexCenterX, hexCenterZ, gridSize + HEX_BORDER); // test
 
                 if (!isInHex) {
                     // Position is outside HexGrid: Set material to 0 (UNKNOWN_PROTECTED)
                     flat.setColumn(localX, localZ, 0); // Material 0 = NOT_SET
                     outsideColumns++;
+                } else if (ground[localX][localZ]) {
+                    groundColumns++;
                 }
             }
         }
@@ -1046,9 +1118,6 @@ public class FlatCreateService {
         // after import, set protection
         flat.setUnknownProtected(true);
 
-        // Persist to database
-        WFlat saved = flatService.create(flat);
-
         log.info(
                 "HexGrid flat import complete: flatId={}, imported={} columns, empty={} columns, outside={} columns, unknownProtected=true",
                 flatId,
@@ -1056,7 +1125,7 @@ public class FlatCreateService {
                 emptyColumns,
                 outsideColumns);
 
-        return saved;
+        return new HexGridContent(flat, sizeX * sizeZ - outsideColumns, groundColumns);
     }
 
     /**

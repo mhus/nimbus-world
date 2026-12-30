@@ -2,7 +2,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -53,6 +55,26 @@ public class SpiderPatternManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Draw branches from the center, e.g. canyons or ridges.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_CENTER_X, "Center relative to the area, default: middle"),
+                FlatParameter.of(PARAM_CENTER_Z, "Center relative to the area, default: middle"),
+                FlatParameter.of(PARAM_BRANCHES, "Main branches, 3 to 12", DEFAULT_BRANCHES),
+                FlatParameter.of(PARAM_LENGTH, "Length of the main branches, from 10", DEFAULT_LENGTH),
+                FlatParameter.of(
+                        PARAM_HEIGHT_DELTA, "Change of the height, negative digs, -50 to 50", DEFAULT_HEIGHT_DELTA),
+                FlatParameter.of(PARAM_SUB_BRANCHES, "Branches of each branch, 0 to 5", DEFAULT_SUB_BRANCHES),
+                FlatParameter.of(PARAM_RECURSION_DEPTH, "1 to 4", DEFAULT_RECURSION_DEPTH),
+                FlatParameter.of(PARAM_MATERIAL, "Material id of the flat for the branches, default: unchanged"),
+                FlatParameter.seed());
     }
 
     @Override

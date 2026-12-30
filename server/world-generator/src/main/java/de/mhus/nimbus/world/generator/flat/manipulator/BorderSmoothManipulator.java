@@ -1,7 +1,9 @@
 package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -33,6 +35,19 @@ public class BorderSmoothManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Smooth the border of the rectangle towards its outermost blocks. For the edges of a hex use hex-edge-blend.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_DEPTH, "Blocks from the border", DEFAULT_DEPTH),
+                FlatParameter.of(PARAM_STRENGTH, "0.0 to 1.0", DEFAULT_STRENGTH),
+                FlatParameter.of(PARAM_CORNER_DEPTH, "Additional blocks at the corners", DEFAULT_CORNER_DEPTH));
     }
 
     @Override

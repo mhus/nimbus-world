@@ -2,7 +2,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +48,24 @@ public class CraterManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Dig a round crater with a raised rim.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_CENTER_X, "Center relative to the area, default: middle"),
+                FlatParameter.of(PARAM_CENTER_Z, "Center relative to the area, default: middle"),
+                FlatParameter.of(PARAM_OUTER_RADIUS, "Radius of the rim, from 5", DEFAULT_OUTER_RADIUS),
+                FlatParameter.of(PARAM_INNER_RADIUS, "Radius of the depression, from 3", DEFAULT_INNER_RADIUS),
+                FlatParameter.of(PARAM_RIM_HEIGHT, "Height of the rim, 5 to 50", DEFAULT_RIM_HEIGHT),
+                FlatParameter.of(PARAM_DEPTH, "Depth, 5 to 50", DEFAULT_DEPTH),
+                FlatParameter.of(PARAM_SMALL_CRATERS, "Small craters inside, 0 to 20", DEFAULT_SMALL_CRATERS),
+                FlatParameter.seed());
     }
 
     @Override

@@ -34,6 +34,9 @@ public class WLayerTerrainChange implements Identifiable {
     @Indexed
     private String commitId;
 
+    /** Program that wrote the terrain, e.g. the export of a flat, null for changes that users made themselves. */
+    private String source;
+
     private String chunkKey;
 
     private int blockCount;
@@ -42,6 +45,12 @@ public class WLayerTerrainChange implements Identifiable {
 
     /** Compressed JSON of the {@link TerrainBlockChange}s, in the format of the terrain itself. */
     private byte[] data;
+
+    /** World x and z of each changed column, one after the other. */
+    private int[] columns;
+
+    /** True if the commit is too old to be undone. Then only the columns are still known. */
+    private boolean outdated;
 
     private Instant createdAt;
 }

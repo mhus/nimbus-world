@@ -13,7 +13,7 @@ import de.mhus.nimbus.world.shared.generator.WFlatService;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.LayerType;
-import de.mhus.nimbus.world.shared.layer.WDirtyChunkService;
+import de.mhus.nimbus.world.shared.layer.TerrainCommitService;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
@@ -47,9 +47,11 @@ public class FlatExportService {
     private final WFlatService flatService;
     private final WLayerService layerService;
     private final WWorldService worldService;
-    private final WDirtyChunkService dirtyChunkService;
+    private final TerrainCommitService commitService;
     private final WBlockTypeService blockTypeService;
     private final WChunkService chunkService;
+
+    private static final String[] NO_EXTRA_BLOCKS = new String[256];
 
     // Check all 8 neighbors
     static final int[][] SIBLING_OFFSETS = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}};
@@ -57,7 +59,7 @@ public class FlatExportService {
     // Block type ids that represent water and must not be used as the surface block of a NOT_SET column.
     private static final Set<String> WATER_BLOCK_TYPE_IDS = Set.of("n:o", "n:w", "5000", "w:5000");
 
-    private static boolean isWaterBlockTypeId(String blockTypeId) {
+    static boolean isWaterBlockTypeId(String blockTypeId) {
         return WATER_BLOCK_TYPE_IDS.contains(blockTypeId);
     }
 
@@ -87,7 +89,6 @@ public class FlatExportService {
                 .findById(flatId)
                 .orElseThrow(() -> new IllegalArgumentException("Flat not found: " + flatId));
 
-        WorldId worldIdObj = WorldId.of(worldId).orElseThrow();
         // Load world
         WWorld world = worldService
                 .getByWorldId(worldId)
@@ -103,7 +104,37 @@ public class FlatExportService {
             throw new IllegalArgumentException("Layer must be of type GROUND, but is: " + layer.getLayerType());
         }
 
-        world.getPublicData().getChunkSize();
+        int[] columns = new int[2];
+        TerrainCommitService.CommitResult written = commitService.commit(layer, sourceOf(flat), () -> {
+            Calculation calculation = calculate(flat, world, layer, smoothCorners);
+            columns[0] = calculation.exportedColumns();
+            columns[1] = calculation.skippedColumns();
+            return calculation.chunks();
+        });
+
+        log.info(
+                "Export complete: flatId={}, exported={} columns, skipped={} columns, modified={} chunks",
+                flatId,
+                columns[0],
+                columns[1],
+                written.chunks());
+
+        return columns[0];
+    }
+
+    /** Marks the changes of the terrain that come from a flat, they are not the work of a user. */
+    public static String sourceOf(WFlat flat) {
+        return "flat:" + flat.getFlatId();
+    }
+
+    /** Content of all chunks below a flat after its export. */
+    public record Calculation(Map<String, LayerChunkData> chunks, int exportedColumns, int skippedColumns) {}
+
+    /** Calculate the export of a flat into a GROUND layer without writing anything. */
+    public Calculation calculate(WFlat flat, WWorld world, WLayer layer, boolean smoothCorners) {
+        String flatId = flat.getFlatId();
+        String worldId = world.getWorldId();
+        WorldId worldIdObj = WorldId.of(worldId).orElseThrow();
         String layerDataId = layer.getLayerDataId();
 
         // Map to store modified chunks: chunkKey -> LayerChunkData
@@ -149,6 +180,7 @@ public class FlatExportService {
                     // Try to load existing chunk
                     Optional<LayerChunkData> existing = layerService.loadTerrainChunk(worldId, layerDataId, key);
                     if (existing.isPresent()) {
+                        removeExportedColumns(existing.get(), flat);
                         return existing.get();
                     } else {
                         // Create new chunk
@@ -159,8 +191,8 @@ public class FlatExportService {
                                 .build();
                     }
                 });
-                Optional<ChunkData> chunkDataOpt = blockChunks.computeIfAbsent(
-                        chunkKey, key -> chunkService.loadChunkData(worldIdObj, key, false));
+                Optional<ChunkData> chunkDataOpt =
+                        blockChunks.computeIfAbsent(chunkKey, key -> loadChunk(flat, worldIdObj, key));
                 ChunkData chunkData = chunkDataOpt.orElseGet(
                         () -> ChunkData.builder().blocks(new ArrayList<>()).build());
 
@@ -204,9 +236,6 @@ public class FlatExportService {
                     continue;
                 }
 
-                // Delete all existing blocks at this column
-                deleteColumnBlocks(layerChunkData, worldX, worldZ);
-
                 // Find lowest sibling level to avoid holes
                 int lowestSiblingLevel =
                         findLowestSiblingLevel(flat, localX, localZ, chunkData, world, blockChunks, worldIdObj);
@@ -248,28 +277,13 @@ public class FlatExportService {
             }
         }
 
-        // Save all modified chunks
-        for (Map.Entry<String, LayerChunkData> entry : modifiedChunks.entrySet()) {
-            String chunkKey = entry.getKey();
-            LayerChunkData chunkData = entry.getValue();
-            layerService.saveTerrainChunk(worldId, layerDataId, chunkKey, chunkData);
-        }
+        return new Calculation(modifiedChunks, exportedColumns, skippedColumns);
+    }
 
-        // Mark all modified chunks as dirty for regeneration
-        if (!modifiedChunks.isEmpty()) {
-            List<String> chunkKeys = new ArrayList<>(modifiedChunks.keySet());
-            dirtyChunkService.markChunksDirty(worldId, chunkKeys, "Flat export: " + flatId);
-            log.info("Marked {} chunks as dirty for regeneration", chunkKeys.size());
-        }
-
-        log.info(
-                "Export complete: flatId={}, exported={} columns, skipped={} columns, modified={} chunks",
-                flatId,
-                exportedColumns,
-                skippedColumns,
-                modifiedChunks.size());
-
-        return exportedColumns;
+    private Optional<ChunkData> loadChunk(WFlat flat, WorldId worldId, String chunkKey) {
+        return flat.getEpoch() == null
+                ? chunkService.loadChunkData(worldId, chunkKey, false)
+                : chunkService.loadChunkData(worldId, chunkKey, false, flat.getEpoch());
     }
 
     private boolean isOneAroundSet(WFlat flat, int localX, int localZ) {
@@ -303,6 +317,12 @@ public class FlatExportService {
             String worldId,
             Map<String, Optional<ChunkData>> blockChunks,
             WorldId worldIdObj) {
+        if (findGroundBlockType(chunkData, worldX, worldZ, worldId) == null
+                && getBlocksAtLevel(layerChunkData, worldX, worldZ).isEmpty()) {
+            // Nothing is there, so there is no side to close
+            return;
+        }
+
         // Determine existing level: prefer flat level (from edge blending/filling) over stale chunk data
         String topBlockDefString = null;
         int existingLevel = -1;
@@ -311,9 +331,16 @@ public class FlatExportService {
         int flatLevel = flat.getLevelRobust(localX, localZ);
         if (flatLevel > 0) {
             existingLevel = flatLevel;
-            topBlockDefString = flat.getMaterial(FlatMaterialService.BEDROCK) != null
-                    ? flat.getMaterial(FlatMaterialService.BEDROCK).getBlockDef()
-                    : "n:b";
+            // The side becomes visible if the flat is lower, so it has to look like the ground above it
+            topBlockDefString = findBlockType(layerChunkData, worldX, flatLevel, worldZ);
+            if (topBlockDefString == null) {
+                topBlockDefString = findGroundBlockType(chunkData, worldX, worldZ, worldId);
+            }
+            if (topBlockDefString == null) {
+                topBlockDefString = flat.getMaterial(FlatMaterialService.BEDROCK) != null
+                        ? flat.getMaterial(FlatMaterialService.BEDROCK).getBlockDef()
+                        : "n:b";
+            }
         }
 
         // Fallback: check chunk data for existing GROUND blocks
@@ -407,6 +434,37 @@ public class FlatExportService {
         }
     }
 
+    /** Block type and status of a block in the layer, null if there is none. */
+    private static String findBlockType(LayerChunkData chunkData, int worldX, int y, int worldZ) {
+        return chunkData.getBlocks().stream()
+                .map(LayerBlock::getBlock)
+                .filter(block -> block != null && block.getPosition() != null)
+                .filter(block -> block.getPosition().getX() == worldX
+                        && block.getPosition().getY() == y
+                        && block.getPosition().getZ() == worldZ)
+                .map(FlatExportService::toBlockDef)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** Block type with the status, unless it is the default. */
+    static String toBlockDef(Block block) {
+        return block.getBlockTypeId() + (BlockUtil.isStatusDefault(block.getStatus()) ? "" : "@s:" + block.getStatus());
+    }
+
+    /** Block type and status of the ground surface, null if there is no ground. */
+    private String findGroundBlockType(ChunkData chunkData, int worldX, int worldZ, String worldId) {
+        int level = findHighestGroundBlockAtPosition(chunkData, worldX, worldZ, worldId);
+        return chunkData.getBlocks().stream()
+                .filter(block -> block != null && block.getPosition() != null)
+                .filter(block -> block.getPosition().getX() == worldX
+                        && block.getPosition().getY() == level
+                        && block.getPosition().getZ() == worldZ)
+                .map(FlatExportService::toBlockDef)
+                .findFirst()
+                .orElse(null);
+    }
+
     /**
      * Get block definition string at a specific position.
      */
@@ -475,18 +533,25 @@ public class FlatExportService {
         return result;
     }
 
-    /**
-     * Delete all blocks in a column (at specific X,Z for all Y levels).
-     */
-    private void deleteColumnBlocks(LayerChunkData chunkData, int worldX, int worldZ) {
+    /** Remove the blocks of all columns that are written again, in one pass over the chunk. */
+    private static void removeExportedColumns(LayerChunkData chunkData, WFlat flat) {
         chunkData.getBlocks().removeIf(layerBlock -> {
             Block block = layerBlock.getBlock();
-            if (block == null || block.getPosition() == null) {
-                return false;
-            }
-            Vector3Int pos = block.getPosition();
-            return pos.getX() == worldX && pos.getZ() == worldZ;
+            return block != null
+                    && block.getPosition() != null
+                    && isExported(
+                            flat,
+                            block.getPosition().getX() - flat.getMountX(),
+                            block.getPosition().getZ() - flat.getMountZ());
         });
+    }
+
+    private static boolean isExported(WFlat flat, int localX, int localZ) {
+        int column = flat.getColumnRobust(localX, localZ);
+        return column != WFlat.MATERIAL_OUT_OF_BOUND
+                && column != WFlat.MATERIAL_NOT_SET
+                && column != WFlat.MATERIAL_NOT_SET_MUTABLE
+                && (flat.getMaterial(column) != null || flat.getMaterial(FlatMaterialService.BEDROCK) != null);
     }
 
     /**
@@ -537,8 +602,8 @@ public class FlatExportService {
                         // Flat has no level - fall back to chunk data
                         int worldNX = flat.getMountX() + neighborX;
                         int worldNZ = flat.getMountZ() + neighborZ;
-                        int existingLevel =
-                                findHighestBlockAtPositionCrossChunk(worldNX, worldNZ, world, blockChunks, worldIdObj);
+                        int existingLevel = findHighestBlockAtPositionCrossChunk(
+                                flat, worldNX, worldNZ, world, blockChunks, worldIdObj);
                         if (existingLevel != -1 && existingLevel < lowestLevel) {
                             lowestLevel = existingLevel;
                             foundSibling = true;
@@ -550,7 +615,7 @@ public class FlatExportService {
                 int worldX = flat.getMountX() + neighborX;
                 int worldZ = flat.getMountZ() + neighborZ;
                 int existingLevel =
-                        findHighestBlockAtPositionCrossChunk(worldX, worldZ, world, blockChunks, worldIdObj);
+                        findHighestBlockAtPositionCrossChunk(flat, worldX, worldZ, world, blockChunks, worldIdObj);
                 if (existingLevel != -1 && existingLevel < lowestLevel) {
                     lowestLevel = existingLevel;
                     foundSibling = true;
@@ -568,13 +633,18 @@ public class FlatExportService {
      * @return Highest Y coordinate, or -1 if no block found
      */
     private int findHighestBlockAtPositionCrossChunk(
-            int worldX, int worldZ, WWorld world, Map<String, Optional<ChunkData>> blockChunks, WorldId worldIdObj) {
+            WFlat flat,
+            int worldX,
+            int worldZ,
+            WWorld world,
+            Map<String, Optional<ChunkData>> blockChunks,
+            WorldId worldIdObj) {
         int chunkX = world.getChunkX(worldX);
         int chunkZ = world.getChunkZ(worldZ);
         String chunkKey = TypeUtil.toStringChunkCoord(chunkX, chunkZ);
 
         Optional<ChunkData> chunkDataOpt =
-                blockChunks.computeIfAbsent(chunkKey, key -> chunkService.loadChunkData(worldIdObj, key, false));
+                blockChunks.computeIfAbsent(chunkKey, key -> loadChunk(flat, worldIdObj, key));
 
         if (chunkDataOpt.isEmpty()) {
             return -1;
@@ -651,7 +721,7 @@ public class FlatExportService {
             int localZ,
             Map<String, String[]> extraBlocksCache) {
         // Get extra blocks for this column
-        String[] extraBlocks = flat.getExtraBlocksForColumn(worldX - flat.getMountX(), worldZ - flat.getMountZ());
+        String[] extraBlocks = extraBlocksCache.getOrDefault(localX + "/" + localZ, NO_EXTRA_BLOCKS);
 
         // Fill from level down to lowestSiblingLevel (or level if lower than all siblings)
         // do not start at level, start at 255 - there could be extra blocks above

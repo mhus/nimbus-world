@@ -28,6 +28,7 @@ import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -74,6 +75,7 @@ class GroundUndoIntegrationTest {
         WLayerTerrainChangeService.class,
         LayerWriteLock.class,
         GroundEditService.class,
+        TerrainCommitService.class,
         EditDraftService.class,
         WEditCacheService.class,
         WEditCacheDirtyService.class,
@@ -124,6 +126,9 @@ class GroundUndoIntegrationTest {
 
     @Autowired
     private GroundEditService service;
+
+    @Autowired
+    private TerrainCommitService commitService;
 
     @Autowired
     private EditDraftService draftService;
@@ -219,6 +224,68 @@ class GroundUndoIntegrationTest {
     }
 
     @Test
+    void replacesChunksAsOneCommit() {
+        Set<LayerBlock> original = ground();
+        WLayer layer = service.requireGroundLayer(WORLD, LAYER, 0);
+        Map<String, LayerChunkData> chunks = Map.of(
+                "0:0", chunk(block(1, 60, 1, "sand"), block(1, 59, 1, "sand")),
+                "1:0", chunk(block(16, 60, 1, "grass")));
+
+        assertThat(commitService.preview(layer, chunks).result())
+                .isEqualTo(new TerrainCommitService.CommitResult(3, 1));
+        assertThat(ground()).isEqualTo(original);
+        assertThat(commitService.commit(layer, "flat:a", () -> chunks))
+                .isEqualTo(new TerrainCommitService.CommitResult(3, 1));
+
+        assertThat(types())
+                .containsOnlyKeys(position(1, 60, 1), position(1, 59, 1), position(16, 60, 1))
+                .containsEntry(position(1, 60, 1), "sand");
+        assertThat(commitService.commit(layer, "flat:a", () -> chunks).blocks()).isZero();
+        assertThat(undo(false).restored()).isEqualTo(3);
+        assertThat(ground()).isEqualTo(original);
+    }
+
+    @Test
+    void remembersTheColumnsThatUsersChanged() {
+        Instant start = Instant.now().minusSeconds(1);
+        Bounds area = new Bounds(0, 0, 0, 100, 0, 100);
+        WLayer layer = service.requireGroundLayer(WORLD, LAYER, 0);
+        set(position(1, 60, 1), "curb");
+        commit();
+        commitService.commit(layer, "flat:a", () -> Map.of("1:0", chunk(block(16, 60, 1, "sand"))));
+        var expected = Set.of(new WLayerTerrainChangeService.TerrainColumn(1, 1));
+
+        assertThat(changeService.findChangedColumns(DATA, start, area))
+                .isEqualTo(new WLayerTerrainChangeService.ChangedColumns(expected, 1));
+        assertThat(changeService
+                        .findChangedColumns(DATA, start, new Bounds(50, 0, 0, 100, 0, 100))
+                        .columns())
+                .isEmpty();
+        assertThat(changeService.findChangedColumns(DATA, Instant.now(), area).columns())
+                .isEmpty();
+
+        for (int i = 0; i < WLayerTerrainChangeService.MAX_COMMITS_PER_LAYER; i++) {
+            String type = "type" + i;
+            commitService.commit(layer, "flat:a", () -> Map.of("1:0", chunk(block(16, 60, 1, type))));
+        }
+        // Too old to be undone, but still known
+        assertThat(changeService.findCommits(DATA)).hasSize(WLayerTerrainChangeService.MAX_COMMITS_PER_LAYER);
+        assertThat(changeService.findChangedColumns(DATA, start, area).columns())
+                .isEqualTo(expected);
+    }
+
+    @Test
+    void doesNotReplaceBlocksBelowADraft() {
+        WLayer layer = service.requireGroundLayer(WORLD, LAYER, 0);
+        set(position(1, 60, 1), "curb");
+
+        assertThatThrownBy(() -> commitService.commit(layer, "flat:a", () -> Map.of("0:0", chunk())))
+                .hasMessageContaining("Uncommitted blocks");
+        assertThat(types()).containsEntry(position(1, 60, 1), "grass");
+        assertThat(changeService.findCommits(DATA)).isEmpty();
+    }
+
+    @Test
     void refusesToUndoBelowADraft() {
         set(position(1, 60, 1), "road");
         commit();
@@ -302,11 +369,15 @@ class GroundUndoIntegrationTest {
     }
 
     private void save(String chunkKey, Block... blocks) {
+        layerService.saveTerrainChunk(WORLD, DATA, chunkKey, chunk(blocks));
+    }
+
+    private static LayerChunkData chunk(Block... blocks) {
         LayerChunkData data = new LayerChunkData();
         data.setBlocks(Stream.of(blocks)
                 .map(block -> LayerBlock.builder().block(block).build())
                 .toList());
-        layerService.saveTerrainChunk(WORLD, DATA, chunkKey, data);
+        return data;
     }
 
     private Set<LayerBlock> ground() {

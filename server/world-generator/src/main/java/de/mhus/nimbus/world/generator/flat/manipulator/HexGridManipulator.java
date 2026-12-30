@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatManipulatorService;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.generator.flat.hexgrid.BuilderContext;
 import de.mhus.nimbus.world.generator.flat.hexgrid.HexGridBuilder;
 import de.mhus.nimbus.world.generator.flat.hexgrid.HexGridBuilderService;
@@ -72,10 +73,26 @@ public class HexGridManipulator implements FlatManipulator {
     }
 
     @Override
+    public String getDescription() {
+        return "Create the terrain that is configured at the hex grid of this position, with its own seed.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(FlatParameter.of(
+                "step",
+                "GROUND, BLENDER, TERRAIN, FILLER or ALL. BLENDER and ALL also change the flats of the neighbors",
+                "ALL"));
+    }
+
+    @Override
+    public boolean isStepwise() {
+        return false;
+    }
+
+    @Override
     public void manipulate(WFlat flat, int x, int z, int sizeX, int sizeZ, Map<String, String> parameters) {
         log.info("Starting hex-grid manipulation: flat={}, parameters={}", flat.getFlatId(), parameters);
-
-        WWorld world = worldService.getByWorldId(flat.getWorldId()).orElseThrow();
 
         String stepStr =
                 parameters.getOrDefault("step", "ALL").toUpperCase(Locale.ROOT).trim();
@@ -86,6 +103,12 @@ public class HexGridManipulator implements FlatManipulator {
         if (hexGrid == null) {
             throw new IllegalStateException("No hex grid found for flat: " + flat.getFlatId());
         }
+        build(flat, hexGrid, step);
+    }
+
+    /** Run the builders for a hex grid, which does not have to be a stored one. */
+    void build(WFlat flat, WHexGrid hexGrid, HexGridBuilderService.STEP step) {
+        WWorld world = worldService.getByWorldId(flat.getWorldId()).orElseThrow();
 
         // Load neighbor grids
         Map<WHexGrid.EDGE, WHexGrid> neighborGrids = loadNeighborGrids(hexGrid, flat.getWorldId());

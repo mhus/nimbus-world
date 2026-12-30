@@ -3,7 +3,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatMaterialService;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -51,6 +53,24 @@ public class IslandsManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Replace the terrain by a main island in the middle with smaller ones around it. Only raises the terrain, grass above the sea and sand below.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_MAIN_ISLAND_SIZE, "Radius of the main island, from 10", DEFAULT_MAIN_SIZE),
+                FlatParameter.of(PARAM_MAIN_ISLAND_HEIGHT, "Height above the sea, 5 to 100", DEFAULT_MAIN_HEIGHT),
+                FlatParameter.of(PARAM_SMALL_ISLANDS, "Number of small islands, 3 to 20", DEFAULT_SMALL_COUNT),
+                FlatParameter.of(PARAM_SMALL_ISLAND_MIN_RADIUS, "Minimum radius, from 3", DEFAULT_SMALL_MIN_RADIUS),
+                FlatParameter.of(PARAM_SMALL_ISLAND_MAX_RADIUS, "Maximum radius", DEFAULT_SMALL_MAX_RADIUS),
+                FlatParameter.of(PARAM_SCATTER_DISTANCE, "Distance of the small islands", DEFAULT_SCATTER_DISTANCE),
+                FlatParameter.of(PARAM_UNDERWATER, "true for mountains below the sea", "false"),
+                FlatParameter.seed());
     }
 
     @Override
@@ -131,7 +151,7 @@ public class IslandsManipulator implements FlatManipulator {
         }
 
         // Apply random variation for natural texture
-        painter.setPainter(FlatPainter.RANDOM_MODIFIER);
+        painter.setPainter(FlatPainter.randomModifier(random));
         painter.fillRectangle(x, z, x + sizeX - 1, z + sizeZ - 1, RANDOM_VARIATION);
 
         // Smooth for natural appearance

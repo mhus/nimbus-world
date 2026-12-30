@@ -2,7 +2,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -47,6 +49,22 @@ public class MountainManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Raise a mountain range with branches.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_PEAK_HEIGHT, "Height above the base, 10 to 150", DEFAULT_PEAK_HEIGHT),
+                FlatParameter.of(PARAM_BASE_HEIGHT, "Height of the base", DEFAULT_BASE_HEIGHT),
+                FlatParameter.of(PARAM_BRANCHES, "Branches, 1 to 5", DEFAULT_BRANCHES),
+                FlatParameter.of(PARAM_ROUGHNESS, "Variation of the height, 0.0 to 1.0", DEFAULT_ROUGHNESS),
+                FlatParameter.of(PARAM_DIRECTION, "center, corner, left-right or top-bottom", DEFAULT_DIRECTION),
+                FlatParameter.seed());
     }
 
     @Override

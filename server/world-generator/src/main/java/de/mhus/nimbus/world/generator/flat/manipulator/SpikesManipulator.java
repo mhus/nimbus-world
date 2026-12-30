@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.composer.point.SpikesPoint;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +44,26 @@ public class SpikesManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Scatter rock spikes.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of("density", "LOW, MEDIUM or HIGH"),
+                FlatParameter.of("amount", "FEW, NORMAL or MANY"),
+                FlatParameter.of("minHeight", "Minimum height", DEFAULT_MIN_HEIGHT),
+                FlatParameter.of("maxHeight", "Maximum height", DEFAULT_MAX_HEIGHT),
+                FlatParameter.of("minWidth", "Minimum width", DEFAULT_MIN_WIDTH),
+                FlatParameter.of("maxWidth", "Maximum width", DEFAULT_MAX_WIDTH),
+                FlatParameter.of("baseHeight", "Height of the base", DEFAULT_BASE_HEIGHT),
+                FlatParameter.of("taperFactor", "0.0 to 1.0", DEFAULT_TAPER_FACTOR),
+                FlatParameter.of("material", "Material id of the flat, default: unchanged"),
+                FlatParameter.seed());
     }
 
     @Override

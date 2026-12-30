@@ -3,7 +3,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatMaterialService;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -35,6 +37,8 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class LakesManipulator implements FlatManipulator {
 
+    private static final String DEFAULT_WATER = "n:w";
+
     public static final String NAME = "lakes";
     public static final String PARAM_MAIN_LAKE_RADIUS = "mainLakeRadius";
     public static final String PARAM_MAIN_LAKE_DEPTH = "mainLakeDepth";
@@ -54,6 +58,23 @@ public class LakesManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Dig a lake in the middle and smaller ones around it, with water. Lakes start at the lowest point of their area and are skipped below the sea level.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_MAIN_LAKE_RADIUS, "Radius of the main lake, from 10", DEFAULT_MAIN_RADIUS),
+                FlatParameter.of(PARAM_MAIN_LAKE_DEPTH, "Depth, 5 to 50", DEFAULT_MAIN_DEPTH),
+                FlatParameter.of(PARAM_SMALL_LAKES, "Number of small lakes, 2 to 15", DEFAULT_SMALL_COUNT),
+                FlatParameter.of(PARAM_SMALL_LAKE_MIN_RADIUS, "Minimum radius, from 5", DEFAULT_SMALL_MIN_RADIUS),
+                FlatParameter.of(PARAM_SMALL_LAKE_MAX_RADIUS, "Maximum radius", DEFAULT_SMALL_MAX_RADIUS),
+                FlatParameter.of(PARAM_SCATTER_DISTANCE, "Distance of the small lakes", DEFAULT_SCATTER_DISTANCE),
+                FlatParameter.seed());
     }
 
     @Override
@@ -232,6 +253,9 @@ public class LakesManipulator implements FlatManipulator {
             }
         }
 
+        WFlat.MaterialDefinition waterMaterial = flat.getMaterial(FlatMaterialService.WATER);
+        String water = waterMaterial == null ? DEFAULT_WATER : waterMaterial.getBlockDef();
+
         // Step 4: Place water extra blocks one level below water surface
         for (int dz = -radius; dz <= radius; dz++) {
             for (int dx = -radius; dx <= radius; dx++) {
@@ -250,7 +274,7 @@ public class LakesManipulator implements FlatManipulator {
                     int currentLevel = flat.getLevel(xi, zi);
                     if (currentLevel < waterSurfaceLevel) {
                         // Place water extra block at water surface level
-                        flat.setExtraBlock(xi, zi, waterSurfaceLevel, "WATER");
+                        flat.setExtraBlock(xi, waterSurfaceLevel, zi, water);
                     }
                 }
             }

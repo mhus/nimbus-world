@@ -702,7 +702,7 @@ public class WEditCacheDirtyService {
             chunkData.setBlocks(newBlocks);
 
             // Recorded first, so that a commit that fails halfway can be undone
-            terrainChangeService.record(worldId, layerDataId, commitId, chunkKey, changes);
+            terrainChangeService.record(worldId, layerDataId, commitId, null, chunkKey, changes);
 
             // Save terrain chunk data
             layerService.saveTerrainChunk(worldId, layerDataId, chunkKey, chunkData);

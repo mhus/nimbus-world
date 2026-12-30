@@ -1,14 +1,19 @@
 package de.mhus.nimbus.world.generator.flat.manipulator;
 
+import de.mhus.nimbus.shared.utils.CastUtil;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatManipulatorService;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Component;
@@ -59,6 +64,42 @@ public class CompositionManipulator implements FlatManipulator {
     }
 
     @Override
+    public String getDescription() {
+        return "Run several operations one after the other on the same area. Their parameters are passed as <operation>.<parameter>.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(
+                        PARAM_PRESET, "volcanic-island, mountain-valley, archipelago, lunar or custom", DEFAULT_PRESET),
+                FlatParameter.of(PARAM_STEPS, "Names of the operations for preset custom, separated by commas"),
+                FlatParameter.seed());
+    }
+
+    @Override
+    public boolean acceptsOtherParameters() {
+        return true;
+    }
+
+    @Override
+    public void requireKnownParameters(Set<String> names) {
+        for (String name : names) {
+            if (getParameters().stream().anyMatch(parameter -> parameter.name().equals(name))) {
+                continue;
+            }
+            String operation = StringUtils.substringBefore(name, ".");
+            String parameter = StringUtils.substringAfter(name, ".");
+            manipulatorService
+                    .findManipulator(operation)
+                    .filter(manipulator -> !parameter.isEmpty())
+                    .orElseThrow(() -> new IllegalArgumentException("Unknown parameter " + name + " of " + NAME
+                            + ". Use <operation>.<parameter>, e.g. islands.mainIslandSize"))
+                    .requireKnownParameters(Set.of(parameter));
+        }
+    }
+
+    @Override
     public void manipulate(WFlat flat, int x, int z, int sizeX, int sizeZ, Map<String, String> parameters) {
         log.debug("Starting composition manipulation: region=({},{},{},{})", x, z, sizeX, sizeZ);
 
@@ -73,36 +114,22 @@ public class CompositionManipulator implements FlatManipulator {
 
         log.info("Executing composition: preset={}, steps={}", preset, steps);
 
-        // Execute each manipulator
-        int successCount = 0;
-        int failureCount = 0;
-
+        Random seeds = parameters.containsKey(FlatParameter.SEED)
+                ? new Random(CastUtil.tolong(parameters.get(FlatParameter.SEED), 0))
+                : new Random();
         for (String manipulatorName : steps) {
-            log.debug("Executing composition step: {}", manipulatorName);
-
-            try {
-                // Extract sub-parameters for this manipulator
-                Map<String, String> subParams = extractSubParameters(parameters, manipulatorName);
-
-                // Execute manipulator via service (includes validation)
-                manipulatorService.executeManipulator(manipulatorName, flat, x, z, sizeX, sizeZ, subParams);
-
-                successCount++;
-                log.debug("Composition step completed: {}", manipulatorName);
-
-            } catch (IllegalArgumentException e) {
-                failureCount++;
-                log.warn("Composition step failed: {}, error: {}", manipulatorName, e.getMessage());
-                // Continue with next step even if one fails
+            if (manipulatorService
+                    .findManipulator(manipulatorName)
+                    .filter(manipulator -> !manipulator.isStepwise())
+                    .isPresent()) {
+                throw new IllegalArgumentException(manipulatorName + " can not be part of a composition");
             }
+            Map<String, String> subParams = extractSubParameters(parameters, manipulatorName);
+            subParams.putIfAbsent(FlatParameter.SEED, String.valueOf(seeds.nextInt(1_000_000)));
+            manipulatorService.executeManipulator(manipulatorName, flat, x, z, sizeX, sizeZ, subParams);
         }
 
-        log.info(
-                "Composition manipulation completed: preset={}, steps={}, successful={}, failures={}",
-                preset,
-                steps,
-                successCount,
-                failureCount);
+        log.info("Composition manipulation completed: preset={}, steps={}", preset, steps);
     }
 
     /**

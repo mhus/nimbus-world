@@ -4,7 +4,9 @@ import de.mhus.nimbus.shared.utils.CastUtil;
 import de.mhus.nimbus.shared.utils.FastNoiseLite;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatMaterialService;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -43,6 +45,26 @@ public class HillyTerrainManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Replace the terrain by hills, grass above the sea and sand below.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_BASE_HEIGHT, "Mean height", DEFAULT_BASE_HEIGHT),
+                FlatParameter.of(
+                        PARAM_HILL_HEIGHT, "Maximum difference to the mean height, up to 128", DEFAULT_HILL_HEIGHT),
+                FlatParameter.of(PARAM_FREQUENCY, "Higher values give narrower hills", "1.0"),
+                FlatParameter.seed());
+    }
+
+    @Override
+    public boolean isReplacing() {
+        return true;
     }
 
     @Override

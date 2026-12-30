@@ -2,7 +2,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +43,22 @@ public class SharpPeakManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Raise a pointed mountain. Starts at the height of its center and never lowers the terrain.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_CENTER_X, "Center relative to the area, default: middle"),
+                FlatParameter.of(PARAM_CENTER_Z, "Center relative to the area, default: middle"),
+                FlatParameter.of(PARAM_RADIUS, "Radius, from 5 to half of the area", DEFAULT_RADIUS),
+                FlatParameter.of(PARAM_HEIGHT, "Height above the center, 10 to 150", DEFAULT_HEIGHT),
+                FlatParameter.of(PARAM_STEEPNESS, "1.0 to 5.0", DEFAULT_STEEPNESS),
+                FlatParameter.seed());
     }
 
     @Override

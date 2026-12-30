@@ -1,8 +1,11 @@
 package de.mhus.nimbus.world.generator.flat.manipulator;
 
+import de.mhus.nimbus.shared.utils.CastUtil;
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +39,20 @@ public class WaterSoftenManipulator implements FlatManipulator {
     }
 
     @Override
+    public String getDescription() {
+        return "Clear up the shore: columns next to water are dug down to the bottom of the world or almost. Use soften for a smooth beach.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_PASSES, "1 to 8", DEFAULT_PASSES),
+                FlatParameter.of(PARAM_WATER_THRESHOLD, "Height that counts as water, default: sea level"),
+                FlatParameter.of(PARAM_PROBABILITY, "2 to 20, higher values keep fewer columns", DEFAULT_PROBABILITY),
+                FlatParameter.seed());
+    }
+
+    @Override
     public void manipulate(WFlat flat, int x, int z, int sizeX, int sizeZ, Map<String, String> parameters) {
         log.debug("Starting water soften manipulation: region=({},{},{},{})", x, z, sizeX, sizeZ);
 
@@ -50,7 +67,7 @@ public class WaterSoftenManipulator implements FlatManipulator {
         probability = Math.max(2, Math.min(20, probability));
 
         // Initialize random generator
-        Random random = new Random();
+        Random random = new Random(CastUtil.tolong(parameters.get(FlatParameter.SEED), System.currentTimeMillis()));
 
         // 4-pass raster smoothing with offsets
         // Similar to SoftenRaster but with water-specific logic

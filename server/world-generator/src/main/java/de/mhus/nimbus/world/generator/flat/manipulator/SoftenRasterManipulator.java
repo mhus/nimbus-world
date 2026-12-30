@@ -1,7 +1,9 @@
 package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -30,6 +32,18 @@ public class SoftenRasterManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Smooth the terrain in several fast passes.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_PASSES, "1 to 8", DEFAULT_PASSES),
+                FlatParameter.of(PARAM_FACTOR, "Strength per pass, 0.0 to 1.0", DEFAULT_FACTOR));
     }
 
     @Override

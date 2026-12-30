@@ -2,7 +2,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -36,6 +38,22 @@ public class ShakedBoxManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Set a rectangle with frayed borders to a height.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(
+                        PARAM_BORDER_WIDTH, "Width of the frayed border, -1 for the whole area", DEFAULT_BORDER_WIDTH),
+                FlatParameter.of(
+                        PARAM_PROBABILITY, "Share of the border that is left out, 0.0 to 1.0", DEFAULT_PROBABILITY),
+                FlatParameter.of(PARAM_TARGET_HEIGHT, "Height", DEFAULT_TARGET_HEIGHT),
+                FlatParameter.seed());
     }
 
     @Override

@@ -1,10 +1,14 @@
 package de.mhus.nimbus.world.shared.generator;
 
 import de.mhus.nimbus.generated.types.HexVector2;
+import de.mhus.nimbus.shared.types.BlockDef;
 import de.mhus.nimbus.shared.types.Identifiable;
+import de.mhus.nimbus.world.shared.world.BlockUtil;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -13,6 +17,7 @@ import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
@@ -40,6 +45,9 @@ public class WFlat implements Identifiable {
     public static final int MATERIAL_NOT_SET_MUTABLE = 255;
     public static final int LEVEL_NOT_SET = 0;
     public static final int MATERIAL_OUT_OF_BOUND = -1;
+    /** Ids below are used by the palettes. */
+    private static final int FIRST_CUSTOM_MATERIAL = 100;
+
     private static final int MAX_SIZE = 650; // 600 + borders
 
     @Id
@@ -108,6 +116,20 @@ public class WFlat implements Identifiable {
 
     @Getter
     private HexVector2 hexGrid;
+
+    /** Epoch the flat is made for, null for flats that do not belong to one. */
+    @Getter
+    private Integer epoch;
+
+    /** When the flat and the layer were last the same: imported or exported. */
+    @Getter
+    @Setter
+    private Instant syncedAt;
+
+    /** True to replace paths and the ground of buildings by the flat, by default they are kept. */
+    @Getter
+    @Setter
+    private boolean protectionDisabled;
 
     @Builder.Default
     private HashMap<Byte, MaterialDefinition> materials = new HashMap<>();
@@ -190,6 +212,25 @@ public class WFlat implements Identifiable {
         else extraBlocks.put(name, blockId);
     }
 
+    /** Remove the extra blocks of an area, e.g. the water of a lake that is replaced. */
+    public void clearExtraBlocks(int x, int z, int sizeX, int sizeZ) {
+        extraBlocks.keySet().removeIf(key -> {
+            String[] position = key.split("/");
+            int blockX = Integer.parseInt(position[0]);
+            int blockZ = Integer.parseInt(position[1]);
+            return blockX >= x && blockX < x + sizeX && blockZ >= z && blockZ < z + sizeZ;
+        });
+    }
+
+    /** Remove extra blocks that are not above the ground any more, e.g. the water of a lake that was filled. */
+    public void removeBuriedExtraBlocks() {
+        extraBlocks.keySet().removeIf(key -> {
+            String[] position = key.split("/");
+            return getLevel(Integer.parseInt(position[0]), Integer.parseInt(position[1]))
+                    >= Integer.parseInt(position[2]);
+        });
+    }
+
     public String getExtraBlock(int x, int y, int z) {
         String name = x + "/" + z + "/" + y; // use local coordinates format
         return extraBlocks.get(name);
@@ -219,6 +260,83 @@ public class WFlat implements Identifiable {
         if (id < 0 || id > 255) throw new IllegalArgumentException("Definition id out of range");
         if (id == MATERIAL_NOT_SET) return null;
         return materials.get((byte) id);
+    }
+
+    /**
+     * Find the material for a block, or add one for it.
+     *
+     * @param material material id or block, e.g. "3" or "n:s"
+     */
+    public int resolveMaterial(String material) {
+        if (StringUtils.isNumeric(material)) {
+            int id = Integer.parseInt(material);
+            if (id < 1 || id > 254 || getMaterial(id) == null) {
+                throw new IllegalArgumentException("Unknown material: " + material);
+            }
+            return id;
+        }
+        return resolveBlock(material);
+    }
+
+    /** Material for a block with an optional status, a new one is added if there is none yet. */
+    public int resolveBlock(String blockDef) {
+        String block =
+                blockAndStatus(blockDef).orElseThrow(() -> new IllegalArgumentException("Invalid block: " + blockDef));
+        for (int id = 1; id < MATERIAL_NOT_SET_MUTABLE; id++) {
+            MaterialDefinition definition = getMaterial(id);
+            if (definition != null
+                    && definition.getNextBlockDef() == null
+                    && blockAndStatus(definition.getBlockDef())
+                            .filter(block::equals)
+                            .isPresent()) {
+                return id;
+            }
+        }
+        for (int id = FIRST_CUSTOM_MATERIAL; id < MATERIAL_NOT_SET_MUTABLE; id++) {
+            if (getMaterial(id) == null) {
+                setMaterial(
+                        id,
+                        MaterialDefinition.builder()
+                                .blockDef(blockDef)
+                                .hasOcean(true)
+                                .build());
+                return id;
+            }
+        }
+        throw new IllegalArgumentException("The flat has too many materials");
+    }
+
+    private static Optional<String> blockAndStatus(String blockDef) {
+        return BlockDef.of(blockDef)
+                .map(def -> def.getBlockTypeId()
+                        + (BlockUtil.isStatusDefault(def.getState()) ? "" : "@s:" + def.getState()));
+    }
+
+    /** Copy of everything that is changed while shaping the flat. */
+    public WFlatState state() {
+        Map<Integer, MaterialDefinition> definitions = new HashMap<>();
+        materials.forEach((id, definition) -> definitions.put(Byte.toUnsignedInt(id), definition));
+        Map<String, Set<String>> groupCopy = new HashMap<>();
+        groups.forEach((group, positions) -> groupCopy.put(group, new HashSet<>(positions)));
+        return new WFlatState(
+                levels.clone(),
+                columns.clone(),
+                new HashMap<>(extraBlocks),
+                definitions,
+                groupCopy,
+                protectionDisabled);
+    }
+
+    /** Go back to a state of this flat. */
+    public void restore(WFlatState state) {
+        setLevels(state.levels());
+        setColumns(state.columns());
+        extraBlocks = new HashMap<>(state.extraBlocks());
+        materials = new HashMap<>();
+        state.materials().forEach((id, definition) -> materials.put(id.byteValue(), definition));
+        groups = new HashMap<>();
+        state.groups().forEach((group, positions) -> groups.put(group, new HashSet<>(positions)));
+        protectionDisabled = state.protectionDisabled();
     }
 
     public HashMap<Byte, MaterialDefinition> getMaterials() {

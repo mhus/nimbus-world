@@ -2,7 +2,9 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.generator.flat.FlatPainter;
+import de.mhus.nimbus.world.generator.flat.FlatParameter;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
@@ -40,6 +42,22 @@ public class RandomPixelManipulator implements FlatManipulator {
     @Override
     public String getName() {
         return NAME;
+    }
+
+    @Override
+    public String getDescription() {
+        return "Change the height of random columns.";
+    }
+
+    @Override
+    public List<FlatParameter> getParameters() {
+        return List.of(
+                FlatParameter.of(PARAM_PIXEL_COUNT, "Number of columns", DEFAULT_PIXEL_COUNT),
+                FlatParameter.of(PARAM_TARGET_HEIGHT, "Height", DEFAULT_TARGET_HEIGHT),
+                FlatParameter.of(
+                        PARAM_HEIGHT_VARIATION, "Random difference to the height, up to 50", DEFAULT_HEIGHT_VARIATION),
+                FlatParameter.of(PARAM_MODE, "set, add, higher or lower", DEFAULT_MODE),
+                FlatParameter.seed());
     }
 
     @Override

@@ -1,7 +1,9 @@
 package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Interface for WFlat terrain manipulators.
@@ -19,6 +21,45 @@ public interface FlatManipulator {
      * @return Manipulator name (e.g., "raise", "lower", "flatten", "smooth")
      */
     String getName();
+
+    /** What it does, for people and agents that have to choose one. */
+    String getDescription();
+
+    List<FlatParameter> getParameters();
+
+    /** Whether parameters are passed on, then {@link #requireKnownParameters} has to check them. */
+    default boolean acceptsOtherParameters() {
+        return false;
+    }
+
+    /** A wrong name would silently run the manipulator with the default. */
+    default void requireKnownParameters(Set<String> names) {
+        if (acceptsOtherParameters()) {
+            return;
+        }
+        List<String> known = getParameters().stream().map(FlatParameter::name).toList();
+        for (String name : names) {
+            if (!known.contains(name)) {
+                throw new IllegalArgumentException(
+                        "Unknown parameter " + name + " of " + getName() + ". Available: " + String.join(", ", known));
+            }
+        }
+    }
+
+    /** Whether it always works on the whole hex, whatever region is passed. */
+    default boolean isWholeHex() {
+        return false;
+    }
+
+    /** Whether the terrain before does not matter, then its extra blocks like water are removed. */
+    default boolean isReplacing() {
+        return false;
+    }
+
+    /** Whether it only changes the flat and respects its protected columns, so that it can be used step by step. */
+    default boolean isStepwise() {
+        return true;
+    }
 
     /**
      * Execute the manipulation on a WFlat region.

@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.Random;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
 
@@ -50,10 +51,6 @@ public class FlatPainter {
 
     public static final Painter DEFAULT_PAINTER = (flat, x, z, level) -> level;
     public static final Painter ADDITIVE = (flat, x, z, level) -> flat.getLevel(x, z) + level;
-    public static final Painter RANDOM_MODIFIER =
-            (flat, x, z, level) -> flat.getLevel(x, z) + (int) (Math.random() * level) - level / 2;
-    public static final Painter RANDOM_ADDITIVE =
-            (flat, x, z, level) -> flat.getLevel(x, z) + (int) (Math.random() * level);
     public static final Painter RANDOM_DIFFUSE_2 = (flat, x, z, level) -> level + (int) (Math.random() * 10) % 3;
     public static final Painter RANDOM_DIFFUSE_1 = (flat, x, z, level) -> level + (int) (Math.random() * 10) % 2;
     public static final Painter HIGHER = (flat, x, z, level) -> {
@@ -64,6 +61,16 @@ public class FlatPainter {
         var current = flat.getLevel(x, z);
         return current > level ? level : current;
     };
+
+    /** Changes the height by up to half of the level in both directions. */
+    public static Painter randomModifier(Random random) {
+        return (flat, x, z, level) -> flat.getLevel(x, z) + (int) (random.nextDouble() * level) - level / 2;
+    }
+
+    /** Raises the height by up to the level. */
+    public static Painter randomAdditive(Random random) {
+        return (flat, x, z, level) -> flat.getLevel(x, z) + (int) (random.nextDouble() * level);
+    }
 
     public void setPainter(Painter painter) {
         if (painter == null) this.painter = DEFAULT_PAINTER;
