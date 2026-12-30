@@ -181,8 +181,10 @@ public class AttackAction implements GameplayAction {
         basic.getEffectProcessor().addAdrenaline(data, ATTACK_ADRENALINE);
         basic.getEffectProcessor().onCombatAction(data);
 
-        // Weapon constitution wear (not for potions — they are consumed)
-        if (weaponItemId != null && !"potion".equals(weaponType)) {
+        // Weapon constitution wear (not for bare fists, not for potions — they are consumed)
+        if (weaponItemId != null
+                && !AdventureGameplay.FIST_ITEM_ID.equals(weaponItemId)
+                && !"potion".equals(weaponType)) {
             double itemWear = basic.getItemWear(weaponItem, DEFAULT_WEAPON_WEAR);
             basic.applyConstitutionWear(session, data, "weapon", itemWear, AdventureSkills.COMBAT_WEAPON_CARE);
         }
