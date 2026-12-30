@@ -107,11 +107,19 @@ public class EditDraftService {
      * @param blocks blocks at their world position, air to remove one
      */
     void write(WLayer layer, int epoch, String model, Collection<LayerBlock> blocks) {
+        cacheService.setAndSendBlocks(requireInstance(layer, epoch), layer.getLayerDataId(), model, blocks);
+    }
+
+    /** Move the draft of a model to another name. */
+    void rename(WLayer layer, int epoch, String model, String newName) {
+        cacheService.renameModel(requireInstance(layer, epoch), layer.getLayerDataId(), model, newName);
+    }
+
+    private WWorld requireInstance(WLayer layer, int epoch) {
         String instance = instanceOf(layer, epoch);
-        WWorld world = worldService
+        return worldService
                 .getByWorldId(instance)
                 .orElseThrow(() -> new IllegalArgumentException("World not found: " + instance));
-        cacheService.setAndSendBlocks(world, layer.getLayerDataId(), model, blocks);
     }
 
     /** Take blocks out of the draft of a model, there the layer is as it was before. */

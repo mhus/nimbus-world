@@ -243,6 +243,46 @@ class ModelUndoIntegrationTest {
     }
 
     @Test
+    void renamesADraftBeforeTheCommit() {
+        service.editBlocks(WORLD, LAYER, "test", true, List.of(wall(2, 5, 2)), List.of(), null);
+
+        assertThat(service.rename(WORLD, LAYER, "test", "well")).isEqualTo(1);
+
+        assertThat(draftService.list(WORLD, 0))
+                .extracting(EditDraftService.DraftInfo::model)
+                .containsExactly("well");
+        assertThat(service.listChanges(WORLD, LAYER, null)).isEmpty();
+        commit();
+        assertThat(service.listModels(WORLD, LAYER).getFirst().name()).isEqualTo("well");
+    }
+
+    @Test
+    void renamesAModelWithItsDraftAndUndoesIt() {
+        place();
+        addDraft("mill");
+        assertThat(service.rename(WORLD, LAYER, "mill", "windmill")).isEqualTo(1);
+
+        assertThat(service.listModels(WORLD, LAYER).getFirst().name()).isEqualTo("windmill");
+        assertThat(draftService.list(WORLD, 0).getFirst().model()).isEqualTo("windmill");
+        assertThat(chunks()).containsExactly("0:0");
+        assertThatThrownBy(() -> service.rename(WORLD, LAYER, "mill", "other")).hasMessageContaining("not found");
+        assertThatThrownBy(() -> service.rename(WORLD, LAYER, "windmill", "windmill"))
+                .hasMessageContaining("name already");
+
+        draftService.discard(WORLD, LAYER, "windmill", 0);
+        service.editBlocks(WORLD, LAYER, "mill", true, List.of(wall(9, 5, 9)), List.of(), null);
+        commit();
+        assertThatThrownBy(() -> service.undo(WORLD, LAYER, "windmill", false))
+                .hasMessageContaining("Another model has the name");
+        service.remove(WORLD, LAYER, "mill");
+        assertThat(service.undo(WORLD, LAYER, "windmill", false).model().name()).isEqualTo("mill");
+    }
+
+    private void addDraft(String model) {
+        service.editBlocks(WORLD, LAYER, model, false, List.of(wall(0, 3, 0)), List.of(), null);
+    }
+
+    @Test
     void discardsTheDraftOfOneModelOnly() {
         for (String name : List.of("first", "second")) {
             service.place(

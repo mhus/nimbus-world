@@ -176,6 +176,34 @@ public class WEditCacheService {
     }
 
     /**
+     * Give the cached blocks of one model another model name and tell it the editors.
+     *
+     * @return number of changed blocks
+     */
+    @Transactional
+    public int renameModel(WWorld world, String layerDataId, String modelName, String newName) {
+        requireInstance(world);
+        List<WEditCache> entries = repository.findByWorldIdAndLayerDataId(world.getWorldId(), layerDataId).stream()
+                .filter(cache -> Objects.equals(modelName, cache.getModelName()))
+                .toList();
+        if (entries.isEmpty()) {
+            return 0;
+        }
+        String source = layerDataId + ":" + newName;
+        for (WEditCache cache : entries) {
+            cache.setModelName(newName);
+            cache.getBlock().getBlock().setSource(source);
+            cache.touchUpdate();
+        }
+        repository.saveAll(entries);
+        blockUpdateService.sendBlockUpdates(
+                world,
+                entries.stream().map(cache -> cache.getBlock().getBlock()).toList(),
+                source);
+        return entries.size();
+    }
+
+    /**
      * Delete cached blocks of one model.
      *
      * @param modelName null for GROUND layers

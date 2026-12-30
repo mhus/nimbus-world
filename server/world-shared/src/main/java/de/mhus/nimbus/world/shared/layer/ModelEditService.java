@@ -337,6 +337,16 @@ public class ModelEditService {
         return names;
     }
 
+    /** The name may have been given to another model since, after a rename or a removal. */
+    private void requireNameOfUndo(WLayer layer, WLayerModel before) {
+        findModel(layer, before.getName())
+                .filter(model -> !model.getId().equals(before.getId()))
+                .ifPresent(model -> {
+                    throw new IllegalArgumentException("Another model has the name " + before.getName()
+                            + " now. Rename it with model_rename first");
+                });
+    }
+
     private static void requireUnusedName(String name, Set<String> usedNames) {
         if (StringUtils.isNotBlank(name) && usedNames.contains(name)) {
             throw new IllegalArgumentException("The layer has a model or draft of this name already: " + name
@@ -383,6 +393,36 @@ public class ModelEditService {
         }));
     }
 
+    /**
+     * Rename a model together with its drafts, or a draft that is not committed yet.
+     *
+     * @return number of renamed blocks in drafts
+     */
+    @Transactional
+    public int rename(String worldId, String layerName, String name, String newName) {
+        WLayer layer = requireModelLayer(worldId, layerName);
+        List<Integer> epoches = epochesOf(layer);
+        for (int epoch : epoches) {
+            requireNewName(layer, epoch, newName);
+        }
+        int drafted = 0;
+        for (int epoch : epoches) {
+            int blocks = draftService.findBlocks(layer, epoch, name).size();
+            if (blocks > 0) {
+                draftService.rename(layer, epoch, name, newName);
+                drafted += blocks;
+            }
+        }
+        Optional<WLayerModel> model = drafted == 0 ? Optional.of(requireModel(layer, name)) : findModel(layer, name);
+        model.ifPresent(summary -> writeToTerrain(layer, update(Action.RENAME, summary, renamed -> {
+            if (name.equals(renamed.getTitle())) {
+                renamed.setTitle(newName);
+            }
+            renamed.setName(newName);
+        })));
+        return drafted;
+    }
+
     /** Remove a model and its blocks from the world. */
     @Transactional
     public void remove(String worldId, String layerName, String name) {
@@ -426,6 +466,7 @@ public class ModelEditService {
 
         ModelState state = null;
         if (change.getBefore() != null) {
+            requireNameOfUndo(layer, change.getBefore());
             state = writeToTerrain(layer, restore(change.getBefore(), current));
         } else if (current != null) {
             layerService.removeModel(current.getId(), true);
@@ -679,6 +720,10 @@ public class ModelEditService {
         return layer.getEpoches() == null || layer.getEpoches().isEmpty() ? 0 : Collections.min(layer.getEpoches());
     }
 
+    private static List<Integer> epochesOf(WLayer layer) {
+        return layer.getEpoches() == null || layer.getEpoches().isEmpty() ? List.of(0) : layer.getEpoches();
+    }
+
     private Optional<WLayerModel> findModel(WLayer layer, String name) {
         return layerService.findModelSummaryByLayerDataIdAndName(layer.getLayerDataId(), name);
     }
@@ -696,9 +741,7 @@ public class ModelEditService {
     }
 
     private void requireNoDraft(WLayer layer, String name) {
-        List<Integer> epoches =
-                layer.getEpoches() == null || layer.getEpoches().isEmpty() ? List.of(0) : layer.getEpoches();
-        for (int epoch : epoches) {
+        for (int epoch : epochesOf(layer)) {
             if (!draftService.findBlocks(layer, epoch, name).isEmpty()) {
                 throw new IllegalArgumentException("Model " + name + " has uncommitted blocks in epoch " + epoch
                         + ". Use draft_commit or draft_discard first");

@@ -24,6 +24,7 @@ public class WLayerModelChange implements Identifiable {
         PLACE,
         MOVE,
         EDIT,
+        RENAME,
         REMOVE
     }
 

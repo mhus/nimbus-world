@@ -164,6 +164,19 @@ public class ModelTools implements McpToolBean {
         return modelService.move(world(worldId), layerName, model, x, y, z, rotation);
     }
 
+    @Tool(
+            name = "model_rename",
+            description =
+                    "Rename a model or a draft, blocks stay as they are. For a committed model it can be undone with model_undo.")
+    public Map<String, Object> renameModel(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER) String layerName,
+            @ToolParam(description = MODEL + " or draft_status") String model,
+            @ToolParam(description = "New name, not used in the layer yet") String newName) {
+        int drafted = modelService.rename(world(worldId), layerName, model, newName);
+        return Map.of("renamed", model, "model", newName, "pendingBlocks", drafted);
+    }
+
     @Tool(name = "model_remove", description = "Remove a model and its blocks from the world. The prefab is kept.")
     public Map<String, Object> removeModel(
             @ToolParam(description = WORLD_ID) String worldId,
