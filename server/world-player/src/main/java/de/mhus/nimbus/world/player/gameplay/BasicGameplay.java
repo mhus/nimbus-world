@@ -13,6 +13,7 @@ import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.util.I18nUtil;
+import de.mhus.nimbus.world.shared.world.ItemPlacementService;
 import de.mhus.nimbus.world.shared.world.LogicConditionService;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WChestService;
@@ -21,6 +22,7 @@ import de.mhus.nimbus.world.shared.world.WDocumentService;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
 import de.mhus.nimbus.world.shared.world.WItem;
+import de.mhus.nimbus.world.shared.world.WItemPositionService;
 import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WLeaseService;
 import de.mhus.nimbus.world.shared.world.WProgressService;
@@ -108,11 +110,11 @@ public class BasicGameplay implements Gameplay {
 
     @Autowired
     @Getter
-    protected de.mhus.nimbus.world.shared.world.WItemPositionService itemPositionService;
+    protected WItemPositionService itemPositionService;
 
     @Autowired
     @Getter
-    protected de.mhus.nimbus.world.shared.redis.ItemBlockUpdatePublisher itemBlockUpdatePublisher;
+    protected ItemPlacementService itemPlacementService;
 
     @Autowired
     protected SessionCommandService sessionCommandService;

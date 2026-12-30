@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.player.gameplay.adventure;
 
-import de.mhus.nimbus.generated.types.ItemBlockRef;
-import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.GameplayAction;
 import de.mhus.nimbus.world.player.service.GameplayUtil;
@@ -127,24 +126,14 @@ public class DropItemAction implements GameplayAction {
             return false;
         }
 
-        // Build ItemBlockRef for placement
-        var itemData = wItem.getPublicData();
-        ItemBlockRef itemBlockRef = ItemBlockRef.builder()
-                .name(itemId)
-                .position(Vector3.builder().x(targetX).y(targetY).z(targetZ).build())
-                .texture(itemData != null ? itemData.getTexture() : null)
-                .scaleX(itemData != null ? itemData.getScaleX() : null)
-                .scaleY(itemData != null ? itemData.getScaleY() : null)
-                .offset(itemData != null ? itemData.getOffset() : null)
-                .title(itemData != null ? itemData.getTitle() : null)
-                .amount(1)
-                .build();
-
-        // Place item in world
-        adventure.getItemPositionService().saveItemPosition(session.getWorldId(), itemBlockRef);
-
-        // Broadcast placement to all clients
-        adventure.getItemBlockUpdatePublisher().publishItemAdded(session.getWorldId(), itemBlockRef);
+        // Place item in world for all clients
+        adventure
+                .getItemPlacementService()
+                .place(
+                        session.getWorldId(),
+                        wItem,
+                        Vector3Int.builder().x(targetX).y(targetY).z(targetZ).build(),
+                        session.getEpoch());
 
         // Play sound at block position
         String soundValue = serverInfo != null ? serverInfo.get("sound") : null;
@@ -156,6 +145,7 @@ public class DropItemAction implements GameplayAction {
                         "playSoundAtPosition",
                         List.of(sound, String.valueOf(x), String.valueOf(y), String.valueOf(z)));
 
+        var itemData = wItem.getPublicData();
         String title = itemData != null && itemData.getTitle() != null ? itemData.getTitle() : itemId;
         String texture = itemData != null ? itemData.getTexture() : null;
         adventure.getClientService().sendNotification(session, 3, "", "Dropped " + title, texture);

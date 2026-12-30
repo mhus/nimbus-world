@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.player.ws.redis;
 
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.NetworkMessage;
 import de.mhus.nimbus.world.player.ws.SessionManager;
@@ -56,7 +57,8 @@ public class ItemBlockUpdateBroadcastListener {
             for (PlayerSession session : sessionManager.getAllSessions().values()) {
                 if (session.isAuthenticated()
                         && session.getWorldId() != null
-                        && broadcast.getWorldId().equals(session.getWorldId().getId())
+                        && isVisibleIn(session.getWorldId(), broadcast.getWorldId())
+                        && session.getEpoch() == broadcast.getEpoch()
                         && session.isChunkRegistered(broadcast.getCx(), broadcast.getCz())) {
 
                     session.sendMessage(textMessage);
@@ -75,5 +77,16 @@ public class ItemBlockUpdateBroadcastListener {
         } catch (Exception e) {
             log.error("Failed to process item block update broadcast: topic={}", topic, e);
         }
+    }
+
+    /**
+     * Editors work on the base world, they see each other's items. A player instance has its own items.
+     */
+    private static boolean isVisibleIn(WorldId sessionWorldId, String changedWorldId) {
+        return storedIn(sessionWorldId).equals(storedIn(WorldId.unchecked(changedWorldId)));
+    }
+
+    private static String storedIn(WorldId worldId) {
+        return worldId.isEditorInstance() ? worldId.toBaseWorldId().getId() : worldId.getId();
     }
 }

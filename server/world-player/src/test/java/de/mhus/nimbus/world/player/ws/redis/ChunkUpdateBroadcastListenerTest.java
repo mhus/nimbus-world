@@ -64,7 +64,7 @@ class ChunkUpdateBroadcastListenerTest {
         when(sessionManager.getAllSessions()).thenReturn(sessions);
         lenient().when(chunkService.find(any(), any(), eq(0))).thenReturn(Optional.of(new WChunk()));
         lenient()
-                .when(chunkService.toTransferObject(any(), any()))
+                .when(chunkService.toTransferObject(any(), any(), eq(0)))
                 .thenReturn(ChunkDataTransferObject.builder()
                         .cx(2)
                         .cz(3)

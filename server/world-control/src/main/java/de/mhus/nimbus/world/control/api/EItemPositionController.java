@@ -1,11 +1,14 @@
 package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.generated.types.ItemBlockRef;
+import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.user.WorldRoles;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.access.RequireWorldRole;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
+import de.mhus.nimbus.world.shared.world.ItemPlacementService;
 import de.mhus.nimbus.world.shared.world.WItemPosition;
 import de.mhus.nimbus.world.shared.world.WItemPositionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,7 +23,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -31,18 +33,21 @@ import org.springframework.web.bind.annotation.*;
  * Base path: /control/worlds/{worldId}/item-positions
  * <p>
  * ItemPositions are placed items in the world with position and rendering data (ItemBlockRef).
- * They reference Items but have their own position in chunks.
+ * They reference Items and are addressed by their position, an item may lie at several places.
  * Note: universeId is not used in this context (universe/region servers are not relevant here).
  */
 @RestController
 @RequestMapping("/control/worlds/{worldId}/item-positions")
 @RequiredArgsConstructor
-@Slf4j
 @Tag(name = "ItemPositions", description = "Item position management (placed items in world)")
 @RequireWorldRole(WorldRoles.EDITOR)
 public class EItemPositionController extends BaseEditorController {
 
-    private final WItemPositionService itemRegistryService;
+    private static final String NO_ITEM = "no item at this position";
+    private static final String PLACE = "/{x},{y},{z}";
+
+    private final WItemPositionService positionService;
+    private final ItemPlacementService placementService;
 
     // DTOs
     public record ItemPositionDto(
@@ -50,54 +55,39 @@ public class EItemPositionController extends BaseEditorController {
             ItemBlockRef publicData,
             String worldId,
             String chunk,
+            List<Integer> epoches,
             boolean enabled,
             Instant createdAt,
             Instant updatedAt) {}
 
-    public record CreateItemRequest(ItemBlockRef itemBlockRef) {}
-
-    public record UpdateItemRequest(ItemBlockRef itemBlockRef) {}
+    public record ItemPositionRequest(ItemBlockRef itemBlockRef) {}
 
     /**
-     * Get single Item by ID.
-     * GET /control/worlds/{worldId}/items/{itemId}
+     * Get the item at a position.
+     * GET /control/worlds/{worldId}/item-positions/{x},{y},{z}
      */
-    @GetMapping("/{itemId}")
-    @Operation(summary = "Get Item by ID")
+    @GetMapping(PLACE)
+    @Operation(summary = "Get the item at a position")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Item found"),
-        @ApiResponse(responseCode = "400", description = "Invalid parameters"),
-        @ApiResponse(responseCode = "404", description = "Item not found")
+        @ApiResponse(responseCode = "404", description = "No item at this position")
     })
     public ResponseEntity<?> get(
             @Parameter(description = "World identifier") @PathVariable String worldId,
-            @Parameter(description = "Item identifier") @PathVariable String itemId) {
-
-        log.debug("GET item: worldId={}, itemId={}", worldId, itemId);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new IllegalStateException("World ID not found in request"));
-
-        var validation = validateId(itemId, "itemId");
-        if (validation != null) return validation;
-
-        // Use worldId as universeId (per user decision)
-        Optional<WItemPosition> opt = itemRegistryService.findItem(wid, itemId);
-        if (opt.isEmpty()) {
-            log.warn("Item not found: worldId={}, itemId={}", worldId, itemId);
-            return notFound("item not found");
-        }
-
-        log.debug("Returning item: itemId={}", itemId);
-        // Return publicData only (match test_server format)
-        return ResponseEntity.ok(opt.get().getPublicData());
+            @PathVariable int x,
+            @PathVariable int y,
+            @PathVariable int z,
+            @Parameter(description = "Epoch of the item") @RequestParam(defaultValue = "0") int epoch) {
+        Optional<WItemPosition> item = positionService.getItemAt(toWorldId(worldId), x, y, z, epoch);
+        return item.isPresent() ? ResponseEntity.ok(item.get().getPublicData()) : notFound(NO_ITEM);
     }
 
     /**
-     * List/search Items for a world with optional chunk filter and pagination.
-     * GET /control/worlds/{worldId}/items?query=...&cx=0&cz=0&offset=0&limit=50
+     * List/search placed items of a world with optional chunk filter and pagination.
+     * GET /control/worlds/{worldId}/item-positions?query=...&cx=0&cz=0&offset=0&limit=50
      */
     @GetMapping
-    @Operation(summary = "List/search Items")
+    @Operation(summary = "List/search placed items")
     @ApiResponses({
         @ApiResponse(responseCode = "200", description = "Success"),
         @ApiResponse(responseCode = "400", description = "Invalid parameters")
@@ -107,214 +97,123 @@ public class EItemPositionController extends BaseEditorController {
             @Parameter(description = "Search query") @RequestParam(required = false) String query,
             @Parameter(description = "Chunk X coordinate") @RequestParam(required = false) Integer cx,
             @Parameter(description = "Chunk Z coordinate") @RequestParam(required = false) Integer cz,
+            @Parameter(description = "Epoch of the items") @RequestParam(defaultValue = "0") int epoch,
             @Parameter(description = "Pagination offset") @RequestParam(defaultValue = "0") int offset,
             @Parameter(description = "Pagination limit") @RequestParam(defaultValue = "50") int limit) {
-
-        log.debug(
-                "LIST items: worldId={}, query={}, cx={}, cz={}, offset={}, limit={}",
-                worldId,
-                query,
-                cx,
-                cz,
-                offset,
-                limit);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new IllegalStateException("World ID not found in request"));
         var validation = validatePagination(offset, limit);
         if (validation != null) return validation;
 
-        // Use worldId as universeId (per user decision)
-        List<WItemPosition> all;
-
-        // If chunk coordinates provided, filter by chunk
+        List<WItemPosition> all = positionService.getAllItems(toWorldId(worldId), epoch);
         if (cx != null && cz != null) {
-            // Convert ItemBlockRef back to WItemPosition for filtering (simplified approach)
-            all = itemRegistryService.getAllItems(wid).stream()
-                    .filter(item -> {
-                        String chunkKey = TypeUtil.toStringChunkCoord(cx, cz);
-                        return chunkKey.equals(item.getChunk());
-                    })
-                    .collect(Collectors.toList());
-        } else {
-            all = itemRegistryService.getAllItems(wid);
+            String chunkKey = TypeUtil.toStringChunkCoord(cx, cz);
+            all = all.stream().filter(item -> chunkKey.equals(item.getChunk())).toList();
         }
-
-        // Apply search filter if provided
-        if (query != null && !query.isBlank()) {
+        if (Strings.isNotBlank(query)) {
             all = filterByQuery(all, query);
         }
 
-        int totalCount = all.size();
-
-        // Apply pagination
         List<ItemBlockRef> publicDataList = all.stream()
                 .skip(offset)
                 .limit(limit)
                 .map(WItemPosition::getPublicData)
-                .collect(Collectors.toList());
-
-        log.debug("Returning {} items (total: {})", publicDataList.size(), totalCount);
-
-        // TypeScript compatible format (match test_server response)
+                .toList();
         return ResponseEntity.ok(Map.of(
                 "items", publicDataList,
-                "count", totalCount,
+                "count", all.size(),
                 "limit", limit,
                 "offset", offset));
     }
 
     /**
-     * Create new Item.
-     * POST /control/worlds/{worldId}/items
+     * Put an item at a free position.
+     * POST /control/worlds/{worldId}/item-positions
      */
     @PostMapping
-    @Operation(summary = "Create new Item")
+    @Operation(summary = "Put an item at a free position")
     @ApiResponses({
-        @ApiResponse(responseCode = "201", description = "Item created"),
+        @ApiResponse(responseCode = "201", description = "Item placed"),
         @ApiResponse(responseCode = "400", description = "Invalid request"),
-        @ApiResponse(responseCode = "409", description = "Item already exists")
+        @ApiResponse(responseCode = "409", description = "Another item lies there")
     })
     public ResponseEntity<?> create(
             @Parameter(description = "World identifier") @PathVariable String worldId,
-            @RequestBody CreateItemRequest request) {
-
-        log.debug(
-                "CREATE item: worldId={}, itemId={}",
-                worldId,
-                request.itemBlockRef() != null ? request.itemBlockRef().getName() : "null");
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new IllegalStateException("World ID not found in request"));
-        if (request.itemBlockRef() == null) {
-            return bad("itemBlockRef required");
+            @Parameter(description = "Epoch of the item") @RequestParam(defaultValue = "0") int epoch,
+            @RequestBody ItemPositionRequest request) {
+        ItemBlockRef item = request.itemBlockRef();
+        if (item == null || Strings.isBlank(item.getName()) || item.getPosition() == null) {
+            return bad("itemBlockRef with name and position required");
         }
-
-        ItemBlockRef itemBlockRef = request.itemBlockRef();
-
-        if (Strings.isBlank(itemBlockRef.getName())) {
-            return bad("itemBlockRef.id required");
+        Vector3 position = item.getPosition();
+        WorldId world = toWorldId(worldId);
+        if (positionService
+                .getItemAt(world, floor(position.getX()), floor(position.getY()), floor(position.getZ()), epoch)
+                .isPresent()) {
+            return conflict("another item lies there");
         }
-
-        if (itemBlockRef.getPosition() == null) {
-            return bad("itemBlockRef.position required");
-        }
-
-        // Check if Item already exists
-        // Use worldId as universeId (per user decision)
-        if (itemRegistryService.findItem(wid, itemBlockRef.getName()).isPresent()) {
-            return conflict("item already exists");
-        }
-
-        try {
-            WItemPosition saved = itemRegistryService.saveItemPosition(wid, itemBlockRef);
-            log.info("Created item: itemId={}, chunk={}", itemBlockRef.getName(), saved.getChunk());
-            return ResponseEntity.status(HttpStatus.CREATED).body(toDto(saved));
-        } catch (IllegalArgumentException e) {
-            log.warn("Validation error creating item: {}", e.getMessage());
-            return bad(e.getMessage());
-        } catch (Exception e) {
-            log.error("Unexpected error creating item", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("error", "Internal server error"));
-        }
+        return ResponseEntity.status(HttpStatus.CREATED).body(toDto(placementService.put(world, item, epoch)));
     }
 
     /**
-     * Update existing Item.
-     * PUT /control/worlds/{worldId}/items/{itemId}
+     * Replace the item at a position.
+     * PUT /control/worlds/{worldId}/item-positions/{x},{y},{z}
      */
-    @PutMapping("/{itemId}")
-    @Operation(summary = "Update Item")
+    @PutMapping(PLACE)
+    @Operation(summary = "Replace the item at a position")
     @ApiResponses({
-        @ApiResponse(responseCode = "200", description = "Item updated"),
+        @ApiResponse(responseCode = "200", description = "Item replaced"),
         @ApiResponse(responseCode = "400", description = "Invalid request"),
-        @ApiResponse(responseCode = "404", description = "Item not found")
+        @ApiResponse(responseCode = "404", description = "No item at this position")
     })
     public ResponseEntity<?> update(
             @Parameter(description = "World identifier") @PathVariable String worldId,
-            @Parameter(description = "Item identifier") @PathVariable String itemId,
-            @RequestBody UpdateItemRequest request) {
-
-        log.debug("UPDATE item: worldId={}, itemId={}", worldId, itemId);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new IllegalStateException("World ID not found in request"));
-        var validation = validateId(itemId, "itemId");
-        if (validation != null) return validation;
-
-        if (request.itemBlockRef() == null) {
-            return bad("itemBlockRef required for update");
+            @PathVariable int x,
+            @PathVariable int y,
+            @PathVariable int z,
+            @Parameter(description = "Epoch of the item") @RequestParam(defaultValue = "0") int epoch,
+            @RequestBody ItemPositionRequest request) {
+        ItemBlockRef item = request.itemBlockRef();
+        if (item == null || Strings.isBlank(item.getName())) {
+            return bad("itemBlockRef with name required");
         }
-
-        // Ensure itemId in path matches itemBlockRef.id
-        ItemBlockRef itemBlockRef = request.itemBlockRef();
-        if (!itemId.equals(itemBlockRef.getName())) {
-            // Force ID to match path parameter
-            itemBlockRef = ItemBlockRef.builder()
-                    .name(itemId)
-                    .texture(itemBlockRef.getTexture())
-                    .position(itemBlockRef.getPosition())
-                    .scaleX(itemBlockRef.getScaleX())
-                    .scaleY(itemBlockRef.getScaleY())
-                    .offset(itemBlockRef.getOffset())
-                    .amount(itemBlockRef.getAmount())
-                    .title(itemBlockRef.getTitle())
-                    .build();
+        WorldId world = toWorldId(worldId);
+        if (positionService.getItemAt(world, x, y, z, epoch).isEmpty()) {
+            return notFound(NO_ITEM);
         }
-
-        // Use worldId as universeId (per user decision)
-        Optional<WItemPosition> existing = itemRegistryService.findItem(wid, itemId);
-        if (existing.isEmpty()) {
-            log.warn("Item not found for update: worldId={}, itemId={}", worldId, itemId);
-            return notFound("item not found");
-        }
-
-        try {
-            // Save will update if exists
-            WItemPosition saved = itemRegistryService.saveItemPosition(wid, itemBlockRef);
-            log.info("Updated item: itemId={}, chunk={}", itemId, saved.getChunk());
-            return ResponseEntity.ok(toDto(saved));
-        } catch (IllegalArgumentException e) {
-            log.warn("Validation error updating item: {}", e.getMessage());
-            return bad(e.getMessage());
-        } catch (Exception e) {
-            log.error("Unexpected error updating item", e);
-            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                    .body(Map.of("error", "Internal server error"));
-        }
+        item.setPosition(TypeUtil.vector3((double) x, y, z));
+        return ResponseEntity.ok(toDto(placementService.put(world, item, epoch)));
     }
 
     /**
-     * Delete Item.
-     * DELETE /control/worlds/{worldId}/items/{itemId}
+     * Remove the item at a position.
+     * DELETE /control/worlds/{worldId}/item-positions/{x},{y},{z}
      */
-    @DeleteMapping("/{itemId}")
-    @Operation(summary = "Delete Item")
+    @DeleteMapping(PLACE)
+    @Operation(summary = "Remove the item at a position")
     @ApiResponses({
-        @ApiResponse(responseCode = "204", description = "Item deleted"),
-        @ApiResponse(responseCode = "400", description = "Invalid parameters"),
-        @ApiResponse(responseCode = "404", description = "Item not found")
+        @ApiResponse(responseCode = "204", description = "Item removed"),
+        @ApiResponse(responseCode = "404", description = "No item at this position")
     })
     public ResponseEntity<?> delete(
             @Parameter(description = "World identifier") @PathVariable String worldId,
-            @Parameter(description = "Item identifier") @PathVariable String itemId) {
-
-        log.debug("DELETE item: worldId={}, itemId={}", worldId, itemId);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new IllegalStateException("World ID not found in request"));
-        var validation = validateId(itemId, "itemId");
-        if (validation != null) return validation;
-
-        // Use worldId as universeId (per user decision)
-        boolean deleted = itemRegistryService.deleteItemPosition(wid, itemId);
-        if (!deleted) {
-            log.warn("Item not found for deletion: worldId={}, itemId={}", worldId, itemId);
-            return notFound("item not found");
-        }
-
-        log.info("Deleted item: itemId={}", itemId);
-        return ResponseEntity.noContent().build();
+            @PathVariable int x,
+            @PathVariable int y,
+            @PathVariable int z,
+            @Parameter(description = "Epoch of the item") @RequestParam(defaultValue = "0") int epoch) {
+        Vector3Int position = Vector3Int.builder().x(x).y(y).z(z).build();
+        return placementService.remove(toWorldId(worldId), position, epoch).isPresent()
+                ? ResponseEntity.noContent().build()
+                : notFound(NO_ITEM);
     }
 
     // Helper methods
+
+    private static WorldId toWorldId(String worldId) {
+        return WorldId.of(worldId).orElseThrow(() -> new IllegalStateException("World ID not found in request"));
+    }
+
+    private static int floor(double coordinate) {
+        return (int) Math.floor(coordinate);
+    }
 
     private ItemPositionDto toDto(WItemPosition item) {
         return new ItemPositionDto(
@@ -322,6 +221,7 @@ public class EItemPositionController extends BaseEditorController {
                 item.getPublicData(),
                 item.getWorldId(),
                 item.getChunk(),
+                item.getEpoches(),
                 item.isEnabled(),
                 item.getCreatedAt(),
                 item.getUpdatedAt());

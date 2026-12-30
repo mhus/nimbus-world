@@ -9,7 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Repairs duplicate WItemPosition entries (unique: worldId + itemId).
+ * Repairs duplicate WItemPosition entries (unique: worldId + itemId + position + epochs).
  * Delegates to the owner service which has data ownership over WItemPosition.
  */
 @Service

@@ -23,6 +23,9 @@ public class ItemBlockUpdateBroadcastMessage {
 
     private String worldId;
 
+    /** Epoch the items belong to */
+    private int epoch;
+
     /** Chunk X coordinate */
     private int cx;
 

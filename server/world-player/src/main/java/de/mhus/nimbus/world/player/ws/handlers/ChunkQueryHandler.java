@@ -56,7 +56,7 @@ public class ChunkQueryHandler implements MessageHandler {
             ChunkDataTransferObject dto;
             if (chunkOpt.isPresent()) {
                 // Convert stored chunk to transfer object (uses compressed storage if available)
-                dto = chunkService.toTransferObject(session.getWorldId(), chunkOpt.get());
+                dto = chunkService.toTransferObject(session.getWorldId(), chunkOpt.get(), session.getEpoch());
                 log.trace(
                         "Loaded chunk: cx={}, cz={}, worldId={}, compressed={}",
                         cx,
@@ -70,7 +70,7 @@ public class ChunkQueryHandler implements MessageHandler {
                     log.debug("Chunk not found and could not generate: cx={}, cz={}", cx, cz);
                     continue;
                 }
-                dto = chunkService.chunkDataToTransferObject(session.getWorldId(), chunkData.get());
+                dto = chunkService.chunkDataToTransferObject(session.getWorldId(), chunkData.get(), session.getEpoch());
                 log.trace("Generated default chunk on-the-fly: cx={}, cz={}, worldId={}", cx, cz, session.getWorldId());
             }
 

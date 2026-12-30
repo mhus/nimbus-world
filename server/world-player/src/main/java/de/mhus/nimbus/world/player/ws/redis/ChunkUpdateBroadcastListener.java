@@ -57,6 +57,8 @@ public class ChunkUpdateBroadcastListener {
      * Subscribe to all active worlds on startup.
      * Dynamically subscribes when sessions connect to new worlds.
      */
+    private record ChunkView(WorldId worldId, int epoch) {}
+
     @PostConstruct
     public void subscribeToWorlds() {
         // Initial subscriptions will happen when sessions connect
@@ -126,8 +128,8 @@ public class ChunkUpdateBroadcastListener {
                 return;
             }
 
-            // Cache DTOs per epoch to avoid redundant DB loads
-            Map<Integer, ChunkDataTransferObject> dtoByEpoch = new HashMap<>();
+            // Cache DTOs per world and epoch, the items of an instance are its own, to avoid redundant DB loads
+            Map<ChunkView, ChunkDataTransferObject> dtoByView = new HashMap<>();
 
             // Send to all sessions registered for this chunk, loading per-epoch
             int sent = 0;
@@ -162,14 +164,18 @@ public class ChunkUpdateBroadcastListener {
                     continue;
                 }
 
-                ChunkDataTransferObject dto = dtoByEpoch.computeIfAbsent(epoch, ep -> {
-                    var chunkEntityOpt = chunkService.find(wid, chunkKey, ep);
-                    if (chunkEntityOpt.isEmpty()) {
-                        log.debug("WChunk not found for broadcast: chunkKey={}, epoch={}", chunkKey, ep);
-                        return null;
-                    }
-                    return chunkService.toTransferObject(wid, chunkEntityOpt.get());
-                });
+                ChunkDataTransferObject dto =
+                        dtoByView.computeIfAbsent(new ChunkView(session.getWorldId(), epoch), view -> {
+                            var chunkEntityOpt = chunkService.find(wid, chunkKey, view.epoch());
+                            if (chunkEntityOpt.isEmpty()) {
+                                log.debug(
+                                        "WChunk not found for broadcast: chunkKey={}, epoch={}",
+                                        chunkKey,
+                                        view.epoch());
+                                return null;
+                            }
+                            return chunkService.toTransferObject(view.worldId(), chunkEntityOpt.get(), view.epoch());
+                        });
 
                 if (dto == null) continue;
 

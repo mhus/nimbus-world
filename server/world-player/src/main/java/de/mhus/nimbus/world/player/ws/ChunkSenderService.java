@@ -99,8 +99,8 @@ public class ChunkSenderService {
                     }
 
                     // Convert generated ChunkData directly to transfer object (without saving)
-                    ChunkDataTransferObject dto =
-                            chunkService.chunkDataToTransferObject(session.getWorldId(), chunkDataOpt.get());
+                    ChunkDataTransferObject dto = chunkService.chunkDataToTransferObject(
+                            session.getWorldId(), chunkDataOpt.get(), session.getEpoch());
                     if (dto == null) {
                         log.warn("Failed to convert generated chunk to transfer object: chunkKey={}", chunkKey);
                         continue;
@@ -130,8 +130,8 @@ public class ChunkSenderService {
                         var chunkData = chunkDataOpt.get();
                         // Apply WEditCache overlays (decompresses, merges, sets c=null)
                         applyWEditCacheOverlays(session.getWorldId().getId(), chunkData);
-                        ChunkDataTransferObject overlayDto =
-                                chunkService.chunkDataToTransferObject(session.getWorldId(), chunkData);
+                        ChunkDataTransferObject overlayDto = chunkService.chunkDataToTransferObject(
+                                session.getWorldId(), chunkData, session.getEpoch());
                         if (overlayDto == null) {
                             log.warn("Failed to convert overlaid chunk to transfer object: chunkKey={}", chunkKey);
                             continue;
@@ -145,7 +145,8 @@ public class ChunkSenderService {
                 }
 
                 // Convert to transfer object (uses compressed storage if available)
-                ChunkDataTransferObject dto = chunkService.toTransferObject(session.getWorldId(), chunk);
+                ChunkDataTransferObject dto =
+                        chunkService.toTransferObject(session.getWorldId(), chunk, session.getEpoch());
                 if (dto == null) {
                     log.warn("Failed to convert chunk to transfer object: chunkKey={}", chunkKey);
                     continue;

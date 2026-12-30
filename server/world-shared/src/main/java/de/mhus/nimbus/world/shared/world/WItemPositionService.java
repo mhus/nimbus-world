@@ -2,12 +2,15 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
@@ -34,397 +37,165 @@ public class WItemPositionService {
     private final MongoTemplate mongoTemplate;
 
     /**
-     * Save or update an item position.
-     * Automatically calculates chunk key from item position.
-     * For instance worlds: creates a COW copy in the instance layer.
-     * Single document per worldId+itemId — no epoch pull needed (see readme/EPOCH_ENTITY_MANAGEMENT.md).
+     * Put an item at its position, it replaces the item that lies there. Fractions of the position are dropped.
+     * For player instances the item is stored in the instance, for editor instances in the base world.
      *
-     * @param worldId World identifier (can be main world, instance, or zone)
-     * @param itemBlockRef ItemBlockRef containing position and display data
-     * @return Saved item position entity
+     * @param worldId      World identifier (can be main world, instance, or zone)
+     * @param itemBlockRef item with position and display data
+     * @param epoch        epoch the item belongs to, the place is not changed for other epochs
      */
     @Transactional
-    public WItemPosition saveItemPosition(WorldId worldId, ItemBlockRef itemBlockRef) {
-        if (worldId == null) {
-            throw new IllegalArgumentException("worldId required");
+    public WItemPosition put(WorldId worldId, ItemBlockRef itemBlockRef, int epoch) {
+        requireNoCollection(worldId);
+        if (itemBlockRef == null || StringUtils.isBlank(itemBlockRef.getName()) || itemBlockRef.getPosition() == null) {
+            throw new IllegalArgumentException("An item needs a name and a position");
         }
-        if (itemBlockRef == null) {
-            throw new IllegalArgumentException("itemBlockRef required");
-        }
-        if (itemBlockRef.getName() == null || itemBlockRef.getName().isBlank()) {
-            throw new IllegalArgumentException("itemBlockRef.id required");
-        }
-        if (itemBlockRef.getPosition() == null) {
-            throw new IllegalArgumentException("itemBlockRef.position required");
-        }
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-
-        String itemId = itemBlockRef.getName();
-        Vector3 position = itemBlockRef.getPosition();
-        // Editor instances: write directly to base world (no COW)
-        WorldId lookupWorld = worldId.isEditorInstance() ? worldId.toBaseWorldId() : worldId;
-        WWorld world = worldService
-                .getByWorldId(worldId.toBaseWorldId().getId())
-                .orElseThrow(() -> new IllegalArgumentException("World not found: " + worldId));
-        String chunk = world.getChunkKey((int) position.getX(), (int) position.getZ());
-
-        // For player instance worlds: write to instance layer (COW)
-        // For editor instances: write to base world
-        WItemPosition itemPosition = repository
-                .findByWorldIdAndItemId(lookupWorld.getId(), itemId)
-                .orElseGet(() -> {
-                    WItemPosition neu = WItemPosition.builder()
-                            .worldId(lookupWorld.getId())
-                            .itemId(itemId)
-                            .chunk(chunk)
-                            .enabled(true)
-                            .build();
-                    neu.touchCreate();
-                    log.debug("Creating new item position: world={}, itemId={}, chunk={}", worldId, itemId, chunk);
-                    return neu;
-                });
-
-        itemPosition.setPublicData(itemBlockRef);
-        itemPosition.setChunk(chunk);
-        itemPosition.setEnabled(true);
-        itemPosition.touchUpdate();
-
-        WItemPosition saved = repository.save(itemPosition);
-        log.debug("Saved item position: world={}, itemId={}, chunk={}", worldId, itemId, chunk);
-        return saved;
-    }
-
-    // EPOCH-UNFILTERED: returns data across all epochs. Use the epoch-filtered overload for player/gameplay context.
-    /**
-     * Get all items in a specific chunk.
-     * Returns only enabled items.
-     * For instance worlds: merges base world items with instance overrides (COW).
-     *
-     * @param worldId World identifier (can be main world, instance, or zone)
-     * @param cx Chunk X coordinate
-     * @param cz Chunk Z coordinate
-     * @return List of ItemBlockRef objects for the chunk
-     */
-    @Transactional(readOnly = true)
-    public List<ItemBlockRef> getItemsInChunk(WorldId worldId, int cx, int cz) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        String chunk = TypeUtil.toStringChunkCoord(cx, cz);
-
-        List<WItemPosition> positions;
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            // Player instance: COW merge
-            var baseList = repository.findByWorldIdAndChunkAndEnabled(
-                    worldId.toBaseWorldId().getId(), chunk, true);
-            var instanceList = repository.findByWorldIdAndChunk(worldId.getId(), chunk);
-            positions = CowUtil.merge(baseList, instanceList);
-        } else {
-            // Base world or editor instance: read directly from base world
-            positions = repository.findByWorldIdAndChunkAndEnabled(
-                    worldId.toBaseWorldId().getId(), chunk, true);
-        }
-
-        return positions.stream()
-                .map(WItemPosition::getPublicData)
-                .filter(data -> data != null)
-                .toList();
-    }
-
-    // EPOCH-UNFILTERED: returns data across all epochs. Use the epoch-filtered overload for player/gameplay context.
-    /**
-     * Get all items in a world.
-     * Returns only enabled items.
-     * For player instance worlds: merges base world items with instance overrides (COW).
-     * For editor instances: reads directly from base world (no COW).
-     *
-     * @param worldId World identifier (can be main world, instance, or zone)
-     * @return List of all item positions
-     */
-    @Transactional(readOnly = true)
-    public List<WItemPosition> getAllItems(WorldId worldId) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            // Player instance: COW merge
-            var baseList = repository.findByWorldId(worldId.toBaseWorldId().getId());
-            var instanceList = repository.findByWorldId(worldId.getId());
-            return CowUtil.merge(baseList, instanceList);
-        }
-        // Base world or editor instance
-        return repository.findByWorldId(worldId.toBaseWorldId().getId());
-    }
-
-    // EPOCH-UNFILTERED: returns data across all epochs. Use the epoch-filtered overload for player/gameplay context.
-    /**
-     * Find a specific item by ID.
-     * For player instance worlds: checks instance layer first, falls back to base world (COW).
-     * For editor instances: reads directly from base world (no COW).
-     *
-     * @param worldId World identifier (can be main world, instance, or zone)
-     * @param itemId Item identifier
-     * @return Optional containing the item position if found (empty if tombstoned or not found)
-     */
-    @Transactional(readOnly = true)
-    public Optional<WItemPosition> findItem(WorldId worldId, String itemId) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            // Player instance: COW lookup
-            var instanceEntry =
-                    repository.findByWorldIdAndItemId(worldId.getId(), itemId).orElse(null);
-            var baseEntry = repository
-                    .findByWorldIdAndItemId(worldId.toBaseWorldId().getId(), itemId)
-                    .orElse(null);
-            return Optional.ofNullable(CowUtil.findOne(instanceEntry, baseEntry));
-        }
-        // Base world or editor instance
-        return repository.findByWorldIdAndItemId(worldId.toBaseWorldId().getId(), itemId);
+        Vector3Int position = WItemPosition.blockPosition(itemBlockRef.getPosition());
+        itemBlockRef.setPosition(Vector3.builder()
+                .x(position.getX())
+                .y(position.getY())
+                .z(position.getZ())
+                .build());
+        String chunk = chunkKey(worldId, position);
+        vacate(worldId, chunk, position, epoch);
+        return insert(worldId, chunk, itemBlockRef, epoch, false);
     }
 
     /**
-     * Delete an item position.
-     * Performs soft delete by creating a COW tombstone.
-     * For player instance worlds: creates a tombstone in the instance layer (COW).
-     * For editor instances: deletes directly from base world (no COW).
+     * Take the item away that lies at a position.
      *
-     * @param worldId World identifier (can be main world, instance, or zone)
-     * @param itemId Item identifier
-     * @return True if item was found and disabled
+     * @return the item, empty if there is none
      */
     @Transactional
-    public boolean deleteItemPosition(WorldId worldId, String itemId) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
+    public Optional<WItemPosition> remove(WorldId worldId, Vector3Int position, int epoch) {
+        Optional<WItemPosition> removed = getItemAt(worldId, position.getX(), position.getY(), position.getZ(), epoch);
+        if (removed.isEmpty()) {
+            return removed;
         }
-
-        // Editor instance: operate directly on base world
-        if (worldId.isEditorInstance()) {
-            String baseId = worldId.toBaseWorldId().getId();
-            Optional<WItemPosition> itemOpt = repository.findByWorldIdAndItemId(baseId, itemId);
-            if (itemOpt.isPresent()) {
-                WItemPosition item = itemOpt.get();
-                item.setEnabled(false);
-                item.touchUpdate();
-                repository.save(item);
-                log.info("Soft deleted item (editor instance): world={}, itemId={}", baseId, itemId);
-                return true;
-            }
-            log.debug("Item not found for deletion (editor instance): world={}, itemId={}", baseId, itemId);
-            return false;
+        String chunk = chunkKey(worldId, position);
+        vacate(worldId, chunk, position, epoch);
+        if (isPlayerInstance(worldId)) {
+            // What was put there in the instance may cover an item of the base world, it must not appear again
+            baseItems(worldId, chunk, epoch).stream()
+                    .filter(item -> isAt(item, position))
+                    .findFirst()
+                    .ifPresent(item -> insert(worldId, chunk, item.getPublicData(), epoch, true));
         }
-
-        // Check if item exists in instance layer
-        Optional<WItemPosition> itemOpt = repository.findByWorldIdAndItemId(worldId.getId(), itemId);
-        if (itemOpt.isPresent()) {
-            WItemPosition item = itemOpt.get();
-            item.setEnabled(false);
-            item.touchUpdate();
-            repository.save(item);
-            log.info("Soft deleted item: world={}, itemId={}", worldId, itemId);
-            return true;
-        }
-
-        // For player instance worlds: check if item exists in base world and create tombstone
-        if (worldId.isInstance()) {
-            Optional<WItemPosition> baseOpt =
-                    repository.findByWorldIdAndItemId(worldId.toBaseWorldId().getId(), itemId);
-            if (baseOpt.isPresent()) {
-                WItemPosition tombstone = WItemPosition.builder()
-                        .worldId(worldId.getId())
-                        .itemId(itemId)
-                        .chunk(baseOpt.get().getChunk())
-                        .tombstone(true)
-                        .build();
-                tombstone.touchCreate();
-                repository.save(tombstone);
-                log.info("Created COW tombstone for item: world={}, itemId={}", worldId, itemId);
-                return true;
-            }
-        }
-
-        log.debug("Item not found for deletion: world={}, itemId={}", worldId, itemId);
-        return false;
+        return removed;
     }
 
     /**
-     * Permanently delete an item position.
-     *
-     * @param worldId World identifier (can be main world, instance, or zone)
-     * @param itemId Item identifier
-     */
-    @Transactional
-    public void hardDeleteItemPosition(WorldId worldId, String itemId) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        repository.deleteByWorldIdAndItemId(worldId.getId(), itemId);
-        log.info("Hard deleted item: world={}, itemId={}", worldId, itemId);
-    }
-
-    /**
-     * Save multiple item positions in batch.
-     * Single document per worldId+itemId — no epoch pull needed (see readme/EPOCH_ENTITY_MANAGEMENT.md).
-     *
-     * @param items List of item positions to save
-     * @return List of saved item positions
-     */
-    @Transactional
-    public List<WItemPosition> saveAll(WorldId worldId, List<WItemPosition> items) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        items.forEach(item -> {
-            if (item.getCreatedAt() == null) {
-                item.touchCreate();
-            }
-            item.touchUpdate();
-        });
-
-        List<WItemPosition> saved = repository.saveAll(items);
-        log.debug("Saved {} item positions", saved.size());
-        return saved;
-    }
-
-    // ==================== EPOCH-AWARE QUERIES ====================
-
-    /**
-     * Get all items in a specific chunk filtered by epoch.
-     * Returns only enabled items.
+     * Get all items in a chunk that are visible in an epoch.
      * For instance worlds: merges base world items with instance overrides (COW).
      */
     @Transactional(readOnly = true)
     public List<ItemBlockRef> getItemsInChunk(WorldId worldId, int cx, int cz, int epoch) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        String chunk = TypeUtil.toStringChunkCoord(cx, cz);
-
-        List<WItemPosition> positions;
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            // Player instance: COW merge with epoch filter on base
-            var baseList = repository.findByWorldIdAndChunkAndEnabledAndEpochesContaining(
-                    worldId.toBaseWorldId().getId(), chunk, true, epoch);
-            var instanceList = repository.findByWorldIdAndChunk(worldId.getId(), chunk);
-            positions = CowUtil.merge(baseList, instanceList);
-        } else {
-            // Base world or editor instance
-            positions = repository.findByWorldIdAndChunkAndEnabledAndEpochesContaining(
-                    worldId.toBaseWorldId().getId(), chunk, true, epoch);
-        }
-
-        return positions.stream()
+        requireNoCollection(worldId);
+        return visibleInChunk(worldId, TypeUtil.toStringChunkCoord(cx, cz), epoch).stream()
                 .map(WItemPosition::getPublicData)
-                .filter(data -> data != null)
                 .toList();
     }
 
     /**
-     * Get all items in a world filtered by epoch.
-     * Returns only enabled items.
+     * Get all items in a world that are visible in an epoch.
+     * For instance worlds: merges base world items with instance overrides (COW).
      */
     @Transactional(readOnly = true)
     public List<WItemPosition> getAllItems(WorldId worldId, int epoch) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            // Player instance: COW merge
-            var baseList = repository.findByWorldIdAndEpochesContaining(
-                    worldId.toBaseWorldId().getId(), epoch);
-            var instanceList = repository.findByWorldId(worldId.getId());
-            return CowUtil.merge(baseList, instanceList);
-        }
-        // Base world or editor instance
-        return repository.findByWorldIdAndEpochesContaining(
+        requireNoCollection(worldId);
+        List<WItemPosition> base = repository.findByWorldIdAndEpochesContaining(
                 worldId.toBaseWorldId().getId(), epoch);
+        return visible(base, isPlayerInstance(worldId) ? repository.findByWorldId(worldId.getId()) : List.of());
     }
 
-    // EPOCH-UNFILTERED: returns data across all epochs. Use the epoch-filtered overload for player/gameplay context.
-    /**
-     * Find an item at exact world coordinates.
-     * Searches within the chunk that contains the coordinates.
-     * For instance worlds: uses COW merge (instance overrides base).
-     *
-     * @param worldId World identifier
-     * @param x World X coordinate
-     * @param y World Y coordinate
-     * @param z World Z coordinate
-     * @return Optional containing the item position if found at exact coordinates
-     */
-    @Transactional(readOnly = true)
-    public Optional<WItemPosition> getItemAt(WorldId worldId, int x, int y, int z) {
-        if (worldId.isCollection()) {
-            throw new IllegalArgumentException("WItemPosition cannot be in a collection");
-        }
-        WWorld world =
-                worldService.getByWorldId(worldId.toBaseWorldId().getId()).orElse(null);
-        if (world == null) {
-            return Optional.empty();
-        }
-        String chunk = world.getChunkKey(x, z);
-
-        List<WItemPosition> positions;
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            // Player instance: COW merge
-            var baseList = repository.findByWorldIdAndChunkAndEnabled(
-                    worldId.toBaseWorldId().getId(), chunk, true);
-            var instanceList = repository.findByWorldIdAndChunk(worldId.getId(), chunk);
-            positions = CowUtil.merge(baseList, instanceList);
-        } else {
-            // Base world or editor instance
-            positions = repository.findByWorldIdAndChunkAndEnabled(
-                    worldId.toBaseWorldId().getId(), chunk, true);
-        }
-
-        return positions.stream()
-                .filter(item -> {
-                    var data = item.getPublicData();
-                    if (data == null || data.getPosition() == null) return false;
-                    var pos = data.getPosition();
-                    return (int) pos.getX() == x && (int) pos.getY() == y && (int) pos.getZ() == z;
-                })
-                .findFirst();
-    }
-
-    /**
-     * Find an item at exact world coordinates, filtered by epoch.
-     */
+    /** Find the item that lies at a position in an epoch. */
     @Transactional(readOnly = true)
     public Optional<WItemPosition> getItemAt(WorldId worldId, int x, int y, int z, int epoch) {
+        requireNoCollection(worldId);
+        Vector3Int position = Vector3Int.builder().x(x).y(y).z(z).build();
+        return visibleInChunk(worldId, chunkKey(worldId, position), epoch).stream()
+                .filter(item -> isAt(item, position))
+                .findFirst();
+    }
+
+    private List<WItemPosition> visibleInChunk(WorldId worldId, String chunk, int epoch) {
+        return visible(
+                baseItems(worldId, chunk, epoch),
+                isPlayerInstance(worldId) ? repository.findByWorldIdAndChunk(worldId.getId(), chunk) : List.of());
+    }
+
+    private static List<WItemPosition> visible(List<WItemPosition> base, List<WItemPosition> instance) {
+        return CowUtil.merge(base, instance).stream()
+                .filter(item -> item.isEnabled() && item.getPublicData() != null)
+                .toList();
+    }
+
+    private List<WItemPosition> baseItems(WorldId worldId, String chunk, int epoch) {
+        return repository.findByWorldIdAndChunkAndEnabledAndEpochesContaining(
+                worldId.toBaseWorldId().getId(), chunk, true, epoch);
+    }
+
+    /** Remove what is stored at a place, items that are used in other epochs too only leave this one. */
+    private void vacate(WorldId worldId, String chunk, Vector3Int position, int epoch) {
+        boolean instance = isPlayerInstance(worldId);
+        for (WItemPosition item : repository.findByWorldIdAndChunk(storedWorldId(worldId), chunk)) {
+            if (!isAt(item, position)) {
+                continue;
+            }
+            List<Integer> epoches = item.getEpoches() == null
+                    ? List.of()
+                    : item.getEpoches().stream().filter(other -> other != epoch).toList();
+            if (instance || epoches.isEmpty() || !item.isEnabled()) {
+                repository.delete(item);
+            } else if (epoches.size() < item.getEpoches().size()) {
+                item.setEpoches(new ArrayList<>(epoches));
+                item.touchUpdate();
+                repository.save(item);
+            }
+        }
+    }
+
+    private WItemPosition insert(WorldId worldId, String chunk, ItemBlockRef item, int epoch, boolean tombstone) {
+        WItemPosition position = WItemPosition.builder()
+                .worldId(storedWorldId(worldId))
+                .itemId(item.getName())
+                .chunk(chunk)
+                .publicData(item)
+                .epoches(new ArrayList<>(List.of(epoch)))
+                .tombstone(tombstone)
+                .build();
+        position.touchCreate();
+        return repository.save(position);
+    }
+
+    private static boolean isAt(WItemPosition item, Vector3Int position) {
+        return item.getPublicData() != null
+                && item.getPublicData().getPosition() != null
+                && position.equals(item.blockPosition());
+    }
+
+    private String chunkKey(WorldId worldId, Vector3Int position) {
+        return worldService
+                .getByWorldId(worldId.toBaseWorldId().getId())
+                .orElseThrow(() -> new IllegalArgumentException("World not found: " + worldId))
+                .getChunkKey(position.getX(), position.getZ());
+    }
+
+    /** Players change their instance only, editors change the base world. */
+    private static boolean isPlayerInstance(WorldId worldId) {
+        return worldId.isInstance() && !worldId.isEditorInstance();
+    }
+
+    private static String storedWorldId(WorldId worldId) {
+        return isPlayerInstance(worldId)
+                ? worldId.getId()
+                : worldId.toBaseWorldId().getId();
+    }
+
+    private static void requireNoCollection(WorldId worldId) {
         if (worldId.isCollection()) {
             throw new IllegalArgumentException("WItemPosition cannot be in a collection");
         }
-        WWorld world =
-                worldService.getByWorldId(worldId.toBaseWorldId().getId()).orElse(null);
-        if (world == null) {
-            return Optional.empty();
-        }
-        String chunk = world.getChunkKey(x, z);
-
-        List<WItemPosition> positions;
-        if (worldId.isInstance() && !worldId.isEditorInstance()) {
-            var baseList = repository.findByWorldIdAndChunkAndEnabledAndEpochesContaining(
-                    worldId.toBaseWorldId().getId(), chunk, true, epoch);
-            var instanceList = repository.findByWorldIdAndChunk(worldId.getId(), chunk);
-            positions = CowUtil.merge(baseList, instanceList);
-        } else {
-            positions = repository.findByWorldIdAndChunkAndEnabledAndEpochesContaining(
-                    worldId.toBaseWorldId().getId(), chunk, true, epoch);
-        }
-
-        return positions.stream()
-                .filter(item -> {
-                    var data = item.getPublicData();
-                    if (data == null || data.getPosition() == null) return false;
-                    var pos = data.getPosition();
-                    return (int) pos.getX() == x && (int) pos.getY() == y && (int) pos.getZ() == z;
-                })
-                .findFirst();
     }
 
     /**
@@ -470,6 +241,10 @@ public class WItemPositionService {
                     .itemId(sourceItemPosition.getItemId())
                     .chunk(sourceItemPosition.getChunk())
                     .publicData(sourceItemPosition.getPublicData())
+                    .epoches(
+                            sourceItemPosition.getEpoches() == null
+                                    ? new ArrayList<>()
+                                    : new ArrayList<>(sourceItemPosition.getEpoches()))
                     .enabled(sourceItemPosition.isEnabled())
                     .build();
             targetItemPosition.touchCreate();
@@ -515,7 +290,7 @@ public class WItemPositionService {
     }
 
     /**
-     * Repair duplicate WItemPosition entries (unique: worldId + itemId).
+     * Repair duplicate WItemPosition entries (unique: worldId + itemId + position + epochs).
      * Owner-level operation so callers do not access the WItemPosition collection
      * directly (data ownership). Matches the raw worldId exactly.
      *
@@ -525,8 +300,15 @@ public class WItemPositionService {
     public DuplicateRepairResult repairDuplicates(String worldId) {
         return DuplicateRepairHelper.repairDuplicates(
                 mongoTemplate, WItemPosition.class, "itemposition", worldId, doc -> {
-                    String itemId = doc.getString("itemId");
-                    return itemId != null ? doc.getString("worldId") + "|" + itemId : null;
+                    Document position = positionOf(doc);
+                    return position == null
+                            ? null
+                            : String.join(
+                                    "|",
+                                    doc.getString("worldId"),
+                                    doc.getString("itemId"),
+                                    position.toJson(),
+                                    String.valueOf(doc.getList("epoches", Integer.class)));
                 });
     }
 
@@ -547,34 +329,47 @@ public class WItemPositionService {
     }
 
     /**
-     * Find a single item position document by worldId + itemId (unique key).
+     * Find the stored item position document with the same place (world, position and epoch) as this one.
      */
     @Transactional(readOnly = true)
-    public Optional<Document> findDocumentByWorldIdAndItemId(String worldId, String itemId) {
+    public Optional<Document> findDocumentAtSamePlace(Document doc) {
+        Document position = positionOf(doc);
+        if (position == null) {
+            return Optional.empty();
+        }
+        // Items without an epoch were stored before there were epochs
+        List<Object> epoches = new ArrayList<>(doc.getList("epoches", Object.class, List.of()));
+        epoches.add(null);
+        epoches.add(List.of());
+        Query query = new Query(Criteria.where("worldId")
+                .is(doc.getString("worldId"))
+                .and("publicData.position.x")
+                .is(position.get("x"))
+                .and("publicData.position.y")
+                .is(position.get("y"))
+                .and("publicData.position.z")
+                .is(position.get("z"))
+                .and("epoches")
+                .in(epoches));
         String collectionName = mongoTemplate.getCollectionName(WItemPosition.class);
-        Query query =
-                new Query(Criteria.where("worldId").is(worldId).and("itemId").is(itemId));
         return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
     }
 
     /**
-     * Upsert a raw item position document, reconciling the {@code _id} by the
-     * unique key (worldId + itemId): reuse the existing document's {@code _id}
-     * when present, otherwise let MongoDB assign a new one.
+     * Upsert a raw item position document: reuse the {@code _id} of the document at the same place when there is
+     * one, otherwise let MongoDB assign a new one.
      */
     @Transactional
     public Document upsertDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WItemPosition.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("itemId")
-                .is(doc.getString("itemId")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
+        Optional<Document> existing = findDocumentAtSamePlace(doc);
         doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
+        existing.ifPresent(found -> doc.put("_id", found.get("_id")));
+        return mongoTemplate.save(doc, mongoTemplate.getCollectionName(WItemPosition.class));
+    }
+
+    private static Document positionOf(Document doc) {
+        Document publicData = doc.get("publicData", Document.class);
+        return publicData == null ? null : publicData.get("position", Document.class);
     }
 
     /**

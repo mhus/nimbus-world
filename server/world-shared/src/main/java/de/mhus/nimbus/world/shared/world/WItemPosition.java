@@ -1,7 +1,10 @@
 package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.ItemBlockRef;
+import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.Identifiable;
+import de.mhus.nimbus.shared.utils.TypeUtil;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,10 +23,11 @@ import org.springframework.data.mongodb.core.mapping.Document;
  * MongoDB Entity for Item positions in the world.
  * Stores ItemBlockRef data for items placed in chunks.
  * Each item position is associated with a specific chunk for efficient spatial queries.
+ * It is identified by its place: an item may lie at several places, but a place holds one item per epoch only.
  */
 @Document(collection = "w_item_positions")
 @CompoundIndexes({
-    @CompoundIndex(name = "world_itemId_idx", def = "{ 'worldId': 1, 'itemId': 1 }", unique = true),
+    @CompoundIndex(name = "world_itemId_idx", def = "{ 'worldId': 1, 'itemId': 1 }"),
     @CompoundIndex(name = "world_epoches_idx", def = "{ 'worldId': 1, 'epoches': 1 }"),
     @CompoundIndex(
             name = "world_chunk_enabled_epoches_idx",
@@ -45,7 +49,7 @@ public class WItemPosition implements Identifiable, CowEntity, EpochEntity {
     private String worldId;
 
     /**
-     * Item identifier (unique within world).
+     * Item identifier, the same item may lie at several places.
      */
     private String itemId;
 
@@ -59,6 +63,7 @@ public class WItemPosition implements Identifiable, CowEntity, EpochEntity {
     /**
      * Public data containing the ItemBlockRef DTO.
      * This is what gets serialized and sent to clients with chunk data.
+     * A tombstone keeps the item it removes, its position tells the place.
      */
     private ItemBlockRef publicData;
 
@@ -89,7 +94,23 @@ public class WItemPosition implements Identifiable, CowEntity, EpochEntity {
     @Override
     @org.springframework.data.annotation.Transient
     public String getCowId() {
-        return itemId;
+        if (publicData == null || publicData.getPosition() == null) {
+            return itemId;
+        }
+        return TypeUtil.toStringWorldCoord(blockPosition());
+    }
+
+    /** Position of the block the item lies in. */
+    public Vector3Int blockPosition() {
+        return blockPosition(publicData.getPosition());
+    }
+
+    static Vector3Int blockPosition(Vector3 position) {
+        return Vector3Int.builder()
+                .x((int) Math.floor(position.getX()))
+                .y((int) Math.floor(position.getY()))
+                .z((int) Math.floor(position.getZ()))
+                .build();
     }
 
     @Override

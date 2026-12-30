@@ -733,16 +733,17 @@ public class WChunkService implements StorageProvider {
      *
      * @param worldId World identifier
      * @param chunkData Generated chunk data
+     * @param epoch epoch of the items
      * @return Transfer object for network transmission
      */
-    public ChunkDataTransferObject chunkDataToTransferObject(WorldId worldId, ChunkData chunkData) {
+    public ChunkDataTransferObject chunkDataToTransferObject(WorldId worldId, ChunkData chunkData, int epoch) {
         if (chunkData == null) return null;
         if (worldId.isCollection()) {
             throw new IllegalArgumentException("Chunks can't be in Collections");
         }
 
         // Load items for this chunk from registry
-        var items = itemRegistryService.getItemsInChunk(worldId, chunkData.getCx(), chunkData.getCz());
+        var items = itemRegistryService.getItemsInChunk(worldId, chunkData.getCx(), chunkData.getCz(), epoch);
         if (!items.isEmpty()) {
             log.info(
                     "Loaded {} items for chunk transfer object: worldId={} cx={} cz={}",
@@ -771,9 +772,10 @@ public class WChunkService implements StorageProvider {
      *
      * @param worldId World identifier
      * @param chunk WChunk entity
+     * @param epoch epoch of the items
      * @return Transfer object optimized for network transmission
      */
-    public ChunkDataTransferObject toTransferObject(WorldId worldId, WChunk chunk) {
+    public ChunkDataTransferObject toTransferObject(WorldId worldId, WChunk chunk, int epoch) {
         if (chunk == null) return null;
         if (worldId.isCollection()) {
             throw new IllegalArgumentException("Chunks can't be in Collections");
@@ -784,7 +786,7 @@ public class WChunkService implements StorageProvider {
         int cz = Integer.parseInt(chunkKey.split(":")[1]);
 
         // Load items for this chunk from registry
-        var items = itemRegistryService.getItemsInChunk(worldId, cx, cz);
+        var items = itemRegistryService.getItemsInChunk(worldId, cx, cz, epoch);
         if (!items.isEmpty()) {
             log.info(
                     "Loaded {} items for chunk transfer object: worldId={} cx={} cz={}",

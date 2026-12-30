@@ -5,9 +5,8 @@ import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.session.SessionClosedConsumer;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
+import de.mhus.nimbus.world.shared.world.ItemPlacementService;
 import de.mhus.nimbus.world.shared.world.WEntityModelService;
-import de.mhus.nimbus.world.shared.world.WItemPosition;
-import de.mhus.nimbus.world.shared.world.WItemPositionService;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -31,7 +30,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class OccupationService implements SessionClosedConsumer {
 
-    private final WItemPositionService itemPositionService;
+    private final ItemPlacementService itemPlacementService;
     private final WEntityModelService entityModelService;
     private final EntityStatusPublisher entityStatusPublisher;
     private final ClientService clientService;
@@ -42,7 +41,7 @@ public class OccupationService implements SessionClosedConsumer {
      * The item must have an 'overlayModelId' parameter in its publicData or item definition.
      *
      * @param session     Player session
-     * @param itemId      Item ID of the WItemPosition to occupy
+     * @param itemId      Item ID of the WItemPosition to occupy, the closest one is taken
      * @param overlayModelId EntityModel ID to use as overlay
      * @return true if occupation started successfully
      */
@@ -77,17 +76,13 @@ public class OccupationService implements SessionClosedConsumer {
             return false;
         }
 
-        // Capture the item's full data BEFORE removing it, so it can be recreated
+        // The item disappears from the world. Its full data is kept, so it can be recreated
         // faithfully (texture/scale/title/...) on release or disconnect.
-        ItemBlockRef occupiedRef = itemPositionService
-                .findItem(worldId, itemId)
-                .map(WItemPosition::getPublicData)
+        ItemBlockRef occupiedRef = itemPlacementService
+                .removeNearest(worldId, itemId, session.getLastPosition(), session.getEpoch())
                 .orElse(null);
-
-        // Disable the WItemPosition (item disappears from world)
-        boolean deleted = itemPositionService.deleteItemPosition(worldId, itemId);
-        if (!deleted) {
-            log.warn("Failed to disable WItemPosition: worldId={}, itemId={}", worldId, itemId);
+        if (occupiedRef == null) {
+            log.warn("Failed to remove WItemPosition: worldId={}, itemId={}", worldId, itemId);
             clientService.sendSystemNotification(session, "Occupation", "Item not found in world.");
             return false;
         }
@@ -217,7 +212,7 @@ public class OccupationService implements SessionClosedConsumer {
         ref.setName(itemId);
         ref.setPosition(session.getLastPosition());
         try {
-            itemPositionService.saveItemPosition(session.getWorldId(), ref);
+            itemPlacementService.putOnTop(session.getWorldId(), ref, session.getEpoch());
             log.info(
                     "Recreated occupied item {} at position {} for player {}",
                     itemId,

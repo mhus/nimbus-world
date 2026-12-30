@@ -134,10 +134,9 @@ public class ItemPositionResourceSyncType implements ResourceSyncType {
                     importDoc = documentTransformer.transformForImport(importDoc, definition);
                     documentTransformer.ensureEpoches(importDoc);
 
-                    // Find existing by unique constraint (worldId + itemId)
+                    // Find existing at the same place
                     Document existing = itemPositionService
-                            .findDocumentByWorldIdAndItemId(
-                                    importDoc.getString("worldId"), importDoc.getString("itemId"))
+                            .findDocumentAtSamePlace(importDoc)
                             .orElse(null);
 
                     // Check if should import

@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.player.gameplay;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.player.gameplay.adventure.AttackAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.BuffAction;
@@ -379,11 +380,9 @@ public class AdventureGameplay extends BasicGameplay {
             return;
         }
 
-        // Remove item from world
-        itemPositionService.deleteItemPosition(session.getWorldId(), itemName);
-
-        // Broadcast removal to all clients
-        itemBlockUpdatePublisher.publishItemRemoved(session.getWorldId(), itemName, x, y, z);
+        // Remove item from world for all clients
+        itemPlacementService.remove(
+                session.getWorldId(), Vector3Int.builder().x(x).y(y).z(z).build(), session.getEpoch());
 
         // Play sound at item position
         String soundValue = null;

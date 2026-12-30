@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.shared.redis;
 
 import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
@@ -35,8 +36,9 @@ public class ItemBlockUpdatePublisher {
      *
      * @param worldId      World identifier
      * @param itemBlockRef The item to add/update
+     * @param epoch        Epoch the item belongs to
      */
-    public void publishItemAdded(WorldId worldId, ItemBlockRef itemBlockRef) {
+    public void publishItemAdded(WorldId worldId, ItemBlockRef itemBlockRef, int epoch) {
         try {
             WWorld world =
                     worldService.getByWorldId(worldId.toBaseWorldId().getId()).orElse(null);
@@ -45,11 +47,12 @@ public class ItemBlockUpdatePublisher {
                 return;
             }
 
-            int cx = world.getChunkX((int) itemBlockRef.getPosition().getX());
-            int cz = world.getChunkZ((int) itemBlockRef.getPosition().getZ());
+            int cx = world.getChunkX(itemBlockRef.getPosition().getX());
+            int cz = world.getChunkZ(itemBlockRef.getPosition().getZ());
 
             ItemBlockUpdateBroadcastMessage message = ItemBlockUpdateBroadcastMessage.builder()
                     .worldId(worldId.getId())
+                    .epoch(epoch)
                     .cx(cx)
                     .cz(cz)
                     .items(List.of(itemBlockRef))
@@ -75,11 +78,10 @@ public class ItemBlockUpdatePublisher {
      *
      * @param worldId  World identifier
      * @param itemName Item name to remove
-     * @param x        World X coordinate of the item
-     * @param y        World Y coordinate of the item
-     * @param z        World Z coordinate of the item
+     * @param position Position of the item
+     * @param epoch    Epoch the item belonged to
      */
-    public void publishItemRemoved(WorldId worldId, String itemName, int x, int y, int z) {
+    public void publishItemRemoved(WorldId worldId, String itemName, Vector3Int position, int epoch) {
         try {
             WWorld world =
                     worldService.getByWorldId(worldId.toBaseWorldId().getId()).orElse(null);
@@ -88,17 +90,22 @@ public class ItemBlockUpdatePublisher {
                 return;
             }
 
-            int cx = world.getChunkX(x);
-            int cz = world.getChunkZ(z);
+            int cx = world.getChunkX(position.getX());
+            int cz = world.getChunkZ(position.getZ());
 
             ItemBlockRef deletedRef = ItemBlockRef.builder()
                     .name(itemName)
-                    .position(Vector3.builder().x(x).y(y).z(z).build())
+                    .position(Vector3.builder()
+                            .x(position.getX())
+                            .y(position.getY())
+                            .z(position.getZ())
+                            .build())
                     .texture(DELETED_TEXTURE)
                     .build();
 
             ItemBlockUpdateBroadcastMessage message = ItemBlockUpdateBroadcastMessage.builder()
                     .worldId(worldId.getId())
+                    .epoch(epoch)
                     .cx(cx)
                     .cz(cz)
                     .items(List.of(deletedRef))
