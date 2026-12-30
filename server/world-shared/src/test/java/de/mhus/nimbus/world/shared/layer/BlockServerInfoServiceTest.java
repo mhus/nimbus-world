@@ -61,7 +61,7 @@ class BlockServerInfoServiceTest {
                 .setMetadata(BlockMetadata.builder().title("Front door").build());
         store(ground, new WLayerTerrain(), null, stored);
 
-        var result = service.set(WORLD, 4, 70, 5, DOOR, true, null);
+        var result = service.set(WORLD, 4, 70, 5, DOOR, true, null, null);
 
         verify(draftService).write(eq(ground), eq(0), eq(null), written.capture());
         LayerBlock draft = written.getValue().iterator().next();
@@ -74,7 +74,21 @@ class BlockServerInfoServiceTest {
                 .returns(true, BlockMetadata::getInteractive);
         assertThat(stored.getBlock().getMetadata().getServer()).isNull();
         assertThat(result)
-                .isEqualTo(new BlockServerInfoService.ServerInfoState("ground", null, 0, true, "stone", true, DOOR));
+                .isEqualTo(new BlockServerInfoService.ServerInfoState(
+                        "ground", null, 0, true, "stone", "Front door", true, DOOR));
+    }
+
+    @Test
+    void setsAndRemovesTheTitle() {
+        store(ground, new WLayerTerrain(), null, block("sign", POSITION));
+
+        assertThat(service.set(WORLD, 4, 70, 5, DOOR, true, "To the forest", null)
+                        .title())
+                .isEqualTo("To the forest");
+        assertThat(service.set(WORLD, 4, 70, 5, Map.of(), false, "To the forest", null)
+                        .title())
+                .isEqualTo("To the forest");
+        assertThat(service.set(WORLD, 4, 70, 5, DOOR, true, "", null).title()).isNull();
     }
 
     @Test
@@ -86,7 +100,7 @@ class BlockServerInfoServiceTest {
         house.setMountZ(5);
         store(structures, null, house, block("door", position(3, 0, 0)));
 
-        assertThat(service.set(WORLD, 4, 70, 5, DOOR, false, null))
+        assertThat(service.set(WORLD, 4, 70, 5, DOOR, false, null, null))
                 .returns("house", BlockServerInfoService.ServerInfoState::model)
                 .returns(false, BlockServerInfoService.ServerInfoState::interactive);
 
@@ -100,7 +114,7 @@ class BlockServerInfoServiceTest {
         store(ground, new WLayerTerrain(), null, block("stone", POSITION));
         draft(structures, "tower", block("door", POSITION));
 
-        assertThat(service.set(WORLD, 4, 70, 5, DOOR, true, null))
+        assertThat(service.set(WORLD, 4, 70, 5, DOOR, true, null, null))
                 .returns("structures", BlockServerInfoService.ServerInfoState::layer)
                 .returns("tower", BlockServerInfoService.ServerInfoState::model)
                 .returns("door", BlockServerInfoService.ServerInfoState::block);
@@ -127,7 +141,7 @@ class BlockServerInfoServiceTest {
 
         assertThat(service.find(WORLD, 4, 70, 5, null))
                 .isEqualTo(new BlockServerInfoService.ServerInfoState(
-                        "structures", "house", 0, false, "door", false, Map.of()));
+                        "structures", "house", 0, false, "door", null, false, Map.of()));
     }
 
     @Test
@@ -138,7 +152,7 @@ class BlockServerInfoServiceTest {
                         BlockMetadata.builder().server(DOOR).interactive(true).build());
         store(ground, new WLayerTerrain(), null, stored);
 
-        service.set(WORLD, 4, 70, 5, Map.of(), false, null);
+        service.set(WORLD, 4, 70, 5, Map.of(), false, null, null);
 
         verify(draftService).write(eq(ground), eq(0), eq(null), written.capture());
         assertThat(written.getValue().iterator().next().getBlock().getMetadata())
@@ -147,11 +161,14 @@ class BlockServerInfoServiceTest {
 
     @Test
     void needsABlock() {
-        assertThatThrownBy(() -> service.set(WORLD, 4, 70, 5, DOOR, true, null)).hasMessageContaining("No block at");
+        assertThatThrownBy(() -> service.set(WORLD, 4, 70, 5, DOOR, true, null, null))
+                .hasMessageContaining("No block at");
         store(ground, new WLayerTerrain(), null, block("stone", POSITION));
         draft(ground, null, block("0", POSITION));
-        assertThatThrownBy(() -> service.set(WORLD, 4, 70, 5, DOOR, true, null)).hasMessageContaining("No block at");
-        assertThatThrownBy(() -> service.set(WORLD, 4, 70, 5, DOOR, true, 7)).hasMessageContaining("epoch 7");
+        assertThatThrownBy(() -> service.set(WORLD, 4, 70, 5, DOOR, true, null, null))
+                .hasMessageContaining("No block at");
+        assertThatThrownBy(() -> service.set(WORLD, 4, 70, 5, DOOR, true, null, 7))
+                .hasMessageContaining("epoch 7");
         verify(draftService, never()).write(any(), anyInt(), any(), any());
     }
 

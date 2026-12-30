@@ -260,11 +260,16 @@ public class ChunkTools implements McpToolBean {
                                     "Players can select and use the block, default true. false if it only reacts to a collision",
                             required = false)
                     Boolean interactive,
+            @ToolParam(
+                            description =
+                                    "Title that players see when they look at the block, e.g. on a signpost. Omit it to keep the current one, empty for none",
+                            required = false)
+                    String title,
             @ToolParam(description = "Epoch of the draft", required = false) Integer epoch) {
         if (serverInfo == null || serverInfo.isEmpty()) {
             throw new McpToolException("serverInfo must not be empty, use remove_server_info");
         }
-        return serverInfoService.set(worldId, x, y, z, serverInfo, !Boolean.FALSE.equals(interactive), epoch);
+        return serverInfoService.set(worldId, x, y, z, serverInfo, !Boolean.FALSE.equals(interactive), title, epoch);
     }
 
     @Tool(
@@ -277,7 +282,7 @@ public class ChunkTools implements McpToolBean {
             @ToolParam(description = "World Y coordinate") int y,
             @ToolParam(description = "World Z coordinate") int z,
             @ToolParam(description = "Epoch of the draft", required = false) Integer epoch) {
-        return serverInfoService.set(worldId, x, y, z, Map.of(), false, epoch);
+        return serverInfoService.set(worldId, x, y, z, Map.of(), false, null, epoch);
     }
 
     private Optional<ChunkData> loadChunkData(WorldId worldId, String chunkKey, Integer epoch) {

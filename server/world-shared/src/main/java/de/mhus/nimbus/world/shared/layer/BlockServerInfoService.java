@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 /**
@@ -27,6 +28,7 @@ public class BlockServerInfoService {
      * @param model model of the block, null if it belongs to none
      * @param epoch epoch of the draft
      * @param draft true if the block is not committed, players do not have it yet
+     * @param title shown to a player who looks at the block, null for none
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ServerInfoState(
@@ -35,6 +37,7 @@ public class BlockServerInfoService {
             int epoch,
             boolean draft,
             String block,
+            String title,
             boolean interactive,
             Map<String, String> serverInfo) {}
 
@@ -48,11 +51,20 @@ public class BlockServerInfoService {
      *
      * @param serverInfo  empty to remove it
      * @param interactive true if players can select the block to use it, not needed if it only reacts to a collision
+     * @param title       shown to a player who looks at the block, null to keep the current one, empty for none
      */
     public ServerInfoState set(
-            String worldId, int x, int y, int z, Map<String, String> serverInfo, boolean interactive, Integer epoch) {
+            String worldId,
+            int x,
+            int y,
+            int z,
+            Map<String, String> serverInfo,
+            boolean interactive,
+            String title,
+            Integer epoch) {
         Place place = blockService.require(worldId, position(x, y, z), epoch);
         Block changed = withServerInfo(place.block().getBlock(), serverInfo, interactive);
+        if (title != null) setTitle(changed, title);
         return toState(blockService.draft(List.of(new Change(place, changed))).getFirst());
     }
 
@@ -76,6 +88,12 @@ public class BlockServerInfoService {
         return block;
     }
 
+    private static void setTitle(Block block, String title) {
+        BlockMetadata metadata = block.getMetadata() == null ? new BlockMetadata() : block.getMetadata();
+        metadata.setTitle(StringUtils.trimToNull(title));
+        block.setMetadata(metadata.equals(new BlockMetadata()) ? null : metadata);
+    }
+
     private static ServerInfoState toState(Place place) {
         Block block = place.block().getBlock();
         BlockMetadata metadata = block.getMetadata();
@@ -85,6 +103,7 @@ public class BlockServerInfoService {
                 place.epoch(),
                 place.draft(),
                 block.getBlockTypeId(),
+                metadata == null ? null : metadata.getTitle(),
                 metadata != null && Boolean.TRUE.equals(metadata.getInteractive()),
                 metadata == null || metadata.getServer() == null ? Map.of() : metadata.getServer());
     }
