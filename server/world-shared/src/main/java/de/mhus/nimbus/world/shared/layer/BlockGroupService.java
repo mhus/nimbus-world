@@ -254,7 +254,9 @@ public class BlockGroupService {
         private final int epoch;
         private final Map<String, Map<Vector3Int, LayerBlock>> drafts = new HashMap<>();
         private final Map<String, Map<Vector3Int, LayerBlock>> chunks = new HashMap<>();
+        private final Set<Vector3Int> stored = new HashSet<>();
         private final Map<Vector3Int, LayerBlock> changes = new LinkedHashMap<>();
+        private final Set<Vector3Int> withdrawn = new HashSet<>();
 
         Content(WWorld world, WLayer layer, int epoch) {
             this.world = world;
@@ -322,7 +324,13 @@ public class BlockGroupService {
             for (LayerBlock block : blocks) {
                 Vector3Int position = positionOf(block);
                 chunk(keyOf(position)).remove(position);
-                changes.put(position, ModelEditService.air(position));
+                if (stored.contains(position)) {
+                    changes.put(position, ModelEditService.air(position));
+                } else {
+                    // Only drafted. Air would hide the block of the layer below, e.g. the ground
+                    changes.remove(position);
+                    withdrawn.add(position);
+                }
             }
         }
 
@@ -340,7 +348,14 @@ public class BlockGroupService {
         }
 
         void draft(boolean preview) {
-            if (!preview) {
+            if (preview) {
+                return;
+            }
+            withdrawn.removeAll(changes.keySet());
+            if (!withdrawn.isEmpty()) {
+                draftService.withdraw(layer, epoch, null, withdrawn);
+            }
+            if (!changes.isEmpty()) {
                 draftService.write(layer, epoch, null, changes.values());
             }
         }
@@ -358,11 +373,16 @@ public class BlockGroupService {
                     .stream()
                     .filter(block -> block.getBlock() != null && positionOf(block) != null)
                     .forEach(block -> blocks.put(positionOf(block), block));
+            blocks.values().removeIf(this::isAir);
+            stored.addAll(blocks.keySet());
             blocks.putAll(drafts.getOrDefault(key, Map.of()));
-            blocks.values()
-                    .removeIf(block -> StringUtils.isBlank(block.getBlock().getBlockTypeId())
-                            || BlockUtil.isAirType(block.getBlock().getBlockTypeId()));
+            blocks.values().removeIf(this::isAir);
             return blocks;
+        }
+
+        private boolean isAir(LayerBlock block) {
+            return StringUtils.isBlank(block.getBlock().getBlockTypeId())
+                    || BlockUtil.isAirType(block.getBlock().getBlockTypeId());
         }
 
         private String keyOf(Vector3Int position) {

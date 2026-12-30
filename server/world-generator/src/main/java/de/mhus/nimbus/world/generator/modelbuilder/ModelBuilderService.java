@@ -10,6 +10,7 @@ import de.mhus.nimbus.world.shared.world.WAnything;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.*;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
@@ -79,6 +80,7 @@ public class ModelBuilderService {
      * @param startPos     starting cursor position
      * @param parameterMap parameter substitution map ($1, $2, ...)
      * @param group        group identifier for all blocks (set on LayerBlock.group)
+     * @param blocked      positions the model has to leave as they are, e.g. of the ground on a slope
      * @return ModelBuilderContext with blockCount and chunkDataMap
      */
     public ModelBuilderContext buildModel(
@@ -88,7 +90,8 @@ public class ModelBuilderService {
             String name,
             Vector3Int startPos,
             Map<String, String> parameterMap,
-            String group)
+            String group,
+            Predicate<Vector3Int> blocked)
             throws ModelBuilderException {
         WorldId regionWorldId = WorldId.of(world.getWorldId())
                 .orElseThrow(() -> new ModelBuilderException("Invalid worldId: " + world.getWorldId()))
@@ -104,7 +107,7 @@ public class ModelBuilderService {
                         new ModelBuilderException("Failed to convert WAnything data to ModelBuilderModel: collection="
                                 + collection + ", name=" + name));
 
-        return buildModel(world, layer, model, startPos, parameterMap, group);
+        return buildModel(world, layer, model, startPos, parameterMap, new Random(), group, blocked);
     }
 
     /**
@@ -126,7 +129,7 @@ public class ModelBuilderService {
             Map<String, String> parameterMap,
             String group)
             throws ModelBuilderException {
-        return buildModel(world, layer, model, startPos, parameterMap, new Random(), group);
+        return buildModel(world, layer, model, startPos, parameterMap, new Random(), group, position -> false);
     }
 
     /**
@@ -140,6 +143,7 @@ public class ModelBuilderService {
      * @param parameterMap parameter substitution map ($1, $2, ...)
      * @param random       random instance for stochastic decisions
      * @param group        group identifier for all blocks (set on LayerBlock.group)
+     * @param blocked      positions the model has to leave as they are, e.g. of the ground on a slope
      * @return ModelBuilderContext with blockCount and chunkDataMap
      */
     public ModelBuilderContext buildModel(
@@ -149,7 +153,8 @@ public class ModelBuilderService {
             Vector3Int startPos,
             Map<String, String> parameterMap,
             Random random,
-            String group)
+            String group,
+            Predicate<Vector3Int> blocked)
             throws ModelBuilderException {
         initializePartBuildersIfNeeded();
 
@@ -177,6 +182,7 @@ public class ModelBuilderService {
                 .random(random)
                 .blockCount(0)
                 .group(group)
+                .blocked(blocked)
                 .fillBlockLevel(true)
                 .startY(startPos.getY())
                 .build();
@@ -265,7 +271,8 @@ public class ModelBuilderService {
                 if (additionalParameters != null) {
                     mergedParams.putAll(additionalParameters);
                 }
-                yield buildModel(world, layer, collection, modelRef.name(), startPos, mergedParams, group);
+                yield buildModel(
+                        world, layer, collection, modelRef.name(), startPos, mergedParams, group, position -> false);
             }
         };
     }

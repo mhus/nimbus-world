@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.mhus.nimbus.generated.types.BlockEffect;
 import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.BlockType;
 import de.mhus.nimbus.generated.types.PhysicsModifier;
@@ -20,6 +21,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Box;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Definition;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Texture;
+import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Wind;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -79,6 +81,24 @@ class BlockTypeLibraryServiceTest {
 
         assertThat(service.find(MC, "dead_bush").orElseThrow().box()).isEqualTo(new Box(0, 0, 0, 1, 0.8, 1));
         assertThatThrownBy(() -> new Box(0, 0, 0, 1, 0, 1)).hasMessageContaining("lower < upper");
+    }
+
+    @Test
+    void movesInTheWind() {
+        Wind wind = new Wind(0.3, 0.95);
+        when(blockTypeService.findByBlockId(MC, "fern")).thenReturn(Optional.of(existing("fern")));
+        service.save(MC, List.of(Definition.builder().name("fern").wind(wind).build()), false);
+
+        BlockType saved = saved("fern");
+        assertThat(saved.getModifiers()
+                        .get(BlockUtil.DEFAULT_STATUS)
+                        .getVisibility()
+                        .getEffect())
+                .isEqualTo(BlockEffect.WIND);
+        when(blockTypeService.findByBlockId(MC, "fern"))
+                .thenReturn(Optional.of(
+                        WBlockType.builder().name("fern").publicData(saved).build()));
+        assertThat(service.find(MC, "fern").orElseThrow().wind()).isEqualTo(wind);
     }
 
     @Test

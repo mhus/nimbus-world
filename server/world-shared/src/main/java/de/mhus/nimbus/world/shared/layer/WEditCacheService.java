@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -172,6 +173,23 @@ public class WEditCacheService {
         repository.saveAll(entries);
         blockUpdateService.sendBlockUpdates(
                 world, blocks.stream().map(LayerBlock::getBlock).toList(), source);
+    }
+
+    /**
+     * Delete cached blocks of one model.
+     *
+     * @param modelName null for GROUND layers
+     * @return the deleted ones
+     */
+    @Transactional
+    public List<WEditCache> deleteBlocks(
+            String worldId, String layerDataId, String modelName, Set<Vector3Int> positions) {
+        List<WEditCache> entries = repository.findByWorldIdAndLayerDataId(worldId, layerDataId).stream()
+                .filter(cache -> Objects.equals(modelName, cache.getModelName()))
+                .filter(cache -> positions.contains(cache.getBlock().getBlock().getPosition()))
+                .toList();
+        repository.deleteAll(entries);
+        return entries;
     }
 
     /** The edit cache belongs to an instance, never to the base world. */

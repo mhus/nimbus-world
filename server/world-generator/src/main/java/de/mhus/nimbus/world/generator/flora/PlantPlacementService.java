@@ -82,7 +82,7 @@ public class PlantPlacementService {
                         world.getPublicData().getHexGridSize()),
                 plant.getName());
         try {
-            return plantBuilder.build(world, layer, plant, planting.x(), planting.z(), height, group);
+            return plantBuilder.build(world, layer, plant, planting.x(), planting.z(), heights, group);
         } catch (ModelBuilderException e) {
             throw new IllegalArgumentException(
                     plant.getName() + " can not be built at " + place + ": " + e.getMessage(), e);

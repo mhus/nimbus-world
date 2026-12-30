@@ -37,7 +37,8 @@ public enum Shape implements de.mhus.nimbus.types.TsEnum {
     BUSH(29),
     FENCE(30),
     POST_WALL(31),
-    PANE(32);
+    PANE(32),
+    FROND(33);
 
     @lombok.Getter
     private final int tsIndex;

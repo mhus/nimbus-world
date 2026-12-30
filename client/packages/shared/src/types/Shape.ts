@@ -103,6 +103,9 @@ export enum Shape {
 
   /** Thin pane or bars to each neighbor it connects to */
   PANE = 32,
+
+  /** Part of a leaf along its midrib, e.g. of a palm frond, see FrondRenderer */
+  FROND = 33,
 }
 
 /**
@@ -142,4 +145,5 @@ export const ShapeNames: Record<Shape, string> = {
   [Shape.FENCE]: 'fence',
   [Shape.POST_WALL]: 'post_wall',
   [Shape.PANE]: 'pane',
+  [Shape.FROND]: 'frond',
 };

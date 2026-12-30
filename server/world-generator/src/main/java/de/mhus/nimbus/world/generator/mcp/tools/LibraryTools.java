@@ -16,6 +16,7 @@ import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Box;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Definition;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Texture;
+import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Wind;
 import de.mhus.nimbus.world.shared.world.SAsset;
 import de.mhus.nimbus.world.shared.world.SAssetService;
 import de.mhus.nimbus.world.shared.world.TextureLibraryService;
@@ -224,6 +225,12 @@ public class LibraryTools implements McpToolBean {
                 .climbable(request.climbable())
                 .light(request.light())
                 .lightColor(request.lightColor())
+                .wind(
+                        request.wind() == null
+                                ? null
+                                : new Wind(
+                                        request.wind().leafiness(),
+                                        request.wind().stability()))
                 .build();
     }
 

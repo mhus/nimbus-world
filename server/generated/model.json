@@ -3174,7 +3174,7 @@
     "interfaces" : [ ],
     "enums" : [ {
       "name" : "Shape",
-      "values" : [ "INVISIBLE", "CUBE", "CROSS", "HASH", "MODEL", "GLASS", "GLASS_FLAT", "FLAT", "SPHERE", "CYLINDER", "WIREFRAME", "STEPS", "STAIR", "BILLBOARD", "SPRITE", "FLAME", "OCEAN", "CAMPFIRE", "OCEAN_MAELSTROM", "RIVER", "RIVER_WATERFALL", "RIVER_WATERFALL_WHIRLPOOL", "WATER", "LAVA", "FOG", "THIN_INSTANCES", "WALL", "FLIPBOX", "ITEM", "BUSH", "FENCE", "POST_WALL", "PANE" ],
+      "values" : [ "INVISIBLE", "CUBE", "CROSS", "HASH", "MODEL", "GLASS", "GLASS_FLAT", "FLAT", "SPHERE", "CYLINDER", "WIREFRAME", "STEPS", "STAIR", "BILLBOARD", "SPRITE", "FLAME", "OCEAN", "CAMPFIRE", "OCEAN_MAELSTROM", "RIVER", "RIVER_WATERFALL", "RIVER_WATERFALL_WHIRLPOOL", "WATER", "LAVA", "FOG", "THIN_INSTANCES", "WALL", "FLIPBOX", "ITEM", "BUSH", "FENCE", "POST_WALL", "PANE", "FROND" ],
       "enumValues" : [ {
         "name" : "INVISIBLE",
         "value" : "0"
@@ -3274,6 +3274,9 @@
       }, {
         "name" : "PANE",
         "value" : "32"
+      }, {
+        "name" : "FROND",
+        "value" : "33"
       } ]
     } ],
     "classes" : [ ],

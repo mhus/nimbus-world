@@ -15,6 +15,18 @@ import type { TextureAtlas } from './TextureAtlas';
 
 const logger = getLogger('CylinderRenderer');
 
+const UP = new Vector3(0, 1, 0);
+
+/**
+ * Turn a point of a level ring around the center so that the ring is perpendicular to the axis.
+ * It is the shortest turn, so that two rings with the same axis match.
+ */
+function tilt(x: number, z: number, axis: Vector3, center = new Vector3(0, 0, 0)): Vector3 {
+  const y = -(axis.x * x + axis.z * z);
+  const factor = y / Math.max(1 + axis.y, 0.001);
+  return new Vector3(center.x + x + axis.x * factor, center.y + y, center.z + z + axis.z * factor);
+}
+
 /**
  * CylinderRenderer - Renders cylinder blocks
  *
@@ -59,6 +71,9 @@ export class CylinderRenderer extends BlockRenderer {
    * [3,4,5]: Radius Bottom (X, Y-unused, Z) - modifies bottom radius
    * [6,7,8]: Displacement Top (X, Y, Z) - shifts top position
    * [9,10,11]: Displacement Bottom (X, Y, Z) - shifts bottom position
+   * [12,13,14]: Axis Top (X, Y, Z) - optional, unit vector the top is perpendicular to, default up
+   * [15,16,17]: Axis Bottom (X, Y, Z) - the same for the bottom. Segments that share the
+   *   axis where they meet form a closed branch, also if it is bent or level
    *
    * @param renderContext - Render context
    * @param block - The block to render
@@ -109,6 +124,8 @@ export class CylinderRenderer extends BlockRenderer {
     let displacementBottomX = 0;
     let displacementBottomY = 0;
     let displacementBottomZ = 0;
+    let axisTop = UP;
+    let axisBottom = UP;
 
     if (offsets && offsets.length >= 12) {
       // Radius offsets (added to base radius)
@@ -124,6 +141,10 @@ export class CylinderRenderer extends BlockRenderer {
       displacementBottomX = offsets[9] ?? 0;
       displacementBottomY = offsets[10] ?? 0;
       displacementBottomZ = offsets[11] ?? 0;
+    }
+    if (offsets && offsets.length >= 18) {
+      axisTop = new Vector3(offsets[12], offsets[13], offsets[14]);
+      axisBottom = new Vector3(offsets[15], offsets[16], offsets[17]);
     }
 
     // Apply scaling to radii
@@ -159,6 +180,8 @@ export class CylinderRenderer extends BlockRenderer {
     const topCenterY = worldY + height + displacementTopY;
     const topCenterX = centerX + displacementTopX;
     const topCenterZ = centerZ + displacementTopZ;
+    const bottomCenter = new Vector3(bottomCenterX, bottomCenterY, bottomCenterZ);
+    const topCenter = new Vector3(topCenterX, topCenterY, topCenterZ);
 
     // Generate vertices for cylinder sides (only if visible)
     let sideVertexStart = 0;
@@ -169,18 +192,8 @@ export class CylinderRenderer extends BlockRenderer {
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
 
-        // Bottom vertex
-        const bottomX = bottomCenterX + radiusBottomX * cosA;
-        const bottomZ = bottomCenterZ + radiusBottomZ * sinA;
-
-        // Top vertex
-        const topX = topCenterX + radiusTopX * cosA;
-        const topZ = topCenterZ + radiusTopZ * sinA;
-
-        // Add bottom vertex
-        vertices.push(new Vector3(bottomX, bottomCenterY, bottomZ));
-        // Add top vertex
-        vertices.push(new Vector3(topX, topCenterY, topZ));
+        vertices.push(tilt(radiusBottomX * cosA, radiusBottomZ * sinA, axisBottom, bottomCenter));
+        vertices.push(tilt(radiusTopX * cosA, radiusTopZ * sinA, axisTop, topCenter));
 
         // UV coordinates (wrap around cylinder)
         // Note: V-coordinates inverted - v0=top in texture, v1=bottom in texture
@@ -189,9 +202,10 @@ export class CylinderRenderer extends BlockRenderer {
         uvs.push(u, 0); // Top (v0 = top in texture)
 
         // Normal for cylinder sides (pointing outward)
-        const normal = new Vector3(cosA, 0, sinA).normalize();
-        normals.push(normal.x, normal.y, normal.z); // Bottom
-        normals.push(normal.x, normal.y, normal.z); // Top
+        const bottomNormal = tilt(cosA, sinA, axisBottom);
+        normals.push(bottomNormal.x, bottomNormal.y, bottomNormal.z);
+        const topNormal = tilt(cosA, sinA, axisTop);
+        normals.push(topNormal.x, topNormal.y, topNormal.z);
       }
     }
 
@@ -213,8 +227,8 @@ export class CylinderRenderer extends BlockRenderer {
     let bottomCapStartVertex: number;
     if (isBottomVisible) {
       bottomCapStartVertex = vertices.length;
-      vertices.push(new Vector3(bottomCenterX, bottomCenterY, bottomCenterZ)); // Center vertex
-      normals.push(0, -1, 0); // Normal pointing down
+      vertices.push(bottomCenter); // Center vertex
+      normals.push(-axisBottom.x, -axisBottom.y, -axisBottom.z); // Normal pointing down
       uvs.push(0.5, 0.5); // Center UV
 
       for (let i = 0; i <= segments; i++) {
@@ -222,11 +236,8 @@ export class CylinderRenderer extends BlockRenderer {
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
 
-        const x = bottomCenterX + radiusBottomX * cosA;
-        const z = bottomCenterZ + radiusBottomZ * sinA;
-
-        vertices.push(new Vector3(x, bottomCenterY, z));
-        normals.push(0, -1, 0);
+        vertices.push(tilt(radiusBottomX * cosA, radiusBottomZ * sinA, axisBottom, bottomCenter));
+        normals.push(-axisBottom.x, -axisBottom.y, -axisBottom.z);
 
         // UV for cap (circular mapping)
         const u = 0.5 + 0.5 * cosA;
@@ -248,8 +259,8 @@ export class CylinderRenderer extends BlockRenderer {
     let topCapStartVertex: number;
     if (isTopVisible) {
       topCapStartVertex = vertices.length;
-      vertices.push(new Vector3(topCenterX, topCenterY, topCenterZ)); // Center vertex
-      normals.push(0, 1, 0); // Normal pointing up
+      vertices.push(topCenter); // Center vertex
+      normals.push(axisTop.x, axisTop.y, axisTop.z); // Normal pointing up
       uvs.push(0.5, 0.5); // Center UV
 
       for (let i = 0; i <= segments; i++) {
@@ -257,11 +268,8 @@ export class CylinderRenderer extends BlockRenderer {
         const cosA = Math.cos(angle);
         const sinA = Math.sin(angle);
 
-        const x = topCenterX + radiusTopX * cosA;
-        const z = topCenterZ + radiusTopZ * sinA;
-
-        vertices.push(new Vector3(x, topCenterY, z));
-        normals.push(0, 1, 0);
+        vertices.push(tilt(radiusTopX * cosA, radiusTopZ * sinA, axisTop, topCenter));
+        normals.push(axisTop.x, axisTop.y, axisTop.z);
 
         // UV for cap (circular mapping)
         const u = 0.5 + 0.5 * cosA;

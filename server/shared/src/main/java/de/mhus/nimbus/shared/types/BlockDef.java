@@ -16,7 +16,7 @@ import org.apache.logging.log4j.util.Strings;
 public class BlockDef {
     private String blockTypeId;
     private String state;
-    private int[] offsets;
+    private double[] offsets;
     private double[] rotations;
     private Integer level;
     private Integer faceVisibility;
@@ -24,7 +24,7 @@ public class BlockDef {
     private BlockDef(
             String blockTypeId,
             String state,
-            int[] offsets,
+            double[] offsets,
             double[] rotations,
             Integer level,
             Integer faceVisibility) {
@@ -40,8 +40,9 @@ public class BlockDef {
         block.setBlockTypeId(blockTypeId);
         block.setStatus(state);
         if (offsets != null) {
-            block.setOffsets(
-                    java.util.Arrays.stream(offsets).mapToObj(i -> (float) i).toList());
+            block.setOffsets(java.util.Arrays.stream(offsets)
+                    .mapToObj(value -> (float) value)
+                    .toList());
         }
         if (rotations != null) {
             var builder = de.mhus.nimbus.generated.types.RotationXY.builder();
@@ -58,8 +59,18 @@ public class BlockDef {
     }
 
     public static BlockDef value(
-            String blockId, String state, int[] offsets, double[] rotations, Integer level, Integer faceVisibility) {
+            String blockId, String state, double[] offsets, double[] rotations, Integer level, Integer faceVisibility) {
         return new BlockDef(blockId, state, offsets, rotations, level, faceVisibility);
+    }
+
+    /**
+     * The same block with another geometry.
+     *
+     * @param offsets        depend on the shape of the block type
+     * @param faceVisibility null for the default
+     */
+    public BlockDef withGeometry(double[] offsets, Integer faceVisibility) {
+        return new BlockDef(blockTypeId, state, offsets, rotations, level, faceVisibility);
     }
 
     public static Optional<BlockDef> of(String blockDef) {
@@ -69,7 +80,7 @@ public class BlockDef {
             String blockTypeId = parts[0];
             if (!validateBlockTypeId(blockTypeId)) return Optional.empty();
             String state = BlockStatus.DEFAULT.getTsIndex();
-            int[] offsets = null;
+            double[] offsets = null;
             double[] rotations = null;
             Integer level = null;
             Integer faceVisibility = null;
@@ -79,9 +90,9 @@ public class BlockDef {
                     state = part.substring(2).toLowerCase(Locale.ROOT);
                 } else if (part.startsWith("o:")) {
                     String[] offsetParts = part.substring(2).split(",");
-                    offsets = new int[offsetParts.length];
+                    offsets = new double[offsetParts.length];
                     for (int j = 0; j < offsetParts.length; j++) {
-                        offsets[j] = Integer.parseInt(offsetParts[j]);
+                        offsets[j] = Double.parseDouble(offsetParts[j]);
                     }
                 } else if (part.startsWith("r:")) {
                     String[] rotationParts = part.substring(2).split(",");

@@ -7,9 +7,14 @@ import de.mhus.nimbus.world.generator.blocks.generator.LayerWriteTarget;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.world.WWorld;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.function.Predicate;
 import lombok.Builder;
 import lombok.Data;
 
@@ -42,6 +47,26 @@ public class ModelBuilderContext {
 
     @Builder.Default
     private Map<String, LayerChunkData> chunkDataMap = new HashMap<>();
+
+    /** Positions that are painted already, or kept free on purpose. */
+    @Builder.Default
+    private Set<Vector3Int> occupied = new HashSet<>();
+
+    /** Positions the model has to leave as they are, e.g. of the ground on a slope. */
+    @Builder.Default
+    private Predicate<Vector3Int> blocked = position -> false;
+
+    /** The trunk from the ground to its top, empty if there is none. Branches and leaves start at it. */
+    @Builder.Default
+    private List<Limb.Node> stem = List.of();
+
+    /** Ends of the branches. */
+    @Builder.Default
+    private List<Vec3> tips = new ArrayList<>();
+
+    /** Places at the lower side of the crown where something can hang down. */
+    @Builder.Default
+    private List<Vec3> eaves = new ArrayList<>();
 
     // --- Cursor movement methods ---
 
@@ -139,7 +164,7 @@ public class ModelBuilderContext {
         if (painter != null) {
             applyAutoLevel(painter, position.getY());
             painter.paint(position.getX(), position.getY(), position.getZ());
-            blockCount++;
+            count(position.getX(), position.getY(), position.getZ());
         }
     }
 
@@ -150,7 +175,7 @@ public class ModelBuilderContext {
         if (painter != null) {
             applyAutoLevel(painter, y);
             painter.paint(x, y, z);
-            blockCount++;
+            count(x, y, z);
         }
     }
 
@@ -161,7 +186,7 @@ public class ModelBuilderContext {
         if (p != null) {
             applyAutoLevel(p, position.getY());
             p.paint(position.getX(), position.getY(), position.getZ());
-            blockCount++;
+            count(position.getX(), position.getY(), position.getZ());
         }
     }
 
@@ -172,8 +197,21 @@ public class ModelBuilderContext {
         if (p != null) {
             applyAutoLevel(p, y);
             p.paint(x, y, z);
-            blockCount++;
+            count(x, y, z);
         }
+    }
+
+    /** Paint a block with its own geometry. */
+    public void paintShaped(EditBlockPainter p, Vector3Int position, double[] offsets, Integer faceVisibility) {
+        BlockDef plain = p.getBlockDef();
+        p.setBlockDef(plain.withGeometry(offsets, faceVisibility));
+        paintAt(p, position.getX(), position.getY(), position.getZ());
+        p.setBlockDef(plain);
+    }
+
+    /** Whether a part of the plant can be there: above the ground and not painted yet. */
+    public boolean isFree(Vector3Int position) {
+        return position.getY() >= startY && !occupied.contains(position) && !blocked.test(position);
     }
 
     private void applyAutoLevel(EditBlockPainter p, int y) {
@@ -182,7 +220,60 @@ public class ModelBuilderContext {
         }
     }
 
+    private void count(int x, int y, int z) {
+        blockCount++;
+        occupied.add(Vector3Int.builder().x(x).y(y).z(z).build());
+    }
+
     // --- Helper methods ---
+
+    /** One painter for each of the 'blockTypes' of the step, or for its single 'blockType'. */
+    public List<EditBlockPainter> createPainters(ResolvedStep step) throws ModelBuilderException {
+        List<String> blockTypes = step.getStringList("blockTypes");
+        if (blockTypes.isEmpty()) {
+            blockTypes = step.getStringList("blockType");
+        }
+        if (blockTypes.isEmpty()) {
+            throw new ModelBuilderException(step.getType() + ": missing required parameter 'blockType'");
+        }
+        List<EditBlockPainter> painters = new ArrayList<>(blockTypes.size());
+        for (String blockType : blockTypes) {
+            painters.add(createPainter(blockType));
+        }
+        return painters;
+    }
+
+    public EditBlockPainter pick(List<EditBlockPainter> painters) {
+        return painters.get(random.nextInt(painters.size()));
+    }
+
+    /**
+     * Value of a parameter of the step. If there are two with 'From' and 'To' appended to the name, it is a random
+     * one between them.
+     */
+    public double randomDouble(ResolvedStep step, String name, double defaultValue) {
+        double value = step.getDouble(name, defaultValue);
+        double from = step.getDouble(name + "From", value);
+        double to = step.getDouble(name + "To", Math.max(from, value));
+        return from + random.nextDouble() * (to - from);
+    }
+
+    /** The same for whole numbers, both limits can be reached. */
+    public int randomInt(ResolvedStep step, String name, int defaultValue) {
+        int value = step.getInt(name, defaultValue);
+        int from = step.getInt(name + "From", value);
+        return randomInt(from, step.getInt(name + "To", Math.max(from, value)));
+    }
+
+    /** Center of the lower side of the position of the cursor. */
+    public Vec3 cursorBase() {
+        return new Vec3(position.getX() + 0.5, position.getY(), position.getZ() + 0.5);
+    }
+
+    /** Top of the trunk, or the cursor if there is none. */
+    public Vec3 top() {
+        return stem.isEmpty() ? cursorBase() : stem.getLast().position();
+    }
 
     /**
      * Generate a random integer in the range [min, max] (inclusive).

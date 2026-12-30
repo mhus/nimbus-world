@@ -17,7 +17,7 @@ public record BlockTypeRequest(
 
         @ToolParam(
                 description =
-                        "e.g. CUBE, CROSS for plants, STAIR, GLASS. FENCE, POST_WALL and PANE connect to their neighbors",
+                        "e.g. CUBE, CROSS for plants, STAIR, GLASS. FENCE, POST_WALL and PANE connect to their neighbors. Blueprints of plants need CYLINDER for wood and FROND for long leaves",
                 required = false)
         Shape shape,
 
@@ -45,4 +45,7 @@ public record BlockTypeRequest(
         Double light,
 
         @ToolParam(description = "e.g. '#ffcc88'", required = false)
-        String lightColor) {}
+        String lightColor,
+
+        @ToolParam(description = "Lets it move in the wind", required = false)
+        WindRequest wind) {}

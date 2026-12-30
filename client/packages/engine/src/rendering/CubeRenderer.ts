@@ -30,6 +30,25 @@ interface FaceData {
 }
 
 /**
+ * Center of the round body the block belongs to, e.g. the crown of a tree. It is given relative to
+ * the block after the offsets of the 8 corners. The faces are lit like the surface of that body.
+ */
+function getRoundCenter(block: Block): number[] | null {
+  const offsets = block.offsets;
+  if (!offsets || offsets.length < 27) {
+    return null;
+  }
+  const { x, y, z } = block.position;
+  return [x + offsets[24], y + offsets[25], z + offsets[26]];
+}
+
+function directionFrom(center: number[], corner: number[]): number[] {
+  const direction = corner.map((value, axis) => value - center[axis]);
+  const length = Math.hypot(...direction) || 1;
+  return direction.map((value) => value / length);
+}
+
+/**
  * CubeRenderer - Renders cube blocks
  *
  * Creates optimized mesh data for cube-shaped blocks.
@@ -380,9 +399,10 @@ export class CubeRenderer extends BlockRenderer {
       corner3[0], corner3[1], corner3[2]
     );
 
-    // Add 4 normals (same normal for all vertices of this face)
-    for (let i = 0; i < 4; i++) {
-      faceData.normals.push(normal[0], normal[1], normal[2]);
+    // Add 4 normals (same normal for all vertices of this face, unless it is part of a round body)
+    const roundCenter = getRoundCenter(block);
+    for (const corner of [corner0, corner1, corner2, corner3]) {
+      faceData.normals.push(...(roundCenter ? directionFrom(roundCenter, corner) : normal));
     }
 
     // Add 4 UV coordinates

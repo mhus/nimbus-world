@@ -355,10 +355,7 @@ public class FloraGeneratorService {
             String group,
             Growth growth) {
         try {
-            growth.add(
-                    world,
-                    plant.getName(),
-                    plantBuilder.build(world, floraLayer, plant, x, z, heights.find(x, z), group));
+            growth.add(world, plant.getName(), plantBuilder.build(world, floraLayer, plant, x, z, heights, group));
         } catch (Exception e) {
             // One broken blueprint does not prevent the others
             log.warn("Failed to build flora '{}' at {},{}", plant.getName(), x, z, e);

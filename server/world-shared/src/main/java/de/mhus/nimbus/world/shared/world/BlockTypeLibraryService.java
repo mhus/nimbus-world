@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.shared.world;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import de.mhus.nimbus.generated.types.BlockEffect;
 import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.BlockType;
 import de.mhus.nimbus.generated.types.BlockTypeType;
@@ -10,6 +11,7 @@ import de.mhus.nimbus.generated.types.Shape;
 import de.mhus.nimbus.generated.types.TextureKey;
 import de.mhus.nimbus.generated.types.TransparencyMode;
 import de.mhus.nimbus.generated.types.VisibilityModifier;
+import de.mhus.nimbus.generated.types.WindModifier;
 import de.mhus.nimbus.shared.types.WorldId;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +24,7 @@ import java.util.Map;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.ObjectUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
@@ -32,6 +35,9 @@ import org.springframework.stereotype.Service;
 @Service
 @RequiredArgsConstructor
 public class BlockTypeLibraryService {
+
+    /** Used by the client for missing values. */
+    private static final double DEFAULT_WIND = 0.5;
 
     private final WBlockTypeService blockTypeService;
     private final SAssetService assetService;
@@ -51,6 +57,7 @@ public class BlockTypeLibraryService {
      * @param box           part of the position it fills, null also if it is no box
      * @param autoClimbable walk up without jumping
      * @param light         strength of the light it emits, 0 for none
+     * @param wind          how it moves in the wind
      */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -65,7 +72,14 @@ public class BlockTypeLibraryService {
             Boolean autoClimbable,
             Double climbable,
             Double light,
-            String lightColor) {}
+            String lightColor,
+            Wind wind) {}
+
+    /**
+     * @param leafiness how much it flutters from 0 to 1
+     * @param stability from 0 for one that bends easily to 1 for a rigid one
+     */
+    public record Wind(double leafiness, double stability) {}
 
     /** Lower and upper corner in a position, all values from 0 to 1. */
     public record Box(double x1, double y1, double z1, double x2, double y2, double z2) {
@@ -272,6 +286,13 @@ public class BlockTypeLibraryService {
                     .forEach((key, texture) -> textures.put(key.getTsIndex(), toStored(collection, texture)));
             visibility.setTextures(textures);
         }
+        if (definition.wind() != null) {
+            visibility.setEffect(BlockEffect.WIND);
+            modifier.setWind(WindModifier.builder()
+                    .leafiness(definition.wind().leafiness())
+                    .stability(definition.wind().stability())
+                    .build());
+        }
     }
 
     private static void applyPhysics(Definition definition, BlockModifier modifier) {
@@ -339,6 +360,12 @@ public class BlockTypeLibraryService {
         IlluminationModifier illumination = modifier.getIllumination();
         if (illumination != null) {
             definition.light(illumination.getStrength()).lightColor(illumination.getColor());
+        }
+        WindModifier wind = modifier.getWind();
+        if (wind != null && visibility != null && visibility.getEffect() == BlockEffect.WIND) {
+            definition.wind(new Wind(
+                    ObjectUtils.getIfNull(wind.getLeafiness(), DEFAULT_WIND),
+                    ObjectUtils.getIfNull(wind.getStability(), DEFAULT_WIND)));
         }
         return definition.build();
     }

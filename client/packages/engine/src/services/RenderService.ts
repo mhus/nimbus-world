@@ -32,6 +32,7 @@ import { SpriteRenderer } from '../rendering/SpriteRenderer';
 import { ThinInstancesRenderer } from '../rendering/ThinInstancesRenderer';
 import { ConnectedRenderer } from '../rendering/ConnectedRenderer';
 import { hasConnectingBlockAtBorder, SIDES } from '../rendering/blockConnections';
+import { FrondRenderer } from '../rendering/FrondRenderer';
 import { FlameRenderer } from '../rendering/FlameRenderer';
 import { OceanRenderer } from '../rendering/OceanRenderer';
 import { WaterMaterialPool } from '../rendering/WaterMaterialPool';
@@ -120,6 +121,7 @@ export class RenderService {
   private readonly waterMaterials: WaterMaterialPool;
   private bushRenderer: BushRenderer;
   private connectedRenderer: ConnectedRenderer;
+  private frondRenderer: FrondRenderer;
   private waterRenderer: WaterRenderer;
   private campfireRenderer: CampfireRenderer;
   private wireframeRenderer: WireframeRenderer;
@@ -179,6 +181,7 @@ export class RenderService {
     this.connectedRenderer = new ConnectedRenderer(textureAtlas, (x, y, z) =>
       this.appContext.services.chunk?.getBlockAt(x, y, z)
     );
+    this.frondRenderer = new FrondRenderer(textureAtlas);
     this.waterRenderer = new WaterRenderer(textureAtlas);
     this.campfireRenderer = new CampfireRenderer();
     this.wireframeRenderer = new WireframeRenderer();
@@ -737,6 +740,8 @@ export class RenderService {
       case Shape.POST_WALL:
       case Shape.PANE:
         return this.connectedRenderer;
+      case Shape.FROND:
+        return this.frondRenderer;
       case Shape.WATER:
         return this.waterRenderer;
       case Shape.CAMPFIRE:

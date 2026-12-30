@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.layer;
 
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.layer.WLayerModelChange.Action;
 import java.util.*;
@@ -371,6 +372,17 @@ public class WEditCacheDirtyService {
         long deletedCount = cacheService.deleteByWorldIdAndLayerDataIdAndModelName(worldId, layerDataId, modelName);
         refreshDiscardedChunks(worldId, layerDataId, cachedBlocks);
         return deletedCount;
+    }
+
+    /**
+     * Discard the changes at some positions, there the committed blocks are shown again.
+     *
+     * @param modelName null for GROUND layers
+     */
+    @Transactional
+    public void discardChanges(String worldId, String layerDataId, String modelName, Set<Vector3Int> positions) {
+        refreshDiscardedChunks(
+                worldId, layerDataId, cacheService.deleteBlocks(worldId, layerDataId, modelName, positions));
     }
 
     /** Let the clients load the chunks again that showed discarded blocks. */

@@ -26,6 +26,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -90,6 +91,10 @@ class BlockGroupServiceTest {
         lenient()
                 .when(layerService.loadTerrainChunk(any(), eq("ground"), any()))
                 .thenAnswer(call -> Optional.of(ground(call.getArgument(2))));
+        lenient()
+                .doAnswer(call -> drafts.keySet().removeAll(call.<Set<Vector3Int>>getArgument(3)))
+                .when(draftService)
+                .withdraw(any(), anyInt(), isNull(), any());
         // The crown reaches into the next chunk
         store(block(14, 61, 5, "log", "tree"), block(14, 62, 5, "log", "tree"));
         store(block(15, 63, 5, "leaves", "tree"), block(16, 63, 5, "leaves", "tree"));
@@ -161,6 +166,17 @@ class BlockGroupServiceTest {
         assertThat(service.find(WORLD, "flora", null, new Area(0, 0, 40, 16))).isEmpty();
         assertThatThrownBy(() -> service.remove(WORLD, "flora", null, List.of(new GroupRef("bush", 3, 3)), false))
                 .hasMessageContaining("Group bush is not in the chunk");
+    }
+
+    @Test
+    void leavesNothingBehindOfAGroupThatWasOnlyDrafted() {
+        service.add(WORLD, "flora", null, List.of(List.of(block(8, 61, 8, "log", "palm"))), false);
+        service.move(WORLD, "flora", null, List.of(new GroupRef("palm", 8, 8)), new Offset(1, 0, 0), false);
+        assertThat(drafts).containsOnlyKeys(vector(9, 61, 8));
+
+        service.remove(WORLD, "flora", null, List.of(new GroupRef("palm", 9, 8)), false);
+
+        assertThat(drafts).isEmpty();
     }
 
     @Test

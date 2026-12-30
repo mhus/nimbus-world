@@ -5,6 +5,7 @@ import de.mhus.nimbus.world.generator.modelbuilder.ModelBuilderContext;
 import de.mhus.nimbus.world.generator.modelbuilder.ModelBuilderException;
 import de.mhus.nimbus.world.generator.modelbuilder.ModelBuilderService;
 import de.mhus.nimbus.world.shared.dto.HeightDataDto;
+import de.mhus.nimbus.world.shared.layer.GroundHeights;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.world.WWorld;
@@ -29,23 +30,37 @@ public class PlantBuilder {
 
     /**
      * Build a plant on the ground, nothing is written. If a part of the plant covers another one, the first one counts,
-     * e.g. the trunk and not the leaves.
+     * e.g. the trunk and not the leaves. On a slope the ground stays as it is, only roots replace it.
      */
     public List<LayerBlock> build(
-            WWorld world, WLayer layer, FloraPlantDefinition plant, int x, int z, HeightDataDto height, String group)
+            WWorld world, WLayer layer, FloraPlantDefinition plant, int x, int z, GroundHeights heights, String group)
             throws ModelBuilderException {
+        HeightDataDto height = heights.find(x, z);
         Vector3Int start =
                 Vector3Int.builder().x(x).y(height.groundLevel() + 1).z(z).build();
         ModelBuilderContext context = isStack(plant)
                 ? buildStack(world, layer, plant.getBlocks(), start, group)
                 : modelBuilderService.buildModel(
-                        world, layer, BLUEPRINTS, plant.getModel(), start, toParameters(plant, height), group);
+                        world,
+                        layer,
+                        BLUEPRINTS,
+                        plant.getModel(),
+                        start,
+                        toParameters(plant, height),
+                        group,
+                        position -> isGround(heights, position));
         Map<Vector3Int, LayerBlock> blocks = new LinkedHashMap<>();
         context.getChunkDataMap()
                 .values()
                 .forEach(chunk -> chunk.getBlocks()
                         .forEach(block -> blocks.putIfAbsent(block.getBlock().getPosition(), block)));
+        blocks.keySet().removeIf(position -> position.getY() >= start.getY() && isGround(heights, position));
         return List.copyOf(blocks.values());
+    }
+
+    private static boolean isGround(GroundHeights heights, Vector3Int position) {
+        LayerBlock block = heights.findBlock(position.getX(), position.getY(), position.getZ());
+        return block != null && !GroundHeights.isWater(block.getBlock().getBlockTypeId());
     }
 
     private static boolean isStack(FloraPlantDefinition plant) {

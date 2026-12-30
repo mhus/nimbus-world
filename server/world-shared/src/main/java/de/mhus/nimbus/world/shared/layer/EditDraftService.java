@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -111,6 +112,11 @@ public class EditDraftService {
                 .getByWorldId(instance)
                 .orElseThrow(() -> new IllegalArgumentException("World not found: " + instance));
         cacheService.setAndSendBlocks(world, layer.getLayerDataId(), model, blocks);
+    }
+
+    /** Take blocks out of the draft of a model, there the layer is as it was before. */
+    void withdraw(WLayer layer, int epoch, String model, Set<Vector3Int> positions) {
+        dirtyService.discardChanges(instanceOf(layer, epoch), layer.getLayerDataId(), model, positions);
     }
 
     private List<DraftInfo> list(WLayer layer, int epoch) {

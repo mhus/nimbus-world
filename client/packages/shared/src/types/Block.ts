@@ -24,6 +24,8 @@ import {RotationXY} from "./RotationXY";
  * - Values: [corner0.x, corner0.y, corner0.z, corner1.x, corner1.y, corner1.z, ...]
  * - Each value is a number (supports both integers and floats)
  * - Corner order: bottom (0-3), top (4-7)
+ * - Optional 3 more values: center of a round body the cube belongs to, relative to the block.
+ *   Its faces are lit like the surface of that body, e.g. of a tree crown
  *
  * **For other shapes:**
  * - Shape-specific offset data
