@@ -26,7 +26,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 @Slf4j
-public class BlockBasedMovement {
+public class BlockBasedMovement implements RoamingMovement {
 
     private final TerrainService terrainService;
     private final Random random = new Random();
@@ -39,6 +39,7 @@ public class BlockBasedMovement {
      * @param z Starting Z coordinate
      * @return Ground Y coordinate
      */
+    @Override
     public int findStartPosition(WorldId worldId, double x, double z, int epoch) {
         int floorX = (int) Math.floor(x);
         int floorZ = (int) Math.floor(z);
@@ -52,6 +53,7 @@ public class BlockBasedMovement {
      *
      * @return Normalized direction vector
      */
+    @Override
     public Vector3 getRandomDirection() {
         int choice = random.nextInt(8);
 
@@ -111,6 +113,7 @@ public class BlockBasedMovement {
      * @param currentTime Current timestamp (milliseconds)
      * @return List of waypoints
      */
+    @Override
     public List<Waypoint> generatePathway(
             WorldId worldId,
             Vector3 startPosition,

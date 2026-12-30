@@ -193,7 +193,8 @@ public class TerrainService {
                 int groundLevel = heightDataDto.groundLevel();
                 int waterLevel = heightDataDto.waterLevel();
 
-                int waterY = (groundLevel + waterLevel) / 2;
+                // Rounded up, in shallow water it would be the ground
+                int waterY = (groundLevel + waterLevel + 1) / 2;
                 log.trace(
                         "Water position at ({}, {}): y={} (ground={}, water={})",
                         x,

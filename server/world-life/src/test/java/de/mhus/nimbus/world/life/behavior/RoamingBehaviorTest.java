@@ -1,0 +1,90 @@
+package de.mhus.nimbus.world.life.behavior;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.lenient;
+
+import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.life.config.WorldLifeSettings;
+import de.mhus.nimbus.world.life.model.SimulationState;
+import de.mhus.nimbus.world.life.movement.BlockBasedMovement;
+import de.mhus.nimbus.world.life.movement.WaterBasedMovement;
+import de.mhus.nimbus.world.shared.world.TerrainService;
+import de.mhus.nimbus.world.shared.world.WEntity;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+/** For x below 0 is land with a height of 61, the water beside it has a height of 55. */
+@ExtendWith(MockitoExtension.class)
+class RoamingBehaviorTest {
+
+    private static final WorldId WORLD = WorldId.unchecked("earth:town");
+
+    @Mock
+    private TerrainService terrain;
+
+    @Mock
+    private WorldLifeSettings settings;
+
+    @BeforeEach
+    void setUp() {
+        lenient()
+                .when(terrain.getWaterPosition(any(), anyInt(), anyInt(), anyInt()))
+                .thenAnswer(call -> call.<Integer>getArgument(1) < 0 ? -1 : 55);
+        lenient()
+                .when(terrain.getGroundHeight(any(), anyInt(), anyInt(), anyInt(), anyBoolean(), anyInt()))
+                .thenAnswer(call -> call.<Integer>getArgument(1) < 0 ? 61 : -1);
+    }
+
+    @Test
+    void fishStayInTheWater() {
+        assertRoams(new WaterAnimalBehavior(new WaterBasedMovement(terrain), settings), 1, 55);
+    }
+
+    @Test
+    void otherAnimalsStayOnLand() {
+        assertRoams(new PreyAnimalBehavior(new BlockBasedMovement(terrain), settings), -1, 61);
+    }
+
+    @Test
+    void doesNotMoveWhereItCanNotLive() {
+        var behavior = new WaterAnimalBehavior(new WaterBasedMovement(terrain), settings);
+        WEntity fish = animal(-5);
+
+        assertThat(behavior.update(fish, new SimulationState(fish), 100_000, WORLD, 0))
+                .isNull();
+    }
+
+    /** Starts at the shore, some directions lead away from it. */
+    private static void assertRoams(EntityBehavior behavior, double x, double height) {
+        int moved = 0;
+        for (int i = 0; i < 100; i++) {
+            WEntity animal = animal(x);
+            var pathway = behavior.update(animal, new SimulationState(animal), 100_000, WORLD, 0);
+            if (pathway != null) {
+                moved++;
+                assertThat(pathway.getWaypoints()).allSatisfy(waypoint -> {
+                    assertThat(waypoint.getTarget().getY()).isEqualTo(height);
+                    assertThat(waypoint.getTarget().getX() < 0).isEqualTo(x < 0);
+                });
+            }
+        }
+        assertThat(moved).isGreaterThan(20);
+    }
+
+    private static WEntity animal(double x) {
+        return WEntity.builder()
+                .name("animal")
+                .position(Vector3.builder().x(x).y(0).z(0).build())
+                .server(Map.of("roam_radius", "30"))
+                .speed(2.0)
+                .build();
+    }
+}
