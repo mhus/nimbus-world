@@ -10,8 +10,6 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.expression.ParseException;
-import org.springframework.expression.spel.standard.SpelExpressionParser;
 import org.springframework.stereotype.Service;
 
 /**
@@ -207,12 +205,7 @@ public class LogicEditService {
                 throw new IllegalArgumentException(
                         "The condition uses no state, e.g. state.lever == 'on': " + rule.condition());
             }
-            try {
-                new SpelExpressionParser().parseExpression(rule.condition());
-            } catch (ParseException e) {
-                throw new IllegalArgumentException(
-                        "Invalid condition " + rule.condition() + ": " + e.getSimpleMessage(), e);
-            }
+            LogicStateExpression.requireValid(rule.condition());
         }
         if (rule.effects() == null || rule.effects().isEmpty()) {
             throw new IllegalArgumentException("A rule needs at least one effect");

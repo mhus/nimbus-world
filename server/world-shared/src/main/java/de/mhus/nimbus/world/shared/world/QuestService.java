@@ -6,8 +6,9 @@ import de.mhus.nimbus.shared.types.WorldId;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
@@ -26,6 +27,8 @@ public class QuestService {
 
     private static final String COLLECTION = "quests";
     private static final String DEFAULT_STATE = "stage";
+    /** Value of a state in a target, e.g. {hunt.count} */
+    private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z_]\\w*\\.[a-zA-Z_]\\w*)}");
 
     private final WAnythingService anythingService;
     private final LogicEditService logicEditService;
@@ -42,7 +45,8 @@ public class QuestService {
 
     /**
      * @param value    value of the state
-     * @param target   what the player has to do, null if the quest is not shown in this stage
+     * @param target   what the player has to do, {package.name} is the value of a state, null if the quest is not
+     *                 shown in this stage
      * @param finished true if the quest is done with this stage
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -69,18 +73,7 @@ public class QuestService {
         logicEditService.defineState(
                 baseWorldId, valid.state(), valid.stages().getFirst().value(), "Stage of quest " + valid.title());
 
-        Optional<WAnything> existing =
-                anythingService.findByWorldIdAndCollectionAndName(baseWorldId, COLLECTION, valid.name());
-        if (existing.isEmpty()) {
-            anythingService.create(
-                    baseWorldId, COLLECTION, valid.name(), valid.title(), valid.description(), "quest", valid);
-        } else {
-            anythingService.update(existing.get().getId(), entity -> {
-                entity.setTitle(valid.title());
-                entity.setDescription(valid.description());
-                entity.setData(valid);
-            });
-        }
+        anythingService.put(baseWorldId, COLLECTION, valid.name(), valid.title(), valid.description(), "quest", valid);
         return valid;
     }
 
@@ -111,14 +104,23 @@ public class QuestService {
                 .toList();
     }
 
-    /** Quests whose stage depends on one of these states. */
+    /** Quests whose stage or target depends on one of these states. */
     public List<Progress> progressOf(String worldId, Set<String> states) {
-        if (list(worldId).stream().noneMatch(quest -> states.contains(quest.state()))) {
+        if (list(worldId).stream().noneMatch(quest -> dependsOn(quest, states))) {
             return List.of();
         }
         return progress(worldId).stream()
-                .filter(progress -> states.contains(progress.quest().state()))
+                .filter(progress -> dependsOn(progress.quest(), states))
                 .toList();
+    }
+
+    private static boolean dependsOn(Quest quest, Set<String> states) {
+        return states.contains(quest.state())
+                || quest.stages().stream()
+                        .map(Stage::target)
+                        .filter(Objects::nonNull)
+                        .flatMap(target -> PLACEHOLDER.matcher(target).results())
+                        .anyMatch(placeholder -> states.contains(placeholder.group(1)));
     }
 
     /** Arguments of {@link #CMD_QUESTS} to show what the players of this instance have to do. */
@@ -130,13 +132,28 @@ public class QuestService {
                 .toList();
     }
 
-    private Stage stageOf(Quest quest, Map<String, Object> state) {
-        String[] key = quest.state().split("\\.", 2);
-        Object value = state.get(key[0]) instanceof Map<?, ?> values ? values.get(key[1]) : null;
+    private static Stage stageOf(Quest quest, Map<String, Object> state) {
+        String value = valueOf(state, quest.state());
         return quest.stages().stream()
-                .filter(stage -> stage.value().equals(String.valueOf(value)))
+                .filter(stage -> stage.value().equals(value))
                 .findFirst()
+                .map(stage -> new Stage(stage.value(), withValues(stage.target(), state), stage.finished()))
                 .orElse(null);
+    }
+
+    private static String withValues(String target, Map<String, Object> state) {
+        return target == null
+                ? null
+                : PLACEHOLDER
+                        .matcher(target)
+                        .replaceAll(placeholder -> Matcher.quoteReplacement(
+                                StringUtils.defaultString(valueOf(state, placeholder.group(1)))));
+    }
+
+    private static String valueOf(Map<String, Object> state, String name) {
+        String[] key = name.split("\\.", 2);
+        Object value = state.get(key[0]) instanceof Map<?, ?> values ? values.get(key[1]) : null;
+        return value == null ? null : value.toString();
     }
 
     private Quest validate(Quest quest) {

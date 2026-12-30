@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.player.gameplay;
 
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.types.ShortcutDefinition;
+import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -53,6 +54,9 @@ public class AdventureData extends EntityCombatData {
 
     /** Cached hex key "q;r" of the last explored hex check (transient, not persisted) */
     private transient String lastCheckedHexKey;
+
+    /** Position at the last check of the places with triggers (transient, not persisted) */
+    private transient Vector3 lastTriggerPosition;
 
     /** Cached gameMode from the current hex grid (transient, not persisted) */
     private transient String cachedGameMode;

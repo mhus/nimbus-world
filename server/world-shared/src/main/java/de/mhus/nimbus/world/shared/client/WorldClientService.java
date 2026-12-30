@@ -11,6 +11,7 @@ import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpEntity;
@@ -359,12 +361,21 @@ public class WorldClientService {
      * @param source  event source for debugging (e.g. "block:5,3,8")
      */
     public void sendLogicEvent(String worldId, List<String> eval, String source) {
+        sendLogicEvent(worldId, null, eval, source);
+    }
+
+    /**
+     * Like {@link #sendLogicEvent(String, List, String)}, but nothing is changed if the condition is false.
+     *
+     * @param condition expression over states, null for always
+     */
+    public void sendLogicEvent(String worldId, String condition, List<String> eval, String source) {
         CompletableFuture.runAsync(
                 () -> {
                     try {
                         restTemplate.postForEntity(
                                 URI.create(properties.getLifeBaseUrl() + "/life/logic/event"),
-                                logicRequest(worldId, eval, source),
+                                logicRequest(worldId, condition, eval, source),
                                 Void.class);
 
                         log.debug("LogicEvent sent: worldId={}, eval={}, source={}", worldId, eval, source);
@@ -391,20 +402,27 @@ public class WorldClientService {
         String[] changed = restTemplate
                 .postForEntity(
                         URI.create(properties.getLifeBaseUrl() + "/life/logic/apply"),
-                        logicRequest(worldId, eval, source),
+                        logicRequest(worldId, null, eval, source),
                         String[].class)
                 .getBody();
         return changed == null ? Set.of() : Set.of(changed);
     }
 
-    private HttpEntity<Map<String, Object>> logicRequest(String worldId, List<String> eval, String source) {
+    private HttpEntity<Map<String, Object>> logicRequest(
+            String worldId, String condition, List<String> eval, String source) {
         HttpHeaders headers = new HttpHeaders();
         headers.set("Content-Type", "application/json");
         String bearerToken = accessService.getWorldToken();
         if (!Strings.isBlank(bearerToken)) {
             headers.set("Authorization", "Bearer " + bearerToken);
         }
-        return new HttpEntity<>(
-                Map.of("worldId", worldId, "eval", eval, "source", source != null ? source : ""), headers);
+        Map<String, Object> event = new HashMap<>();
+        event.put("worldId", worldId);
+        event.put("eval", eval);
+        event.put("source", StringUtils.defaultString(source));
+        if (StringUtils.isNotBlank(condition)) {
+            event.put("condition", condition);
+        }
+        return new HttpEntity<>(event, headers);
     }
 }

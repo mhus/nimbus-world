@@ -8,6 +8,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.experimental.UtilityClass;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.expression.ParseException;
+import org.springframework.expression.spel.standard.SpelExpressionParser;
 
 /**
  * State keys in the expressions of the Logic Machine. A key is "package.name". Expressions of a rule may omit the
@@ -107,5 +109,17 @@ public class LogicStateExpression {
     public static String assignment(String key, Object expected, Object value) {
         return "state.%s = (state.%s == %s ? %s : state.%s)"
                 .formatted(key, key, literal(expected), literal(value), key);
+    }
+
+    /** @throws IllegalArgumentException if the expression can not be parsed */
+    public static void requireValid(String expression) {
+        try {
+            new SpelExpressionParser().parseExpression(expression);
+        } catch (ParseException e) {
+            throw new IllegalArgumentException("Invalid expression " + expression + ": " + e.getSimpleMessage(), e);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            // Thrown by the parser too, e.g. for a missing operand
+            throw new IllegalArgumentException("Invalid expression " + expression + ": " + e.getMessage(), e);
+        }
     }
 }

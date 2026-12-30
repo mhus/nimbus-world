@@ -17,8 +17,10 @@ import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.behavior.BehaviorRegistry;
 import de.mhus.nimbus.world.life.model.ChunkCoordinate;
+import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.redis.PathwayPublisher;
 import de.mhus.nimbus.world.life.redis.RemoteEntityActivationPublisher;
+import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WEntity;
@@ -87,6 +89,12 @@ class SimulatorServiceTest {
 
     @Captor
     private ArgumentCaptor<BiConsumer<String, String>> handler;
+
+    @Mock
+    private de.mhus.nimbus.world.shared.redis.EntityStateRedisService entityStateRedisService;
+
+    @Mock
+    private DefeatTriggerService defeatTriggerService;
 
     @InjectMocks
     private SimulatorService service;
@@ -165,6 +173,26 @@ class SimulatorServiceTest {
 
         assertThat(deer.getCurrentPathway().getWaypoints())
                 .allSatisfy(waypoint -> assertThat(waypoint.getTarget().getX()).isCloseTo(50, within(1.0)));
+    }
+
+    @Test
+    void diesInTheMiddleOfAFight() {
+        when(worldService.getByWorldId(any(WorldId.class)))
+                .thenReturn(Optional.of(WWorld.builder()
+                        .publicData(WorldInfo.builder().chunkSize(32).build())
+                        .build()));
+        when(ownershipService.isOwnedByThisPod(eq(WORLD), any())).thenReturn(true);
+        var fox = service.findSimulationState(WORLD, "fox");
+        fox.setCombatData(EntityCombatData.fromEntityProperties(Map.of("vital_health", "10")));
+        fox.getCombatData().getVital("health").setCurrent(0);
+        fox.getAttackers().add("@user:hero");
+        fox.enterCombat("@user:hero", "session", System.currentTimeMillis());
+
+        service.simulationLoop();
+
+        assertThat(fox.getLifecycleState()).isEqualTo(SimulationState.LifecycleState.DEAD);
+        assertThat(fox.isInCombat()).isFalse();
+        verify(defeatTriggerService).onDefeat(eq(WORLD), anyInt(), eq(fox.getEntity()), any());
     }
 
     private static Waypoint waypoint(long timestamp, double x) {

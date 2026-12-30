@@ -23,7 +23,7 @@ public class QuestTools implements McpToolBean {
     @Tool(
             name = "quest_save",
             description =
-                    "Create or replace a quest: a state of the Logic Machine that runs through stages, and what the player has to do in each of them. Dialogs (effect setLogic), blocks (server info logic) and items (server parameter collect_logic) change the state. Each instance has its own stage. Works at once.")
+                    "Create or replace a quest: a state of the Logic Machine that runs through stages, and what the player has to do in each of them. Dialogs (effect setLogic), blocks (server info logic) items (server parameter collect_logic) and triggers (logic_trigger_save) change the state. Each instance has its own stage. Works at once.")
     public QuestService.Quest save(
             @ToolParam(description = WORLD) String worldId,
             @ToolParam(description = "Technical name, e.g. millerkey") String name,

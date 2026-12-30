@@ -170,6 +170,11 @@ public class LogicMachineService {
 
         metricsService.recordEventProcessed();
 
+        if (!spelService.evaluateCondition(event.getCondition(), flags)) {
+            log.debug("Logic Machine: condition of the event is false: {}", event.getCondition());
+            return List.of();
+        }
+
         // Execute eval expressions sequentially (no shorthand -- serverInfo is always fully qualified)
         if (event.getEval() != null) {
             for (String expression : event.getEval()) {

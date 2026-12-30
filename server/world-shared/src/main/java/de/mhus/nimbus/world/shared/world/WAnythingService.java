@@ -145,6 +145,28 @@ public class WAnythingService {
     }
 
     /**
+     * Create an entity or replace title, description, type and data of the one with this name.
+     */
+    @Transactional
+    public WAnything put(
+            String worldId,
+            String collection,
+            String name,
+            String title,
+            String description,
+            String type,
+            Object data) {
+        return findByWorldIdAndCollectionAndName(worldId, collection, name)
+                .flatMap(existing -> update(existing.getId(), entity -> {
+                    entity.setTitle(title);
+                    entity.setDescription(description);
+                    entity.setType(type);
+                    entity.setData(data);
+                }))
+                .orElseGet(() -> create(worldId, collection, name, title, description, type, data));
+    }
+
+    /**
      * Update an existing entity by ID.
      */
     @Transactional

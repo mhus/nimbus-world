@@ -35,7 +35,8 @@ public class QuestAnnouncer {
             }
             sessionCommandService.sendToWorld(worldId, QuestService.CMD_QUESTS, questService.shownQuests(worldId));
             changed.stream()
-                    .filter(QuestService.Progress::isFinished)
+                    .filter(progress -> progress.isFinished()
+                            && states.contains(progress.quest().state()))
                     .forEach(progress -> sessionCommandService.sendToWorld(
                             worldId,
                             "notification",

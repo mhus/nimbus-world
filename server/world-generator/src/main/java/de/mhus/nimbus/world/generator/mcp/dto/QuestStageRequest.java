@@ -7,7 +7,8 @@ public record QuestStageRequest(
         String value,
 
         @ToolParam(
-                description = "What the player has to do, shown on the screen. Omit it to show nothing",
+                description =
+                        "What the player has to do, shown on the screen, {package.name} is the value of a state. Omit it to show nothing",
                 required = false)
         String target,
 

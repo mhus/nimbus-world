@@ -18,6 +18,7 @@ import de.mhus.nimbus.world.player.gameplay.adventure.handler.CombatHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.ConditionHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.ExplorationHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.InventoryHandler;
+import de.mhus.nimbus.world.player.gameplay.adventure.handler.PlaceTriggerHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.SerializationHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.StatsHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.VitalsHandler;
@@ -30,6 +31,7 @@ import de.mhus.nimbus.world.shared.gameplay.Skill;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
+import de.mhus.nimbus.world.shared.world.LogicTriggerService;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -75,6 +77,10 @@ public class AdventureGameplay extends BasicGameplay {
 
     @Autowired
     @Getter
+    private LogicTriggerService logicTriggerService;
+
+    @Autowired
+    @Getter
     private EntityStatusPublisher entityStatusPublisher;
 
     // progressService is inherited from BasicGameplay (@Getter on the
@@ -104,6 +110,8 @@ public class AdventureGameplay extends BasicGameplay {
 
     @Getter
     private final ExplorationHandler explorationHandler = new ExplorationHandler(this);
+
+    private final PlaceTriggerHandler placeTriggerHandler = new PlaceTriggerHandler(this);
 
     @Getter
     private final SerializationHandler serializationHandler = new SerializationHandler(this);
@@ -208,6 +216,7 @@ public class AdventureGameplay extends BasicGameplay {
 
         // Check hex exploration
         explorationHandler.checkHexExploration(session, data);
+        placeTriggerHandler.checkPlaces(session, data);
 
         // Send vitals update periodically
         if (count % VITALS_SEND_INTERVAL_TICKS == 0) {

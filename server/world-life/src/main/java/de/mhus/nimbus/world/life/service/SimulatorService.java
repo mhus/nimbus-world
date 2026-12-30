@@ -92,6 +92,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
     private final RemotePathwayQueue remotePathwayQueue;
     private final RemoteCombatFeedbackPublisher remoteCombatFeedbackPublisher;
     private final WorldTimeService worldTimeService;
+    private final DefeatTriggerService defeatTriggerService;
 
     private final BaseEffectProcessor baseEffectProcessor = new BaseEffectProcessor();
 
@@ -525,6 +526,12 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             return handleLifecycleTick(entity, state, currentTime, worldId);
         }
 
+        // Effects, regeneration and death, in a fight too
+        processCombatTick(state, 1.0, worldId);
+        if (state.getLifecycleState() != SimulationState.LifecycleState.ALIVE) {
+            return Optional.empty();
+        }
+
         // Check combat mode
         if (state.isInCombat()) {
             if (currentTime >= state.getCombatEndTime()) {
@@ -559,9 +566,6 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         }
         int epoch = getWorldEpoch(worldId);
         EntityPathway pathway = behavior.update(entity, state, currentTime, worldId, epoch);
-
-        // Process combat tick for entities with combat data
-        processCombatTick(state, 1.0, worldId);
 
         if (pathway != null) {
             return finishPathway(entity, state, pathway, currentTime, worldId);
@@ -1203,6 +1207,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         state.setLifecycleState(SimulationState.LifecycleState.DEAD);
         state.setLifecycleTimestamp(System.currentTimeMillis());
         state.setCurrentPathway(null);
+        state.exitCombat();
 
         log.info(
                 "World {}: Entity {} died, fade time {}s, respawn time {}s, attackers: {}",
@@ -1214,6 +1219,8 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
 
         // Credit kill to teams of attackers (one kill per team, not per player)
         creditKillToTeams(state.getAttackers(), worldId);
+
+        defeatTriggerService.onDefeat(worldId, getWorldEpoch(worldId), state.getEntity(), state.getAttackers());
     }
 
     /**

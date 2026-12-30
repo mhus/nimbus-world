@@ -132,6 +132,7 @@ public class BasicGameplay implements Gameplay {
     protected de.mhus.nimbus.world.shared.world.WTraderService traderService;
 
     @Autowired
+    @Getter
     protected de.mhus.nimbus.world.shared.client.WorldClientService worldClientService;
 
     @Autowired

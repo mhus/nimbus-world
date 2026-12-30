@@ -26,6 +26,11 @@ public class LogicEvent {
     private List<String> eval;
 
     /**
+     * Optional qualified SpEL expression, nothing is evaluated if it is false.
+     */
+    private String condition;
+
+    /**
      * Meta/debug info about the event source (e.g. playerId, entityId).
      */
     private String source;

@@ -25,7 +25,7 @@ class LogicEditServiceTest {
         LogicEffect effect = new LogicEffect("state_update", Map.of("solved", "true"));
 
         assertInvalid("flags.a == 1", effect, "uses no state");
-        assertInvalid("state.a ==", effect, "Invalid condition");
+        assertInvalid("state.a ==", effect, "Invalid expression");
         assertInvalid("state.a == 1", new LogicEffect("LogicFlagUpdate", Map.of("a", "b")), "Unknown effect");
         assertInvalid("state.a == 1", new LogicEffect("block_status", Map.of("value", "open")), "blockKey");
         assertInvalid(

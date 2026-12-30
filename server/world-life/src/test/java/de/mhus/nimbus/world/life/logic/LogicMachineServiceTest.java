@@ -186,6 +186,25 @@ class LogicMachineServiceTest {
         verify(questAnnouncer).announce(INSTANCE, Set.of("gate.open"));
     }
 
+    @Test
+    void anEventWithAFalseConditionChangesNothing() {
+        when(stateService.findDefaults(WORLD))
+                .thenAnswer(
+                        call -> Map.of("hunt", new HashMap<>(Map.<String, Object>of("stage", "open", "count", 0L))));
+        LogicEvent defeat = LogicEvent.builder()
+                .worldId(INSTANCE)
+                .condition("state.hunt.stage == 'hunt'")
+                .eval(List.of("state.hunt.count = state.hunt.count + 1"))
+                .build();
+
+        assertThat(service.applyEvent(defeat)).isEmpty();
+        fire("state.hunt.stage = 'hunt'");
+        assertThat(service.applyEvent(defeat)).containsExactly("hunt.count");
+        assertThat(service.applyEvent(defeat)).containsExactly("hunt.count");
+
+        assertThat(progress).isEqualTo(Map.of("hunt", Map.of("stage", "hunt", "count", 2L)));
+    }
+
     private void fire(String expression) {
         service.processEvent(LogicEvent.builder()
                 .worldId(INSTANCE)

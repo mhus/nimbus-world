@@ -12,7 +12,6 @@ import de.mhus.nimbus.world.shared.world.QuestService.Quest;
 import de.mhus.nimbus.world.shared.world.QuestService.Stage;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
@@ -31,14 +30,11 @@ class QuestServiceTest {
 
     @Test
     void aQuestDefinesItsStateInTheBaseWorld() {
-        when(anythingService.findByWorldIdAndCollectionAndName(any(), any(), any()))
-                .thenReturn(Optional.empty());
-
         Quest quest = service.save(INSTANCE, new Quest("key", "The key", null, null, STAGES));
 
         assertThat(quest.state()).isEqualTo("key.stage");
         verify(logicEditService).defineState(eq(WORLD), eq("key.stage"), eq("open"), any());
-        verify(anythingService).create(WORLD, "quests", "key", "The key", null, "quest", quest);
+        verify(anythingService).put(WORLD, "quests", "key", "The key", null, "quest", quest);
     }
 
     @Test
@@ -64,6 +60,22 @@ class QuestServiceTest {
                 .singleElement()
                 .satisfies(progress -> assertThat(progress.isFinished()).isTrue());
         assertThat(service.progressOf(INSTANCE, Set.of("door.open"))).isEmpty();
+    }
+
+    @Test
+    void aTargetShowsTheValueOfAState() {
+        Quest hunt = new Quest(
+                "hunt",
+                "The hunt",
+                null,
+                "hunt.stage",
+                List.of(new Stage("open", null, null), new Stage("hunt", "Wolves: {hunt.count}/3", null)));
+        when(anythingService.findByWorldIdAndCollectionAndEnabled(WORLD, "quests", true))
+                .thenReturn(List.of(WAnything.builder().name("hunt").data(hunt).build()));
+        when(conditionService.loadState(INSTANCE)).thenReturn(Map.of("hunt", Map.of("stage", "hunt", "count", 2)));
+
+        assertThat(service.shownQuests(INSTANCE)).containsExactly("The hunt", "Wolves: 2/3");
+        assertThat(service.progressOf(INSTANCE, Set.of("hunt.count"))).hasSize(1);
     }
 
     private static WAnything entity(String name) {
