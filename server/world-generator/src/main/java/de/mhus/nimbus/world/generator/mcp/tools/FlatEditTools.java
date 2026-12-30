@@ -6,6 +6,7 @@ import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpWorkspaceService;
 import de.mhus.nimbus.world.generator.mcp.PngResultConverter;
 import de.mhus.nimbus.world.generator.mcp.dto.AreaRequest;
+import de.mhus.nimbus.world.generator.mcp.dto.FlatColumnRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.FlatOperationRequest;
 import java.awt.image.BufferedImage;
 import java.util.List;
@@ -30,15 +31,44 @@ public class FlatEditTools implements McpToolBean {
     @Tool(
             name = "flat_open",
             description =
-                    "Open the flat of a hex to shape its ground: a height and a surface block for each column. Continues with the flat if there is one, otherwise creates one for a hex without ground. Then use flat_apply, flat_view and flat_undo in any order until it looks right, and flat_export to put it into the world. It can be changed and exported again later.")
+                    "Open the flat of a hex to shape its ground: a height and a surface block for each column. Continues with the flat if there is one, otherwise creates one with the ground the hex has in the world. Then use flat_apply, flat_view and flat_undo in any order until it looks right, and flat_export to put it into the world. It can be changed and exported again later.")
     public FlatEditService.FlatInfo open(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Hex column, see list_hexgrids") int q,
             @ToolParam(description = "Hex row, to the north") int r,
             @ToolParam(description = "GROUND layer, default: the base ground of the world", required = false)
                     String groundLayer,
-            @ToolParam(description = "Epoch, default 0", required = false) Integer epoch) {
-        return flatService.open(world(worldId), groundLayer, epoch == null ? 0 : epoch, q, r);
+            @ToolParam(description = "Epoch, default 0", required = false) Integer epoch,
+            @ToolParam(
+                            description =
+                                    "true to replace what is in the flat by the ground of the world, e.g. after ground_undo. Can be taken back with flat_undo",
+                            required = false)
+                    Boolean reload) {
+        return flatService.open(
+                world(worldId), groundLayer, epoch == null ? 0 : epoch, q, r, Boolean.TRUE.equals(reload));
+    }
+
+    @Tool(
+            name = "flat_set",
+            description =
+                    "Set the height and surface of single columns or rectangles of a flat, as one step for flat_undo. For details the operations are too coarse for. Columns of neighbors, paths and the ground of buildings are left out. If one of the entries is invalid, nothing is changed.")
+    public FlatEditService.SetResult set(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = FLAT_ID) String flatId,
+            @ToolParam(description = "Later entries replace earlier ones") List<FlatColumnRequest> columns) {
+        return flatService.set(
+                world(worldId),
+                flatId,
+                columns.stream()
+                        .map(column -> new FlatEditService.ColumnChange(
+                                new FlatEditService.Area(
+                                        column.x(),
+                                        column.z(),
+                                        column.sizeX() == null ? 1 : column.sizeX(),
+                                        column.sizeZ() == null ? 1 : column.sizeZ()),
+                                column.level(),
+                                column.block()))
+                        .toList());
     }
 
     @Tool(
@@ -130,7 +160,7 @@ public class FlatEditTools implements McpToolBean {
     @Tool(
             name = "flat_export",
             description =
-                    "Write a flat into the ground of the world, players see it at once. Replaces an earlier export of the same flat, but keeps the paths that were built since and the ground of buildings, see flat_protect. Can be undone with ground_undo. Try it with preview first, it also returns blockers.")
+                    "Write what a flat changes into the ground of the world, players see it at once. Untouched columns stay as they are. Replaces an earlier export of the same flat, but keeps the paths that were built since and the ground of buildings, see flat_protect. Can be undone with ground_undo. Try it with preview first, it also returns blockers.")
     public FlatEditService.ExportResult export(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = FLAT_ID) String flatId,

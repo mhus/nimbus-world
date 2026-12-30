@@ -23,6 +23,7 @@ import de.mhus.nimbus.world.shared.world.WChunkService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -106,7 +107,7 @@ public class FlatExportService {
 
         int[] columns = new int[2];
         TerrainCommitService.CommitResult written = commitService.commit(layer, sourceOf(flat), () -> {
-            Calculation calculation = calculate(flat, world, layer, smoothCorners);
+            Calculation calculation = calculate(flat, world, layer, smoothCorners, new BitSet());
             columns[0] = calculation.exportedColumns();
             columns[1] = calculation.skippedColumns();
             return calculation.chunks();
@@ -130,8 +131,12 @@ public class FlatExportService {
     /** Content of all chunks below a flat after its export. */
     public record Calculation(Map<String, LayerChunkData> chunks, int exportedColumns, int skippedColumns) {}
 
-    /** Calculate the export of a flat into a GROUND layer without writing anything. */
-    public Calculation calculate(WFlat flat, WWorld world, WLayer layer, boolean smoothCorners) {
+    /**
+     * Calculate the export of a flat into a GROUND layer without writing anything.
+     *
+     * @param unchanged columns that stay as they are in the layer, by their index in the flat
+     */
+    public Calculation calculate(WFlat flat, WWorld world, WLayer layer, boolean smoothCorners, BitSet unchanged) {
         String flatId = flat.getFlatId();
         String worldId = world.getWorldId();
         WorldId worldIdObj = WorldId.of(worldId).orElseThrow();
@@ -166,6 +171,11 @@ public class FlatExportService {
                             skippedColumns,
                             pointCount);
                 }
+                if (unchanged.get(localX + localZ * flat.getSizeX())) {
+                    skippedColumns++;
+                    continue;
+                }
+
                 // Calculate world coordinates
                 int worldX = flat.getMountX() + localX;
                 int worldZ = flat.getMountZ() + localZ;
@@ -180,7 +190,7 @@ public class FlatExportService {
                     // Try to load existing chunk
                     Optional<LayerChunkData> existing = layerService.loadTerrainChunk(worldId, layerDataId, key);
                     if (existing.isPresent()) {
-                        removeExportedColumns(existing.get(), flat);
+                        removeExportedColumns(existing.get(), flat, unchanged);
                         return existing.get();
                     } else {
                         // Create new chunk
@@ -534,7 +544,7 @@ public class FlatExportService {
     }
 
     /** Remove the blocks of all columns that are written again, in one pass over the chunk. */
-    private static void removeExportedColumns(LayerChunkData chunkData, WFlat flat) {
+    private static void removeExportedColumns(LayerChunkData chunkData, WFlat flat, BitSet unchanged) {
         chunkData.getBlocks().removeIf(layerBlock -> {
             Block block = layerBlock.getBlock();
             return block != null
@@ -542,15 +552,17 @@ public class FlatExportService {
                     && isExported(
                             flat,
                             block.getPosition().getX() - flat.getMountX(),
-                            block.getPosition().getZ() - flat.getMountZ());
+                            block.getPosition().getZ() - flat.getMountZ(),
+                            unchanged);
         });
     }
 
-    private static boolean isExported(WFlat flat, int localX, int localZ) {
+    private static boolean isExported(WFlat flat, int localX, int localZ, BitSet unchanged) {
         int column = flat.getColumnRobust(localX, localZ);
         return column != WFlat.MATERIAL_OUT_OF_BOUND
                 && column != WFlat.MATERIAL_NOT_SET
                 && column != WFlat.MATERIAL_NOT_SET_MUTABLE
+                && !unchanged.get(localX + localZ * flat.getSizeX())
                 && (flat.getMaterial(column) != null || flat.getMaterial(FlatMaterialService.BEDROCK) != null);
     }
 

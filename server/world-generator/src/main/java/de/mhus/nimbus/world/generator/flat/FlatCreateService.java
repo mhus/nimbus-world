@@ -931,13 +931,12 @@ public class FlatCreateService {
     }
 
     /**
-     * Create a flat for a hex that has no ground yet. The heights around the hex are those of the world, so
-     * that its edges can be adapted to them.
+     * Create a flat to edit a hex. It starts with the ground of the hex, or without a surface if the hex is empty.
+     * The heights around the hex are those of the world, so that its edges can be adapted to them.
      *
      * @param epoch the epoch to read the surroundings from
-     * @throws IllegalArgumentException if the hex already has ground
      */
-    public WFlat createNewHexGridFlat(WWorld world, WLayer layer, String flatId, HexVector2 hex, int epoch) {
+    public WFlat createEditFlat(WWorld world, WLayer layer, String flatId, HexVector2 hex, int epoch) {
         int gridSize = world.getPublicData().getHexGridSize();
         int[] center = HexMathUtil.hexToCartesian(hex, gridSize);
         int sizeX = HexMathUtil.getGridWidth(gridSize) + 2 * HEX_MARGIN;
@@ -956,16 +955,17 @@ public class FlatCreateService {
                 null,
                 epoch,
                 surface::findLevel);
-        if (content.groundColumns() > content.columns() * MAX_FOREIGN_GROUND) {
-            throw new IllegalArgumentException("Hex " + hex.getQ() + ";" + hex.getR()
-                    + " already has ground. Only hexes without ground can be created, use ground_edit_blocks or"
-                    + " path_draw to change existing ground");
-        }
         WFlat flat = content.flat();
         // The outermost columns are protected, so their heights were not set yet
         refreshSurroundings(flat, surface);
         FlatMaterialService.palette(FlatMaterialService.PALETTE_MIMBUS).forEach(flat::setMaterial);
-        flat.setSyncedAt(Instant.now());
+        if (content.groundColumns() > content.columns() * MAX_FOREIGN_GROUND) {
+            GroundReader.readHex(flat, world, surface);
+            // Everything users ever built here has to be kept
+            flat.setSyncedAt(Instant.EPOCH);
+        } else {
+            flat.setSyncedAt(Instant.now());
+        }
         return flatService.create(flat);
     }
 

@@ -50,6 +50,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,6 +88,7 @@ class FlatEditIntegrationTest {
 
     private static final String WORLD = "earth:town";
     private static final String FLAT = "edit_0_1_0";
+    private static final String GROUND_FLAT = "edit_0_0_0";
     private static final String DATA = "town-data";
     private static final String MODELS = "town-models";
     private static final int CHUNK = 16;
@@ -245,7 +247,6 @@ class FlatEditIntegrationTest {
         assertThat(column(WEST_SIDE, 0)).isEqualTo(WFlat.MATERIAL_NOT_SET_MUTABLE);
         assertThat(column(70 + 34, 0)).isEqualTo(WFlat.MATERIAL_NOT_SET_MUTABLE);
         assertThat(column(70 + 35, 0)).isEqualTo(WFlat.MATERIAL_NOT_SET);
-        assertThatThrownBy(() -> service.open(WORLD, null, 0, 0, 0)).hasMessageContaining("already has ground");
     }
 
     @Test
@@ -253,7 +254,7 @@ class FlatEditIntegrationTest {
         saveLayer("caves", "cave-data", LayerType.GROUND, false, 0);
 
         open();
-        var other = service.open(WORLD, "caves", 0, 1, 0);
+        var other = service.open(WORLD, "caves", 0, 1, 0, false);
 
         assertThat(other.flatId()).isEqualTo(FLAT + "_caves");
         plane(60);
@@ -454,7 +455,7 @@ class FlatEditIntegrationTest {
         plane(80);
         service.export(WORLD, FLAT, false, false);
 
-        String neighbor = service.open(WORLD, null, 0, 2, 0).flatId();
+        String neighbor = service.open(WORLD, null, 0, 2, 0, false).flatId();
         service.apply(WORLD, neighbor, List.of(operation("flat", Map.of("groundLevel", "50"))));
         service.export(WORLD, neighbor, false, false);
 
@@ -626,8 +627,130 @@ class FlatEditIntegrationTest {
                 .isEqualTo(new FlatEditService.ProfileColumn(WEST_SIDE - 3, 0, GROUND, null));
     }
 
+    @Test
+    void startsWithTheGroundOfTheHex() {
+        save(
+                DATA,
+                List.of(
+                        block(3, GROUND + 1, 3, "n:w"),
+                        block(5, GROUND + 6, 5, "n:deck"),
+                        // Left over from the closed side of a neighbor
+                        block(7, GROUND - 9, 7, "n:b"),
+                        block(7, GROUND - 8, 7, "n:b")));
+
+        var info = openGround(false);
+
+        assertThat(info.unshaped()).isZero();
+        assertThat(info.surface()).containsOnlyKeys("n:clay");
+        assertThat(info.minLevel()).isEqualTo(GROUND);
+        assertThat(info.maxLevel()).isEqualTo(GROUND);
+        assertThat(service.export(WORLD, GROUND_FLAT, true, false))
+                .returns(0, FlatEditService.ExportResult::blocks)
+                .returns(0, FlatEditService.ExportResult::columns);
+
+        service.apply(WORLD, GROUND_FLAT, List.of(operation("flat", Map.of("groundLevel", "60"))));
+        service.undo(WORLD, GROUND_FLAT, 1);
+        service.set(WORLD, GROUND_FLAT, List.of(change(0, 0, 10, 10, GROUND - 2, null)));
+        service.export(WORLD, GROUND_FLAT, false, false);
+
+        assertThat(blocks(5, 5)).containsOnly(Map.entry(GROUND - 2, "n:clay"), Map.entry(GROUND + 6, "n:deck"));
+        assertThat(blocks(3, 3)).containsEntry(GROUND + 1, "n:w");
+        assertThat(blocks(7, 7)).containsOnly(Map.entry(GROUND - 2, "n:clay"));
+        // Its side is visible now
+        assertThat(blocks(-1, 5)).containsOnlyKeys(GROUND, GROUND - 1, GROUND - 2);
+    }
+
+    @Test
+    void leavesUntouchedGroundExactlyAsItIs() {
+        List<Float> offsets = new ArrayList<>(Collections.nCopies(24, 0.3f));
+        LayerBlock shaped = block(-20, GROUND + 1, 0, "n:clay");
+        shaped.getBlock().setOffsets(offsets);
+        LayerBlock near = block(2, GROUND + 1, 0, "n:clay");
+        near.getBlock().setOffsets(offsets);
+        save(DATA, List.of(shaped, near));
+        openGround(false);
+        service.set(WORLD, GROUND_FLAT, List.of(change(0, 0, 2, 2, 60, "n:s")));
+
+        var result = service.export(WORLD, GROUND_FLAT, false, false);
+
+        assertThat(result.columns()).isEqualTo(16);
+        assertThat(offsets(-20, GROUND + 1, 0)).isEqualTo(offsets);
+        assertThat(offsets(2, GROUND + 1, 0)).isNotEqualTo(offsets);
+        assertThat(service.export(WORLD, GROUND_FLAT, true, false).columns()).isZero();
+    }
+
+    @Test
+    void keepsPathsThatWereBuiltBeforeTheGroundWasRead() {
+        commitService.commit(layer(), null, () -> add(DATA, List.of(block(0, GROUND + 1, 0, "n:path"))));
+
+        var info = openGround(false);
+
+        assertThat(info.protectedColumns()).isEqualTo(1);
+        var result = service.set(WORLD, GROUND_FLAT, List.of(change(0, 0, 2, 1, 60, null)));
+        assertThat(result.lockedColumns()).isEqualTo(1);
+        assertThat(result.changedColumns()).isEqualTo(1);
+        service.export(WORLD, GROUND_FLAT, false, false);
+        assertThat(blocks(0, 0)).containsEntry(GROUND + 1, "n:path");
+        assertThat(blocks(1, 0)).containsKey(60).doesNotContainKey(GROUND);
+    }
+
+    @Test
+    void readsTheGroundAgain() {
+        openGround(false);
+        service.set(WORLD, GROUND_FLAT, List.of(change(0, 0, 3, 3, 60, "n:s")));
+        service.export(WORLD, GROUND_FLAT, false, false);
+        groundService.undo(WORLD, null, null, false);
+        assertThat(openGround(false).surface()).containsEntry("n:s@s:default", 9);
+
+        var info = openGround(true);
+
+        assertThat(info.surface()).containsOnlyKeys("n:clay");
+        assertThat(info.steps()).containsExactly("reload", "set");
+        assertThat(service.export(WORLD, GROUND_FLAT, true, false).blocks()).isZero();
+        assertThat(service.undo(WORLD, GROUND_FLAT, 1).flat().surface()).containsEntry("n:s@s:default", 9);
+    }
+
+    @Test
+    void refusesInvalidColumns() {
+        open();
+
+        assertThatThrownBy(() -> service.set(WORLD, FLAT, List.of(change(70, 0, 1, 1, 60, null))))
+                .hasMessageContaining("needs level and block");
+        assertThatThrownBy(() -> service.set(WORLD, FLAT, List.of(change(70, 0, 1, 1, null, null))))
+                .hasMessageContaining("Level or block");
+        assertThatThrownBy(() -> service.set(WORLD, FLAT, List.of(change(70, 0, 1, 1, 300, "n:s"))))
+                .hasMessageContaining("1 to 255");
+        assertThatThrownBy(() -> service.set(
+                        WORLD, FLAT, List.of(change(70, 0, 1, 1, 60, "n:s"), change(71, 0, 1, 1, 60, "n:typo"))))
+                .hasMessageContaining("Unknown block type: n:typo");
+
+        assertThat(open().surface()).isEmpty();
+    }
+
+    private static FlatEditService.ColumnChange change(
+            int x, int z, int sizeX, int sizeZ, Integer level, String block) {
+        return new FlatEditService.ColumnChange(new Area(x, z, sizeX, sizeZ), level, block);
+    }
+
+    /** Hex 0;0 is covered with ground. */
+    private FlatEditService.FlatInfo openGround(boolean reload) {
+        return service.open(WORLD, null, 0, 0, 0, reload);
+    }
+
+    private List<Float> offsets(int x, int y, int z) {
+        return layerService.loadTerrainChunk(WORLD, DATA, chunkKey(x, z)).stream()
+                .flatMap(chunk -> chunk.getBlocks().stream())
+                .map(LayerBlock::getBlock)
+                .filter(block -> block.getPosition().getX() == x
+                        && block.getPosition().getY() == y
+                        && block.getPosition().getZ() == z)
+                .findFirst()
+                .orElseThrow()
+                .getOffsets();
+    }
+
     private FlatEditService.FlatInfo open() {
-        return service.open(WORLD, null, 0, 1, 0);
+        return service.open(WORLD, null, 0, 1, 0, false);
     }
 
     private FlatEditService.ApplyResult apply(Operation... operations) {

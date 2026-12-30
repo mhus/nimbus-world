@@ -106,6 +106,7 @@ public class FlatEditService {
 
     /**
      * @param preview    true if nothing was written
+     * @param columns    columns that differ from the world, with those next to them
      * @param protectedColumns columns that are not exported, since they are paths or below buildings
      * @param userChanges commits of users in the same area. They are kept, or replaced if the protection is off
      * @param blockers   why the export would be refused, only for the preview
@@ -126,22 +127,39 @@ public class FlatEditService {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ProfileColumn(int x, int z, int level, String block) {}
 
-    /** Continue with the flat of a hex, or create one for a hex that has no ground yet. */
-    public FlatInfo open(String worldId, String layerName, int epoch, int q, int r) {
+    /**
+     * Rectangle of columns to set.
+     *
+     * @param level height of the surface, null to keep it
+     * @param block surface, null to keep it
+     */
+    public record ColumnChange(Area area, Integer level, String block) {}
+
+    /** @param lockedColumns columns that were left out: neighbors, paths and the ground of buildings */
+    public record SetResult(int changedColumns, int lockedColumns, FlatInfo flat) {}
+
+    /**
+     * Continue with the flat of a hex, or create one with the ground of the hex.
+     *
+     * @param reload replace what is in the flat by the ground of the world, can be undone
+     */
+    public FlatInfo open(String worldId, String layerName, int epoch, int q, int r, boolean reload) {
         WWorld world = requireWorld(worldId);
         WLayer layer = groundService.requireGroundLayer(worldId, layerName, epoch);
         String flatId = FLAT_PREFIX + epoch + "_" + q + "_" + r + (layer.isBaseGround() ? "" : "_" + layer.getName());
-        return lock(
-                worldId,
-                flatId,
-                () -> toInfo(flatService
-                        .findByWorldIdAndLayerDataIdAndFlatId(worldId, layer.getLayerDataId(), flatId)
-                        .map(flat -> {
-                            readWorld(flat, world, layer);
-                            return flatService.update(flat);
-                        })
-                        .orElseGet(() -> createService.createNewHexGridFlat(
-                                world, layer, flatId, TypeUtil.hexVector2(q, r), epoch))));
+        return lock(worldId, flatId, () -> {
+            Optional<WFlat> existing =
+                    flatService.findByWorldIdAndLayerDataIdAndFlatId(worldId, layer.getLayerDataId(), flatId);
+            WFlat flat = existing.orElseGet(
+                    () -> createService.createEditFlat(world, layer, flatId, TypeUtil.hexVector2(q, r), epoch));
+            WFlatState before = flat.state();
+            if (reload && existing.isPresent()) {
+                GroundReader.readHex(flat, world, new GroundSurface(layerService, world, layer));
+                stepService.record(flat, "reload", before);
+            }
+            readWorld(flat, world, layer);
+            return toInfo(flatService.update(flat));
+        });
     }
 
     /** Changes of a flat read all of it and write it back, so they have to run one after the other. */
@@ -155,10 +173,11 @@ public class FlatEditService {
     }
 
     /** Update what does not belong to the flat: the neighbors, paths and the ground of buildings. */
-    private void readWorld(WFlat flat, WWorld world, WLayer layer) {
+    private GroundSurface readWorld(WFlat flat, WWorld world, WLayer layer) {
         GroundSurface surface = new GroundSurface(layerService, world, layer);
         createService.refreshSurroundings(flat, surface);
         protectionService.protect(flat, world, surface);
+        return surface;
     }
 
     /**
@@ -208,6 +227,61 @@ public class FlatEditService {
         stepService.record(flat, title, before);
         flatService.update(flat);
         return new ApplyResult(done, countChanges(before, flat.state()), toInfo(flat));
+    }
+
+    /** Set the height or surface of single columns as one step. If one of the changes is invalid, nothing is changed. */
+    public SetResult set(String worldId, String flatId, List<ColumnChange> changes) {
+        return lock(worldId, flatId, () -> setAll(worldId, flatId, changes));
+    }
+
+    private SetResult setAll(String worldId, String flatId, List<ColumnChange> changes) {
+        if (changes == null || changes.isEmpty()) {
+            throw new IllegalArgumentException("No columns");
+        }
+        WFlat flat = requireFlat(worldId, flatId);
+        WFlatState before = flat.state();
+        int locked = 0;
+        for (ColumnChange change : changes) {
+            locked += set(flat, change);
+        }
+        requireKnownBlocks(flat, before);
+        flat.removeBuriedExtraBlocks();
+        stepService.record(flat, "set", before);
+        flatService.update(flat);
+        return new SetResult(countChanges(before, flat.state()), locked, toInfo(flat));
+    }
+
+    /** @return number of locked columns */
+    private static int set(WFlat flat, ColumnChange change) {
+        if (change.level() == null && change.block() == null) {
+            throw new IllegalArgumentException("Level or block is needed");
+        }
+        if (change.level() != null && (change.level() < 1 || change.level() > 255)) {
+            throw new IllegalArgumentException("Level has to be 1 to 255: " + change.level());
+        }
+        FlatPreview.Section section = toSection(flat, change.area());
+        Integer material = change.block() == null ? null : flat.resolveMaterial(change.block());
+        int locked = 0;
+        for (int x = section.x(); x < section.x() + section.sizeX(); x++) {
+            for (int z = section.z(); z < section.z() + section.sizeZ(); z++) {
+                int column = flat.getColumn(x, z);
+                if (column == WFlat.MATERIAL_NOT_SET) {
+                    locked++;
+                    continue;
+                }
+                if (column == WFlat.MATERIAL_NOT_SET_MUTABLE && (material == null || change.level() == null)) {
+                    throw new IllegalArgumentException("Column " + (flat.getMountX() + x) + ";" + (flat.getMountZ() + z)
+                            + " has no surface yet, it needs level and block");
+                }
+                if (change.level() != null) {
+                    flat.setLevel(x, z, change.level());
+                }
+                if (material != null) {
+                    flat.setColumn(x, z, material);
+                }
+            }
+        }
+        return locked;
     }
 
     /** Operations that can be used here, sorted by name. */
@@ -327,8 +401,7 @@ public class FlatEditService {
         WFlat flat = requireFlat(worldId, flatId);
         WLayer layer = requireLayer(flat);
         if (preview) {
-            readWorld(flat, world, layer);
-            FlatExportService.Calculation calculation = exportService.calculate(flat, world, layer, true);
+            FlatExportService.Calculation calculation = calculateExport(flat, world, layer);
             TerrainCommitService.CommitPreview changes = commitService.preview(layer, calculation.chunks());
             List<String> blockers = new ArrayList<>();
             findSharedEpoches(flat, layer, sharedEpoches).ifPresent(blockers::add);
@@ -346,8 +419,7 @@ public class FlatEditService {
                 commitService.commit(layer, FlatExportService.sourceOf(flat), () -> {
                     // Nobody can change the ground from here on until the export is written
                     start[0] = Instant.now();
-                    readWorld(flat, world, layer);
-                    FlatExportService.Calculation calculation = exportService.calculate(flat, world, layer, true);
+                    FlatExportService.Calculation calculation = calculateExport(flat, world, layer);
                     columns[0] = calculation.exportedColumns();
                     return calculation.chunks();
                 });
@@ -358,6 +430,12 @@ public class FlatEditService {
         }
         flatService.update(flat);
         return result;
+    }
+
+    /** Only what differs from the world is written, so that untouched ground stays exactly as it is. */
+    private FlatExportService.Calculation calculateExport(WFlat flat, WWorld world, WLayer layer) {
+        GroundSurface surface = readWorld(flat, world, layer);
+        return exportService.calculate(flat, world, layer, true, new GroundReader(flat, surface).findUnchanged());
     }
 
     /** @param blockers null if it was written */

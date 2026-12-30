@@ -2,7 +2,6 @@ package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.generator.WFlat;
-import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerType;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.Bounds;
 import de.mhus.nimbus.world.shared.layer.WLayer;
@@ -10,7 +9,6 @@ import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.ChangedColumns;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.TerrainColumn;
-import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.util.HashSet;
 import java.util.Set;
@@ -50,49 +48,21 @@ public class FlatProtectionService {
     }
 
     private static void assign(WFlat flat, WWorld world, GroundSurface surface, Set<TerrainColumn> wanted) {
-        byte[] columns = flat.getColumns().clone();
-        byte[] levels = flat.getLevels().clone();
+        GroundReader reader = new GroundReader(flat, surface);
         HexArea hex = HexArea.of(flat, world);
         for (int z = 0; z < flat.getSizeZ(); z++) {
             for (int x = 0; x < flat.getSizeX(); x++) {
-                int index = x + z * flat.getSizeX();
-                TerrainColumn column = new TerrainColumn(flat.getMountX() + x, flat.getMountZ() + z);
-                boolean isProtected = columns[index] == WFlat.MATERIAL_NOT_SET;
-                boolean isWanted = wanted.contains(column);
-                if (!isProtected && !isWanted || !hex.contains(x, z)) {
+                if (!hex.contains(x, z)) {
                     continue;
                 }
-                LayerBlock block = surface.findBlock(column);
-                if (block != null) {
-                    levels[index] = (byte) block.getBlock().getPosition().getY();
-                }
-                if (isWanted) {
-                    columns[index] = WFlat.MATERIAL_NOT_SET;
-                } else {
-                    columns[index] = (byte)
-                            (block == null
-                                    ? WFlat.MATERIAL_NOT_SET_MUTABLE
-                                    : flat.resolveBlock(FlatExportService.toBlockDef(block.getBlock())));
+                if (wanted.contains(new TerrainColumn(flat.getMountX() + x, flat.getMountZ() + z))) {
+                    reader.lock(x, z);
+                } else if (reader.isLocked(x, z)) {
+                    reader.read(x, z);
                 }
             }
         }
-        flat.setColumns(columns);
-        flat.setLevels(levels);
-    }
-
-    /** Decides for columns of a flat whether they belong to its hex, in coordinates of the flat. */
-    private record HexArea(int mountX, int mountZ, int centerX, int centerZ, int gridSize) {
-
-        static HexArea of(WFlat flat, WWorld world) {
-            int gridSize = world.getPublicData().getHexGridSize();
-            int[] center = HexMathUtil.hexToCartesian(flat.getHexGrid(), gridSize);
-            return new HexArea(
-                    flat.getMountX(), flat.getMountZ(), center[0], center[1], gridSize + FlatCreateService.HEX_BORDER);
-        }
-
-        boolean contains(int x, int z) {
-            return HexMathUtil.isPointInHex(mountX + x, mountZ + z, centerX, centerZ, gridSize);
-        }
+        reader.finish();
     }
 
     /** Heights of the protected columns, in coordinates of the flat. */
