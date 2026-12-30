@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
@@ -60,6 +61,12 @@ public class GroundSurface {
     public Integer findLevel(int x, int z) {
         GroundColumn ground = findColumn(new TerrainColumn(x, z));
         return ground == null ? null : ground.level();
+    }
+
+    /** The ground around the hex of a flat, in coordinates of the flat. */
+    public StepCloser.FixedGround around(WFlat flat) {
+        HexArea hex = HexArea.of(flat, world);
+        return (x, z) -> hex.contains(x, z) ? null : findLevel(flat.getMountX() + x, flat.getMountZ() + z);
     }
 
     private Map<TerrainColumn, GroundColumn> load(String chunkKey) {

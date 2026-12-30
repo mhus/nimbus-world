@@ -381,7 +381,9 @@ class FlatEditIntegrationTest {
     @Test
     void adaptsOnlyItsOwnSideOfTheEdge() {
         open();
-        apply(operation("flat", Map.of("groundLevel", "40")), operation("hex-edge-blend", Map.of("width", "12")));
+        apply(
+                operation("flat", Map.of("groundLevel", "40")),
+                operation("hex-edge-blend", Map.of("width", "12", "randomness", "0")));
 
         assertThat(level(WEST_SIDE - 1, 0)).isEqualTo(GROUND);
         assertThat(level(WEST_SIDE, 0)).isBetween(GROUND - 1, GROUND);
@@ -389,6 +391,25 @@ class FlatEditIntegrationTest {
         assertThat(level(70, 0)).isEqualTo(40);
         // There is no neighbor in the east
         assertThat(level(70 + 34, 0)).isEqualTo(40);
+    }
+
+    @Test
+    void ignoresTheHeightsBehindTheEdgeOfTheNeighbor() {
+        List<LayerBlock> wall = new ArrayList<>();
+        for (int z = -80; z < 80; z++) {
+            for (int y = GROUND + 1; y <= GROUND + 40; y++) {
+                wall.add(block(WEST_SIDE - 6, y, z, "n:clay"));
+            }
+        }
+        save(DATA, wall);
+        open();
+
+        apply(operation("flat", Map.of("groundLevel", "40")), operation("hex-edge-blend", Map.of("width", "20")));
+
+        for (int x = WEST_SIDE; x < 70; x++) {
+            assertThat(level(x + 1, 0)).isBetween(40, level(x, 0));
+        }
+        assertThat(level(WEST_SIDE, 0)).isBetween(GROUND - 1, GROUND);
     }
 
     @Test

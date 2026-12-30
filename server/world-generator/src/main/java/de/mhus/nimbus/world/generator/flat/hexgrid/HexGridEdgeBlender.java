@@ -1,13 +1,9 @@
 package de.mhus.nimbus.world.generator.flat.hexgrid;
 
-import de.mhus.nimbus.world.generator.flat.GroundSurface;
-import de.mhus.nimbus.world.generator.flat.StepCloser;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.List;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
 
@@ -18,9 +14,6 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 public class HexGridEdgeBlender {
-
-    /** Heights of the neighbors are read further away than the width, by the gap around the hex. */
-    private static final int SAMPLE_DISTANCE = 32;
 
     private final WFlat flat;
     private final BuilderContext context;
@@ -67,53 +60,6 @@ public class HexGridEdgeBlender {
         }
 
         log.debug("Side blending completed for flat: {}", flat.getFlatId());
-    }
-
-    /**
-     * Blend all sides with the world as it is now. Flats of the neighbors are ignored, since the world may have
-     * been changed after they were exported.
-     *
-     * @param surface the layer of the flat
-     * @return the sides that have ground
-     */
-    public List<WHexGrid.EDGE> blendWithWorld(GroundSurface surface) {
-        List<WHexGrid.EDGE> blended = new ArrayList<>();
-        List<WFlat> neighbors = new ArrayList<>();
-        for (WHexGrid.EDGE side : WHexGrid.EDGE.values()) {
-            WFlat neighbor =
-                    HexFlatUtil.createNeighborFlat(flat, side, surface, context.getWorld(), width + SAMPLE_DISTANCE);
-            if (neighbor != null) {
-                blendSide(side, neighbor);
-                blended.add(side);
-                neighbors.add(neighbor);
-            }
-        }
-        // The sides are blended along straight lines that do not exactly match the edge of the hex
-        new StepCloser(flat, (x, z) -> groundLevelOutside(x, z, neighbors)).close(width);
-        return blended;
-    }
-
-    /** @return level of the ground in the world, null inside of the hex and where is no ground */
-    private Integer groundLevelOutside(int x, int z, List<WFlat> neighbors) {
-        if (x >= 0
-                && z >= 0
-                && x < flat.getSizeX()
-                && z < flat.getSizeZ()
-                && flat.getColumn(x, z) != WFlat.MATERIAL_NOT_SET) {
-            return null;
-        }
-        for (WFlat neighbor : neighbors) {
-            int neighborX = flat.getMountX() + x - neighbor.getMountX();
-            int neighborZ = flat.getMountZ() + z - neighbor.getMountZ();
-            if (neighborX >= 0
-                    && neighborZ >= 0
-                    && neighborX < neighbor.getSizeX()
-                    && neighborZ < neighbor.getSizeZ()
-                    && neighbor.getColumn(neighborX, neighborZ) != WFlat.MATERIAL_NOT_SET) {
-                return neighbor.getLevel(neighborX, neighborZ);
-            }
-        }
-        return null;
     }
 
     /**

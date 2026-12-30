@@ -4,6 +4,7 @@ import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Random;
 import lombok.RequiredArgsConstructor;
 
 /** Leads the terrain of a flat to ground that can not be changed, so that there is no step between them. */
@@ -11,6 +12,11 @@ import lombok.RequiredArgsConstructor;
 public class StepCloser {
 
     private static final int[][] SIDES = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+
+    /** Blocks per radian, so that bays and spurs are about 60 blocks apart. */
+    private static final double WAVE_LENGTH = 10;
+
+    private static final double MAX_VARIATION = 0.7;
 
     private final WFlat flat;
     private final FixedGround fixedGround;
@@ -28,6 +34,17 @@ public class StepCloser {
 
     /** @param width distance over which the steps are spread */
     public void close(int width) {
+        close(width, 0, 0);
+    }
+
+    /**
+     * @param width      largest distance over which the steps are spread
+     * @param randomness how much the distance varies, 0.0 to 1.0
+     */
+    public void close(int width, double randomness, long seed) {
+        Random random = new Random(seed);
+        double phaseX = random.nextDouble() * 2 * Math.PI;
+        double phaseZ = random.nextDouble() * 2 * Math.PI;
         double[] heights = new double[flat.getSizeX() * flat.getSizeZ()];
         double[] weights = new double[heights.length];
         double[] nearest = new double[heights.length];
@@ -52,7 +69,11 @@ public class StepCloser {
             if (weights[index] > 0) {
                 int x = index % flat.getSizeX();
                 int z = index / flat.getSizeX();
-                double t = nearest[index] / width;
+                double wave = (Math.sin(x / WAVE_LENGTH + Math.sin(z / WAVE_LENGTH * 1.7 + phaseX))
+                                + Math.sin(z / WAVE_LENGTH * 1.3 + Math.sin(x / WAVE_LENGTH * 0.6 + phaseZ)))
+                        / 2;
+                double reach = width * (1 - randomness * MAX_VARIATION * (wave + 1) / 2);
+                double t = Math.min(1, nearest[index] / reach);
                 double share = 1 - t * t * (3 - 2 * t);
                 int level = (int) Math.round(flat.getLevel(x, z) + heights[index] / weights[index] * share);
                 flat.setLevel(x, z, Math.clamp(level, 0, 255));
