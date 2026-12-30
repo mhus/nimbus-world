@@ -215,6 +215,7 @@ public class EntityTools implements McpToolBean {
                     .controlledBy(controlledBy)
                     .solid(solid)
                     .interactive(interactive)
+                    .health(healthMax != null ? healthMax : 100)
                     .healthMax(healthMax != null ? healthMax : 100)
                     .build();
 
@@ -309,7 +310,10 @@ public class EntityTools implements McpToolBean {
             if (controlledBy != null) publicData.setControlledBy(controlledBy);
             if (solid != null) publicData.setSolid(solid);
             if (interactive != null) publicData.setInteractive(interactive);
-            if (healthMax != null) publicData.setHealthMax(healthMax);
+            if (healthMax != null) {
+                publicData.setHealth(healthMax); // Clients show a health bar for less
+                publicData.setHealthMax(healthMax);
+            }
             if (modelId != null) {
                 publicData.setModel(modelId);
                 entity.setModelId(modelId);

@@ -357,6 +357,7 @@ public class NpcGeneratorService {
                 .controlledBy(null)
                 .solid(true)
                 .interactive(true)
+                .health(100)
                 .healthMax(100)
                 .build();
 
