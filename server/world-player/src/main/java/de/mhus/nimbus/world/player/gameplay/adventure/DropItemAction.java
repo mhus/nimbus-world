@@ -5,12 +5,13 @@ import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.GameplayAction;
 import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.gameplay.DropLocation;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.Strings;
 import tools.jackson.databind.JsonNode;
 
 /**
@@ -21,15 +22,41 @@ import tools.jackson.databind.JsonNode;
  * ServerInfo parameters:
  * - location: top/bottom/left/right/front/back (default: top) - relative placement to the block
  * - category: if set, only items with matching 'category' in their parameters can be dropped here
+ * - logic: {item} is the name of the item, fired again with an empty name when the item is taken away
  * - sound: sound to play at block position (default: n:audio/actions/item_drop.ogg)
  */
 @Slf4j
 public class DropItemAction implements GameplayAction {
 
+    public static final String NAME = "drop.item";
+
+    /** Placeholder in "logic": name of the item that lies here now, empty after it was taken away */
+    private static final String LOGIC_ITEM = "item";
+
     private final AdventureGameplay adventure;
 
     public DropItemAction(AdventureGameplay adventure) {
         this.adventure = adventure;
+    }
+
+    @Override
+    public boolean firesLogic() {
+        return true;
+    }
+
+    /** Tell the block about it that an item was taken away, if its logic uses the item. */
+    public void onItemTaken(PlayerSession session, int x, int y, int z) {
+        for (DropLocation location : DropLocation.values()) {
+            Vector3Int block = location.blockOf(x, y, z);
+            adventure
+                    .getChunkService()
+                    .getServerInfo(session.getWorldId(), block.getX(), block.getY(), block.getZ(), session.getEpoch())
+                    .filter(serverInfo -> NAME.equals(serverInfo.get("action")))
+                    .filter(serverInfo ->
+                            DropLocation.of(serverInfo.get("location")).orElse(DropLocation.TOP) == location)
+                    .filter(serverInfo -> Strings.CS.contains(serverInfo.get("logic"), "{" + LOGIC_ITEM + "}"))
+                    .ifPresent(serverInfo -> adventure.fireLogicEffect(session, serverInfo, Map.of(LOGIC_ITEM, "")));
+        }
     }
 
     @Override
@@ -82,37 +109,23 @@ public class DropItemAction implements GameplayAction {
         }
 
         // Calculate target position based on location
-        String location = serverInfo != null ? serverInfo.get("location") : null;
-        if (location == null || location.isBlank()) {
-            location = "top";
-        }
-
-        int targetX = x;
-        int targetY = y;
-        int targetZ = z;
-        switch (location.toLowerCase(Locale.ROOT)) {
-            case "top" -> targetY = y + 1;
-            case "bottom" -> targetY = y - 1;
-            case "left" -> targetX = x - 1;
-            case "right" -> targetX = x + 1;
-            case "front" -> targetZ = z + 1;
-            case "back" -> targetZ = z - 1;
-            default -> {
-                log.warn("Unknown location '{}', defaulting to top", location);
-                targetY = y + 1;
-            }
-        }
+        String parameter = serverInfo != null ? serverInfo.get("location") : null;
+        DropLocation location = DropLocation.of(parameter).orElseGet(() -> {
+            log.warn("Unknown location '{}', defaulting to top", parameter);
+            return DropLocation.TOP;
+        });
+        Vector3Int target = location.itemAt(x, y, z);
 
         // Check if target position is free (no existing item)
         var existingItem = adventure
                 .getItemPositionService()
-                .getItemAt(session.getWorldId(), targetX, targetY, targetZ, session.getEpoch());
+                .getItemAt(session.getWorldId(), target.getX(), target.getY(), target.getZ(), session.getEpoch());
         if (existingItem.isPresent()) {
             log.debug(
                     "Position ({},{},{}) already occupied by item {}",
-                    targetX,
-                    targetY,
-                    targetZ,
+                    target.getX(),
+                    target.getY(),
+                    target.getZ(),
                     existingItem.get().getItemId());
             adventure.getClientService().sendNotification(session, 0, "", "Position occupied", null);
             return false;
@@ -127,13 +140,7 @@ public class DropItemAction implements GameplayAction {
         }
 
         // Place item in world for all clients
-        adventure
-                .getItemPlacementService()
-                .place(
-                        session.getWorldId(),
-                        wItem,
-                        Vector3Int.builder().x(targetX).y(targetY).z(targetZ).build(),
-                        session.getEpoch());
+        adventure.getItemPlacementService().place(session.getWorldId(), wItem, target, session.getEpoch());
 
         // Play sound at block position
         String soundValue = serverInfo != null ? serverInfo.get("sound") : null;
@@ -149,8 +156,15 @@ public class DropItemAction implements GameplayAction {
         String title = itemData != null && itemData.getTitle() != null ? itemData.getTitle() : itemId;
         String texture = itemData != null ? itemData.getTexture() : null;
         adventure.getClientService().sendNotification(session, 3, "", "Dropped " + title, texture);
-        log.info("Player {} dropped item {} at ({},{},{})", session.getEntityId(), itemId, targetX, targetY, targetZ);
+        log.info(
+                "Player {} dropped item {} at ({},{},{})",
+                session.getEntityId(),
+                itemId,
+                target.getX(),
+                target.getY(),
+                target.getZ());
 
+        adventure.fireLogicEffect(session, serverInfo, Map.of(LOGIC_ITEM, itemId));
         return true;
     }
 

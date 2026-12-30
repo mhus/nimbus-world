@@ -12,7 +12,7 @@ import static org.mockito.Mockito.when;
 import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.Vector3Int;
-import de.mhus.nimbus.world.shared.layer.DropPlaceService.Location;
+import de.mhus.nimbus.world.shared.gameplay.DropLocation;
 import de.mhus.nimbus.world.shared.layer.ItemEditService.ItemPlace;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
 import de.mhus.nimbus.world.shared.layer.VisibleBlockService.Change;
@@ -138,7 +138,7 @@ class ItemPlacesTest {
                 .thenReturn(place(below));
 
         assertThatThrownBy(() -> dropPlaces.set(
-                        WORLD, List.of(below), new DropPlaceService.Options(Location.TOP, null, null, null), null))
+                        WORLD, List.of(below), new DropPlaceService.Options(DropLocation.TOP, null, null, null), null))
                 .hasMessageContaining("Block table is where the item would lie: 1,5,3");
     }
 

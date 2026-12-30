@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.mcp.tools;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.dto.ItemPlaceRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.PositionRequest;
+import de.mhus.nimbus.world.shared.gameplay.DropLocation;
 import de.mhus.nimbus.world.shared.layer.DropPlaceService;
 import de.mhus.nimbus.world.shared.layer.ItemEditService;
 import de.mhus.nimbus.world.shared.layer.ItemEditService.ItemPlace;
@@ -80,14 +81,17 @@ public class ItemPlaceTools implements McpToolBean {
             @ToolParam(description = WORLD) String worldId,
             List<PositionRequest> positions,
             @ToolParam(description = "Where the item lies next to the block, default TOP", required = false)
-                    DropPlaceService.Location location,
+                    DropLocation location,
             @ToolParam(
                             description =
                                     "Only items with this value in their parameter 'category' can be dropped, default all",
                             required = false)
                     String category,
             @ToolParam(description = "Path of the sound, default is a dropping item", required = false) String sound,
-            @ToolParam(description = "More parameters: condition, logic", required = false)
+            @ToolParam(
+                            description =
+                                    "More parameters: condition, logic, e.g. \"state.shrine.west = '{item}'\". {item} is the name of the dropped item, and empty when it is taken away again",
+                            required = false)
                     Map<String, String> serverInfo,
             @ToolParam(description = "Epoch of the draft", required = false) Integer epoch) {
         return dropPlaceService.set(

@@ -113,6 +113,8 @@ public class AdventureGameplay extends BasicGameplay {
 
     private final PlaceTriggerHandler placeTriggerHandler = new PlaceTriggerHandler(this);
 
+    private final DropItemAction dropItemAction = new DropItemAction(this);
+
     @Getter
     private final SerializationHandler serializationHandler = new SerializationHandler(this);
 
@@ -125,7 +127,7 @@ public class AdventureGameplay extends BasicGameplay {
         actions.put("increase.exp", new IncreaseExpAction(this));
         actions.put("increase.skill", new IncreaseSkillAction(this));
         actions.put("dialog", new DialogAction(this));
-        actions.put("drop.item", new DropItemAction(this));
+        actions.put(DropItemAction.NAME, dropItemAction);
         actions.put("buff", new BuffAction(this));
         actions.put("revive", new ReviveAction(this));
     }
@@ -419,6 +421,7 @@ public class AdventureGameplay extends BasicGameplay {
         String texture = itemRef.getTexture();
         clientService.sendNotification(session, 3, "", "+ " + amount + " " + title, texture);
         fireLogicEffect(session, collectInfo, Map.of());
+        dropItemAction.onItemTaken(session, x, y, z);
         log.info("Player {} collected item {} x{} at ({},{},{})", session.getEntityId(), itemName, amount, x, y, z);
     }
 
