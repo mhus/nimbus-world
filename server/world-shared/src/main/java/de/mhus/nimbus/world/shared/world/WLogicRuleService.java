@@ -14,7 +14,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Service for managing WLogicRule entities.
- * Auto-computes the {@code affected} field from spelCondition and effects on save.
+ * Auto-computes the {@code affected} field from spelCondition on save.
  */
 @Service
 @RequiredArgsConstructor
@@ -56,9 +56,6 @@ public class WLogicRuleService {
 
     /**
      * Save a rule with auto-computed affected flags.
-     * The affected field is derived from:
-     * 1. Flag names referenced in spelCondition (e.g. "flags.hasKey" → "hasKey")
-     * 2. Flag names produced by effects (e.g. state_update parameters)
      */
     public WLogicRule save(WLogicRule rule) {
         rule.setAffected(computeAffected(rule));
@@ -157,44 +154,11 @@ public class WLogicRuleService {
     }
 
     /**
-     * Compute the affected flag list from condition and effects.
-     * All flag names are fully qualified: "package.name".
-     * Unqualified references are resolved using the rule's rulePackage.
+     * The states that trigger the rule: those of its condition as "package.name". States that are only changed by its
+     * effects do not count, otherwise the rule would trigger itself and execute its effects twice.
      */
-    List<String> computeAffected(WLogicRule rule) {
-        String pkg = LogicStateExpression.packageOf(rule);
-        Set<String> affected = new LinkedHashSet<>();
-
-        // 1. Extract state keys from spelCondition
-        affected.addAll(LogicStateExpression.keysOf(rule.getSpelCondition(), pkg));
-
-        // 2. Extract output flags from effects
-        if (rule.getEffects() != null) {
-            for (LogicEffect effect : rule.getEffects()) {
-                affected.addAll(extractOutputFlags(effect, pkg));
-            }
-        }
-
-        return new ArrayList<>(affected);
-    }
-
-    /**
-     * Extract output flag names from an effect definition.
-     * Keys without "." are resolved with the rule's package.
-     * - state_update: parameter keys are the output flag names
-     * - block_status: no logic flag output
-     */
-    static Set<String> extractOutputFlags(LogicEffect effect, String rulePackage) {
-        Set<String> flags = new LinkedHashSet<>();
-        if (effect == null || effect.getType() == null) return flags;
-
-        if ("state_update".equals(effect.getType()) && effect.getParameters() != null) {
-            for (String key : effect.handlerParameters().keySet()) {
-                flags.add(LogicStateExpression.qualifyKey(key, rulePackage));
-            }
-        }
-
-        return flags;
+    static List<String> computeAffected(WLogicRule rule) {
+        return List.copyOf(LogicStateExpression.keysOf(rule.getSpelCondition(), LogicStateExpression.packageOf(rule)));
     }
 
     // ==================== EPOCH MANAGEMENT (data ownership) ====================
