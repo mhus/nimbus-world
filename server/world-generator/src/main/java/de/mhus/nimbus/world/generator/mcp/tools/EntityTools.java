@@ -175,7 +175,10 @@ public class EntityTools implements McpToolBean {
             @ToolParam(description = "Position Z coordinate", required = false) Double posZ,
             @ToolParam(description = "Movement radius around position (blocks)", required = false) Double radius,
             @ToolParam(description = "Movement speed (blocks per second)", required = false) Double speed,
-            @ToolParam(description = "Behavior model identifier (e.g. 'PreyAnimalBehavior')", required = false)
+            @ToolParam(
+                            description =
+                                    "Behavior: PreyAnimalBehavior (default, roams), WaterAnimalBehavior or StandingBehavior (stays at its position, server parameter stand_yaw is its direction: 0 north, 90 east)",
+                            required = false)
                     String behaviorModel,
             @ToolParam(
                             description = "Server-side parameters as key-value pairs for gameplay configuration",
@@ -316,6 +319,8 @@ public class EntityTools implements McpToolBean {
             if (enabled != null) entity.setEnabled(enabled);
             if (posX != null && posY != null && posZ != null) {
                 entity.setPosition(TypeUtil.vector3(posX.floatValue(), posY.floatValue(), posZ.floatValue()));
+                // Otherwise it would go back to the old place
+                entity.setMiddlePoint(TypeUtil.vector3(posX.floatValue(), posY.floatValue(), posZ.floatValue()));
             }
             if (radius != null) {
                 if (entity.getServer() == null) entity.setServer(new HashMap<>());
