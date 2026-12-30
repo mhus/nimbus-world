@@ -3,6 +3,8 @@ package de.mhus.nimbus.world.player.ws.redis;
 import de.mhus.nimbus.generated.network.messages.ChunkDataTransferObject;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.player.ws.ChunkSenderService;
+import de.mhus.nimbus.world.player.ws.ChunkSenderService.ChunkCoord;
 import de.mhus.nimbus.world.player.ws.SessionManager;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WChunkService;
@@ -12,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
@@ -44,6 +47,7 @@ public class ChunkUpdateBroadcastListener {
     private final WorldRedisMessagingService redisMessaging;
     private final SessionManager sessionManager;
     private final WChunkService chunkService;
+    private final ChunkSenderService chunkSender;
     private final ObjectMapper objectMapper;
 
     // Track which worlds are already subscribed
@@ -151,6 +155,13 @@ public class ChunkUpdateBroadcastListener {
                     continue;
                 }
 
+                if (session.isEditActor()) {
+                    // Editors also see the drafts of the chunk, the stored chunk alone would hide them
+                    sendWithDrafts(session, new ChunkCoord(cx, cz));
+                    sent++;
+                    continue;
+                }
+
                 ChunkDataTransferObject dto = dtoByEpoch.computeIfAbsent(epoch, ep -> {
                     var chunkEntityOpt = chunkService.find(wid, chunkKey, ep);
                     if (chunkEntityOpt.isEmpty()) {
@@ -190,6 +201,15 @@ public class ChunkUpdateBroadcastListener {
 
         } catch (Exception e) {
             log.error("Failed to handle chunk update from Redis: {}", message, e);
+        }
+    }
+
+    private void sendWithDrafts(PlayerSession session, ChunkCoord chunk) {
+        try {
+            chunkSender.sendChunks(session, List.of(chunk));
+        } catch (RuntimeException e) {
+            // The other sessions still get their update
+            log.error("Failed to send chunk update to editor: cx={}, cz={}", chunk.cx(), chunk.cz(), e);
         }
     }
 

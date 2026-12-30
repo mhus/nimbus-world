@@ -157,6 +157,7 @@ public class FloraGeneratorService {
         Random random = new Random();
         GroundHeights heights = new GroundHeights(layerService, world, groundLayer);
         Growth growth = new Growth(new HashMap<>(), new TreeMap<>());
+        PlantSpacing spacing = new PlantSpacing();
         int floraIndex = 0;
 
         for (Vector2Int flatPos : hexGrid.getFlatPositionSet(world)) {
@@ -170,7 +171,8 @@ public class FloraGeneratorService {
             Map<String, Object> conditionVars = buildFloraConditionContext(
                     heightInfo, category, waterDepth, flatPos.getX(), flatPos.getZ(), seaLevel, random, hexContext);
 
-            FloraPlantDefinition plant = selectPlant(floraDef, waterDepth, category, random, conditionVars);
+            FloraPlantDefinition plant =
+                    selectPlant(floraDef, waterDepth, category, random, conditionVars, spacing, flatPos);
             if (plant == null) continue;
 
             // Enrich plant parameters with hex grid context for model building
@@ -186,7 +188,7 @@ public class FloraGeneratorService {
 
             String group = PlantGroup.generated(hexQ, hexR, plant.getName(), floraIndex);
             floraIndex++;
-            growCluster(world, floraLayer, plant, flatPos, category, heights, seaLevel, random, group, growth);
+            growCluster(world, floraLayer, plant, flatPos, category, heights, seaLevel, random, group, spacing, growth);
         }
         return growth;
     }
@@ -236,7 +238,7 @@ public class FloraGeneratorService {
 
     /**
      * Select a plant from the flora type definition that fits the position constraints
-     * and whose optional when-condition evaluates to true.
+     * and the distance to the plants around, and whose optional when-condition evaluates to true.
      * Uses weight-based random selection among all fitting candidates.
      */
     private FloraPlantDefinition selectPlant(
@@ -244,13 +246,16 @@ public class FloraGeneratorService {
             int waterDepth,
             FloraCategory category,
             Random random,
-            Map<String, Object> conditionVars) {
+            Map<String, Object> conditionVars,
+            PlantSpacing spacing,
+            Vector2Int place) {
         List<FloraPlantDefinition> candidates = new ArrayList<>();
         double totalWeight = 0;
 
         for (FloraPlantDefinition plant : floraDef.getPlants()) {
             FloraConstraints constraints = plant.toConstraints();
             if (!constraints.fitsPosition(waterDepth, category)) continue;
+            if (!spacing.hasRoom(plant, place.getX(), place.getZ())) continue;
             if (Strings.isNotBlank(plant.getWhen())) {
                 if (!ConditionEvaluator.evaluate(plant.getWhen(), conditionVars)) continue;
             }
@@ -323,8 +328,10 @@ public class FloraGeneratorService {
             Integer seaLevel,
             Random random,
             String group,
+            PlantSpacing spacing,
             Growth growth) {
         growPlant(world, floraLayer, plant, center.getX(), center.getZ(), heights, group, growth);
+        spacing.add(plant, center.getX(), center.getZ());
         int count = plant.getClusterCount() == null ? 1 : plant.getClusterCount();
         int spread = plant.getClusterSpread();
         for (int i = 1; i < count; i++) {
@@ -339,8 +346,9 @@ public class FloraGeneratorService {
                 continue;
             }
             LayerBlock ground = heights.findBlock(x, height.groundLevel(), z);
-            if (ground != null && fitsGround(plant, ground, clusterCategory)) {
+            if (ground != null && fitsGround(plant, ground, clusterCategory) && spacing.hasRoom(plant, x, z)) {
                 growPlant(world, floraLayer, plant, x, z, heights, group, growth);
+                spacing.add(plant, x, z);
             }
         }
     }

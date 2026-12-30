@@ -56,6 +56,12 @@ public class FloraPlantDefinition {
     @Builder.Default
     private int clusterSpread = 2;
 
+    /**
+     * Distance in blocks between two plants of this kind in a generated biome, null if they may touch. Different plants
+     * keep the mean of both.
+     */
+    private Double spacing;
+
     /** SpEL condition expression evaluated against placement context (e.g. "groundLevel > 50") */
     private String when;
 

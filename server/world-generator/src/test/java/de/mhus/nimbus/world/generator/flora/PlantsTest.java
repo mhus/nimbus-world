@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.HexGrid;
@@ -199,6 +200,48 @@ class PlantsTest {
                 .contains("r:palm", "r:hand", "r:neighbor", "r:crown", "r:bush")
                 .doesNotContain("r:old");
         assertThat(blocks()).extracting(block -> block.getBlock().getPosition()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void treesKeepTheirDistanceAndLeaveTheRestToOthers() throws Exception {
+        when(anythingService.findByWorldIdAndCollectionAndName(anyString(), eq("flora"), eq("coast")))
+                .thenReturn(Optional.of(flora(
+                        "coast",
+                        spaced("oak", 9.0),
+                        spaced("birch", 5.0),
+                        plant("grass").blocks(List.of("r:grass")).land(true).build())));
+
+        var result = generator.generateFlora(WORLD, 0, 0, false);
+
+        assertThat(result.plants()).containsKeys("oak", "birch", "grass");
+        List<LayerBlock> trees = blocks().stream()
+                .filter(block -> !block.getBlock().getBlockTypeId().equals("r:grass"))
+                .toList();
+        for (LayerBlock first : trees) {
+            for (LayerBlock second : trees) {
+                if (first != second) {
+                    assertThat(distance(first, second)).isGreaterThanOrEqualTo((spacing(first) + spacing(second)) / 2);
+                }
+            }
+        }
+    }
+
+    private static FloraPlantDefinition spaced(String name, double spacing) {
+        return plant(name)
+                .blocks(List.of("r:" + name))
+                .land(true)
+                .spacing(spacing)
+                .build();
+    }
+
+    private static double spacing(LayerBlock block) {
+        return block.getBlock().getBlockTypeId().equals("r:oak") ? 9 : 5;
+    }
+
+    private static double distance(LayerBlock first, LayerBlock second) {
+        Vector3Int from = first.getBlock().getPosition();
+        Vector3Int to = second.getBlock().getPosition();
+        return Math.hypot(from.getX() - to.getX(), from.getZ() - to.getZ());
     }
 
     @Test
