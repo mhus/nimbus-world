@@ -129,6 +129,11 @@ public class AdventureGameplay extends BasicGameplay {
         return conditionHandler.canUseBlock(session, x, y, z, serverInfo);
     }
 
+    @Override
+    protected boolean checkLogicCondition(PlayerSession session, Map<String, String> serverInfo) {
+        return conditionHandler.isPlayerCondition(serverInfo) || super.checkLogicCondition(session, serverInfo);
+    }
+
     // --- Session lifecycle delegation ---
 
     @Override
@@ -372,6 +377,11 @@ public class AdventureGameplay extends BasicGameplay {
 
         String itemName = itemRef.getName();
         int amount = Math.max(1, itemRef.getAmount());
+        WItem wItem = itemService.findByItemId(session.getWorldId(), itemName).orElse(null);
+        Map<String, String> collectInfo = wItem != null && wItem.getServer() != null
+                ? GameplayUtil.extractParams("collect_", wItem.getServer(), null)
+                : Map.of();
+        if (!checkLogicCondition(session, collectInfo)) return;
 
         boolean added = gameplayService.putIntoBackpack(session, itemName, amount);
         if (!added) {
@@ -386,7 +396,6 @@ public class AdventureGameplay extends BasicGameplay {
 
         // Play sound at item position
         String soundValue = null;
-        WItem wItem = itemService.findByItemId(session.getWorldId(), itemName).orElse(null);
         if (wItem != null && wItem.getServer() != null) {
             soundValue = wItem.getServer().get("sound_collect");
         }
@@ -400,6 +409,7 @@ public class AdventureGameplay extends BasicGameplay {
         String title = itemRef.getTitle() != null ? itemRef.getTitle() : itemName;
         String texture = itemRef.getTexture();
         clientService.sendNotification(session, 3, "", "+ " + amount + " " + title, texture);
+        fireLogicEffect(session, collectInfo, Map.of());
         log.info("Player {} collected item {} x{} at ({},{},{})", session.getEntityId(), itemName, amount, x, y, z);
     }
 

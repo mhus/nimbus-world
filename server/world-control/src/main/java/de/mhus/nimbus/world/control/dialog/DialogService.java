@@ -226,7 +226,7 @@ public class DialogService {
             // Update memory with new situation
             ensurePlayerMemory(ctx);
             progressService.setProgressDataValue(
-                    ctx.getPlayerMemoryProgress().getId(), "lastSituation", primary.name());
+                    ctx.getPlayerMemoryProgress().getProgressId(), "lastSituation", primary.name());
             ctx.getPlayerMemory().put("lastSituation", primary.name());
         }
 
@@ -335,7 +335,10 @@ public class DialogService {
             throw new DialogException("Target node not found: " + nextNodeId);
         }
 
-        effectExecutor.executeAll(targetNode.effects(), ctx);
+        if (!effectExecutor.executeAll(targetNode.effects(), ctx)) {
+            // What the node tells did not happen, e.g. somebody else was faster
+            return evaluateNode(ctx, currentNodeId);
+        }
 
         // Update lease
         leaseService.setLeaseDataValue(ctx.getDialogLease().getLeaseId(), "currentNode", nextNodeId);

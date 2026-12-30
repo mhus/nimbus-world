@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.control.dialog;
 
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Condition;
 import de.mhus.nimbus.world.shared.world.LogicConditionService;
+import de.mhus.nimbus.world.shared.world.LogicStateExpression;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -17,7 +18,8 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class DialogConditionEvaluator {
 
-    private static final String LOGIC_PACKAGE = "dialog";
+    /** Package of flags that have none */
+    public static final String LOGIC_PACKAGE = "dialog";
 
     private final LogicConditionService logicConditionService;
 
@@ -66,7 +68,9 @@ public class DialogConditionEvaluator {
         boolean negated = flag.startsWith("!");
         String cleanFlag = negated ? flag.substring(1) : flag;
 
-        String spel = "state." + LOGIC_PACKAGE + "." + cleanFlag + " == true";
+        Object expected = condition.equals() != null ? condition.equals() : Boolean.TRUE;
+        String spel = "state." + LogicStateExpression.qualifyKey(cleanFlag, LOGIC_PACKAGE) + " == "
+                + LogicStateExpression.literal(expected);
         boolean result = logicConditionService.checkCondition(ctx.getWorldId(), spel);
 
         return negated ? !result : result;

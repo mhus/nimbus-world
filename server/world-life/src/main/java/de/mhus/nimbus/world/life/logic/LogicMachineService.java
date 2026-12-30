@@ -56,6 +56,7 @@ public class LogicMachineService {
     private final WorldRedisLockService lockService;
     private final WWorldInstanceService worldInstanceService;
     private final LogicMetricsService metricsService;
+    private final QuestAnnouncer questAnnouncer;
 
     @Value("${logic.machine.max-execution-depth:10}")
     private int maxExecutionDepth;
@@ -76,12 +77,24 @@ public class LogicMachineService {
      * Process a LogicEvent synchronously. Events of the same world are processed one after the other.
      */
     public void processEvent(LogicEvent event) {
-        String worldId = event.getWorldId();
         try {
-            scheduleDelayedEffects(worldId, event.getSource(), inLock(worldId, () -> doProcessEvent(event)));
+            applyEvent(event);
         } catch (Exception e) {
-            log.error("Logic Machine: error processing event for worldId={}: {}", worldId, e.getMessage(), e);
+            log.error(
+                    "Logic Machine: error processing event for worldId={}: {}", event.getWorldId(), e.getMessage(), e);
         }
+    }
+
+    /**
+     * Like {@link #processEvent}, for callers that need to know what happened.
+     *
+     * @return states the event itself has changed, without those of the rules that followed
+     */
+    public Set<String> applyEvent(LogicEvent event) {
+        String worldId = event.getWorldId();
+        Set<String> changedFlags = new HashSet<>();
+        scheduleDelayedEffects(worldId, event.getSource(), inLock(worldId, () -> doProcessEvent(event, changedFlags)));
+        return changedFlags;
     }
 
     /**
@@ -113,7 +126,6 @@ public class LogicMachineService {
             Set<String> changedFlags = effects.apply(context);
             if (!changedFlags.isEmpty()) {
                 saveFlags(worldId, flags);
-                flags.clearChanges();
                 cascadeRules(worldId, changedFlags, flags, context, resolveEpoch(worldId), 0);
             }
             return context.getDelayedEffects();
@@ -146,7 +158,7 @@ public class LogicMachineService {
     /**
      * Process event inside lock. Returns delayed effects to be scheduled after lock release.
      */
-    private List<LogicContext.DelayedEffect> doProcessEvent(LogicEvent event) {
+    private List<LogicContext.DelayedEffect> doProcessEvent(LogicEvent event, Set<String> changedFlags) {
         String worldId = event.getWorldId();
         LogicStateMap flags = loadFlags(worldId);
 
@@ -165,7 +177,7 @@ public class LogicMachineService {
             }
         }
 
-        Set<String> changedFlags = new HashSet<>(flags.getChangedKeys());
+        changedFlags.addAll(flags.getChangedKeys());
 
         if (changedFlags.isEmpty()) {
             log.debug("Logic Machine: no flags changed for worldId={}", worldId);
@@ -174,7 +186,6 @@ public class LogicMachineService {
 
         // Persist changed flags
         saveFlags(worldId, flags);
-        flags.clearChanges();
 
         log.debug("Logic Machine: flags changed: {} for worldId={}", changedFlags, worldId);
 
@@ -262,7 +273,6 @@ public class LogicMachineService {
         // Track changes from effects in the flag map and persist
         if (!newChangedFlags.isEmpty()) {
             saveFlags(worldId, flags);
-            flags.clearChanges();
 
             // Auto-create flag definitions for new flags
             autoCreateFlagDefinitions(worldId, newChangedFlags);
@@ -346,10 +356,12 @@ public class LogicMachineService {
     }
 
     /**
-     * Persist the current flag state to WProgress.
+     * Persist the current flag state to WProgress and show the quests that depend on the changes.
      */
     private void saveFlags(String worldId, LogicStateMap flags) {
         progressService.save(worldId, LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null, flags.toProgressData());
+        questAnnouncer.announce(worldId, Set.copyOf(flags.getChangedKeys()));
+        flags.clearChanges();
     }
 
     /**

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
 public class GiveItemEffectHandler implements DialogEffectHandler {
 
     private final RCharacterService characterService;
+    private final ItemNotifier itemNotifier;
 
     @Override
     public String getEffectType() {
@@ -29,6 +30,7 @@ public class GiveItemEffectHandler implements DialogEffectHandler {
         int count = effect.count() != null ? effect.count() : 1;
         boolean success = characterService.addBackpackItem(ctx.getCharacter().getId(), effect.item(), count);
         if (success) {
+            itemNotifier.notifyChange(ctx, effect.item(), count);
             log.debug(
                     "Gave {} x{} to character {}",
                     effect.item(),

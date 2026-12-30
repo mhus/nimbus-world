@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.control.dialog.effects;
 import de.mhus.nimbus.world.control.dialog.DialogContext;
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Effect;
 import de.mhus.nimbus.world.control.dialog.DialogEffectHandler;
+import de.mhus.nimbus.world.control.dialog.DialogEffectRefusedException;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -14,6 +15,7 @@ import org.springframework.stereotype.Component;
 public class TakeItemEffectHandler implements DialogEffectHandler {
 
     private final RCharacterService characterService;
+    private final ItemNotifier itemNotifier;
 
     @Override
     public String getEffectType() {
@@ -23,22 +25,15 @@ public class TakeItemEffectHandler implements DialogEffectHandler {
     @Override
     public void execute(Effect effect, DialogContext ctx) {
         if (ctx.getCharacter() == null) {
-            log.warn("Cannot take item: no character in context");
-            return;
+            throw new DialogEffectRefusedException("no character in context");
         }
         int count = effect.count() != null ? effect.count() : 1;
-        boolean success = characterService.removeBackpackItem(ctx.getCharacter().getId(), effect.item(), count);
-        if (success) {
-            log.debug(
-                    "Took {} x{} from character {}",
-                    effect.item(),
-                    count,
-                    ctx.getCharacter().getId());
-        } else {
-            log.warn(
-                    "Failed to take item {} from character {}",
-                    effect.item(),
-                    ctx.getCharacter().getId());
+        String characterId = ctx.getCharacter().getId();
+        if (!characterService.removeBackpackItem(characterId, effect.item(), count)) {
+            throw new DialogEffectRefusedException(
+                    "character " + characterId + " does not have " + count + " " + effect.item());
         }
+        itemNotifier.notifyChange(ctx, effect.item(), -count);
+        log.debug("Took {} x{} from character {}", effect.item(), count, characterId);
     }
 }

@@ -41,6 +41,8 @@ public final class DialogDtos {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DialogNode(
+            // fixed text, otherwise the prompt is used to generate one
+            String text,
             String textPrompt,
             List<String> cacheKeys,
             Boolean freeTextAllowed,
@@ -89,8 +91,9 @@ public final class DialogDtos {
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Effect(
             String type,
-            // setLogic
+            // setLogic, from: only if this is the current value
             String flag,
+            Object from,
             Object value,
             // giveItem, takeItem
             String item,

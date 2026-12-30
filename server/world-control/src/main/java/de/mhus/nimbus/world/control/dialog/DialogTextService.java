@@ -39,6 +39,9 @@ public class DialogTextService {
      * @return the resolved text, or textPrompt as fallback
      */
     public String resolveText(DialogNode node, DialogContext ctx, String language) {
+        if (node.text() != null && !node.text().isBlank()) {
+            return replacePlaceholders(node.text(), ctx);
+        }
         if (node.textPrompt() == null || node.textPrompt().isBlank()) {
             return "";
         }

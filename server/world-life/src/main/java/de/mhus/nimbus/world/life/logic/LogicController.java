@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.life.logic;
 
 import java.util.Map;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
@@ -29,6 +30,17 @@ public class LogicController {
         log.debug("Received logic event: worldId={}, source={}", event.getWorldId(), event.getSource());
         logicMachineService.processEventAsync(event);
         return ResponseEntity.accepted().build();
+    }
+
+    /**
+     * Process a LogicEvent and wait for it.
+     *
+     * @return states the event itself has changed
+     */
+    @PostMapping("/apply")
+    public ResponseEntity<Set<String>> applyEvent(@RequestBody LogicEvent event) {
+        log.debug("Received logic event to apply: worldId={}, source={}", event.getWorldId(), event.getSource());
+        return ResponseEntity.ok(logicMachineService.applyEvent(event));
     }
 
     /**

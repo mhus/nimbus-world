@@ -47,6 +47,9 @@ public class DialogContext {
     // IDs
     private String worldId;
     private String playerId;
+    /** Player session the dialog belongs to. */
+    private String sessionId;
+
     private String characterId;
 
     // Active situation (set by selectSituation)

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -60,6 +61,9 @@ class LogicMachineServiceTest {
     private LogicMetricsService metricsService;
 
     @Mock
+    private QuestAnnouncer questAnnouncer;
+
+    @Mock
     private LogicEffectHandler blockHandler;
 
     private final List<WLogicRule> rules = new ArrayList<>();
@@ -81,7 +85,8 @@ class LogicMachineServiceTest {
                 new LogicSpelService(),
                 lockService,
                 instanceService,
-                metricsService);
+                metricsService,
+                questAnnouncer);
         ReflectionTestUtils.setField(service, "maxExecutionDepth", 10);
 
         lenient().when(lockService.acquireGenericLock(anyString(), any())).thenReturn("token");
@@ -160,6 +165,25 @@ class LogicMachineServiceTest {
         fire("state.gate.lever = 'on'");
 
         assertThat(progress).isEqualTo(Map.of("gate", Map.of("lever", "on")));
+    }
+
+    @Test
+    void onlyTheFirstOneTakesAStageOfAQuest() {
+        LogicEvent reward = LogicEvent.builder()
+                .worldId(INSTANCE)
+                .eval(List.of(LogicStateExpression.assignment("key.stage", "found", "done")))
+                .source("test")
+                .build();
+        rule("state.key.stage == 'done'", "state_update", Map.of("open", "true"));
+
+        assertThat(service.applyEvent(reward)).isEmpty();
+        fire("state.key.stage = 'found'");
+        assertThat(service.applyEvent(reward)).containsExactly("key.stage");
+        assertThat(service.applyEvent(reward)).isEmpty();
+
+        assertThat(progress).isEqualTo(Map.of("key", Map.of("stage", "done"), "gate", Map.of("open", true)));
+        verify(questAnnouncer, times(2)).announce(INSTANCE, Set.of("key.stage"));
+        verify(questAnnouncer).announce(INSTANCE, Set.of("gate.open"));
     }
 
     private void fire(String expression) {

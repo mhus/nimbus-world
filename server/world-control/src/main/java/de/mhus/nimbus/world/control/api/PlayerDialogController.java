@@ -56,6 +56,7 @@ public class PlayerDialogController extends BaseEditorController {
 
         try {
             DialogContext ctx = dialogService.loadDialogContext(progressId, worldId, userId, characterId);
+            ctx.setSessionId((String) request.getAttribute(AccessFilterBase.ATTR_SESSION_ID));
 
             if (dialogService.isContinuing(ctx)) {
                 // Restore existing situation and node
@@ -101,6 +102,7 @@ public class PlayerDialogController extends BaseEditorController {
 
         try {
             DialogContext ctx = dialogService.loadDialogContext(body.progressId(), worldId, userId, characterId);
+            ctx.setSessionId((String) request.getAttribute(AccessFilterBase.ATTR_SESSION_ID));
 
             // Restore situation (POST always continues existing dialog)
             dialogService.restoreSituation(ctx);

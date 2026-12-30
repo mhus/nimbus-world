@@ -1,25 +1,31 @@
 package de.mhus.nimbus.world.control.dialog.effects;
 
+import de.mhus.nimbus.world.control.dialog.DialogConditionEvaluator;
 import de.mhus.nimbus.world.control.dialog.DialogContext;
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Effect;
 import de.mhus.nimbus.world.control.dialog.DialogEffectHandler;
-import de.mhus.nimbus.world.shared.world.WProgressService;
-import java.util.HashMap;
-import java.util.Map;
+import de.mhus.nimbus.world.control.dialog.DialogEffectRefusedException;
+import de.mhus.nimbus.world.shared.client.WorldClientService;
+import de.mhus.nimbus.world.shared.world.LogicStateExpression;
+import java.util.List;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+/**
+ * Changes a state of the Logic Machine, its rules follow.
+ *
+ * Usage in playbook: {"type": "setLogic", "flag": "millerkey.stage", "from": "found", "value": "done"}
+ * Without a package the flag belongs to 'dialog', the default value is true. With 'from' the effect is refused if the
+ * state has another value, so what follows happens only once.
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class SetLogicEffectHandler implements DialogEffectHandler {
 
-    private static final String LOGIC_PLAYER_ID = "logic";
-    private static final String LOGIC_FLAG_TYPE = "logic-flag";
-    private static final String LOGIC_PACKAGE = "dialog";
-
-    private final WProgressService progressService;
+    private final WorldClientService worldClientService;
 
     @Override
     public String getEffectType() {
@@ -28,23 +34,23 @@ public class SetLogicEffectHandler implements DialogEffectHandler {
 
     @Override
     public void execute(Effect effect, DialogContext ctx) {
-        String flag = effect.flag();
+        String key = LogicStateExpression.qualifyKey(effect.flag(), DialogConditionEvaluator.LOGIC_PACKAGE);
         Object value = effect.value() != null ? effect.value() : true;
+        String assignment = effect.from() == null
+                ? LogicStateExpression.assignment(key, value)
+                : LogicStateExpression.assignment(key, effect.from(), value);
 
-        var logicProgress = progressService
-                .findByWorldIdAndPlayerIdAndTypeAndQuest(ctx.getWorldId(), LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null)
-                .orElse(null);
-
-        if (logicProgress == null) {
-            Map<String, Object> state = new HashMap<>();
-            Map<String, Object> pkg = new HashMap<>();
-            pkg.put(flag, value);
-            state.put(LOGIC_PACKAGE, pkg);
-            progressService.save(ctx.getWorldId(), LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null, state);
-        } else {
-            progressService.setProgressDataValue(logicProgress.getProgressId(), LOGIC_PACKAGE + "." + flag, value);
+        Set<String> changed;
+        try {
+            changed = worldClientService.applyLogic(
+                    ctx.getWorldId(), List.of(assignment), "dialog:" + ctx.getPlaybookName());
+        } catch (Exception e) {
+            log.error("Could not set logic flag {} in world {}", key, ctx.getWorldId(), e);
+            throw new DialogEffectRefusedException("Logic Machine did not answer: " + e.getMessage());
         }
-
-        log.debug("Set logic flag dialog.{} = {} in world {}", flag, value, ctx.getWorldId());
+        if (effect.from() != null && changed.isEmpty()) {
+            throw new DialogEffectRefusedException(key + " is not " + effect.from());
+        }
+        log.debug("Set logic flag {} = {} in world {}", key, value, ctx.getWorldId());
     }
 }

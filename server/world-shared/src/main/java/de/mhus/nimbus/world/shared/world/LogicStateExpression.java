@@ -90,4 +90,22 @@ public class LogicStateExpression {
             return text;
         }
     }
+
+    /** A value as it is written in an expression. */
+    public static String literal(Object value) {
+        return value instanceof Boolean || value instanceof Number || value == null
+                ? String.valueOf(value)
+                : "'" + value.toString().replace("'", "''") + "'";
+    }
+
+    /** Assignment of a value to a qualified key. */
+    public static String assignment(String key, Object value) {
+        return "state." + key + " = " + literal(value);
+    }
+
+    /** Assignment that changes a qualified key only if it still has the expected value. */
+    public static String assignment(String key, Object expected, Object value) {
+        return "state.%s = (state.%s == %s ? %s : state.%s)"
+                .formatted(key, key, literal(expected), literal(value), key);
+    }
 }

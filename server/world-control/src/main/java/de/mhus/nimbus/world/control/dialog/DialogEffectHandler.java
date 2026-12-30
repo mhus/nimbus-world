@@ -15,6 +15,8 @@ public interface DialogEffectHandler {
 
     /**
      * Execute the effect.
+     *
+     * @throws DialogEffectRefusedException if it is not possible and the following effects must not be executed
      */
     void execute(Effect effect, DialogContext ctx);
 }

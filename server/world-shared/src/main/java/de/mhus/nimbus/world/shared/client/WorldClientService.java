@@ -362,24 +362,10 @@ public class WorldClientService {
         CompletableFuture.runAsync(
                 () -> {
                     try {
-                        String baseUrl = properties.getLifeBaseUrl();
-                        String url = baseUrl + "/life/logic/event";
-
-                        Map<String, Object> requestBody = Map.of(
-                                "worldId", worldId,
-                                "eval", eval,
-                                "source", source != null ? source : "");
-
-                        HttpHeaders headers = new HttpHeaders();
-                        headers.set("Content-Type", "application/json");
-                        String bearerToken = accessService.getWorldToken();
-                        if (!Strings.isBlank(bearerToken)) {
-                            headers.set("Authorization", "Bearer " + bearerToken);
-                        }
-
-                        HttpEntity<Map<String, Object>> httpEntity = new HttpEntity<>(requestBody, headers);
-
-                        restTemplate.postForEntity(URI.create(url), httpEntity, Void.class);
+                        restTemplate.postForEntity(
+                                URI.create(properties.getLifeBaseUrl() + "/life/logic/event"),
+                                logicRequest(worldId, eval, source),
+                                Void.class);
 
                         log.debug("LogicEvent sent: worldId={}, eval={}, source={}", worldId, eval, source);
                     } catch (Exception e) {
@@ -391,5 +377,34 @@ public class WorldClientService {
                     }
                 },
                 restExecutor);
+    }
+
+    /**
+     * Change states of the Logic Machine and wait for it. Rules that depend on them are executed too.
+     *
+     * @param worldId full world ID (includes instance)
+     * @param eval    list of SpEL assignment expressions
+     * @param source  event source for debugging
+     * @return qualified names of the states the expressions have changed
+     */
+    public Set<String> applyLogic(String worldId, List<String> eval, String source) {
+        String[] changed = restTemplate
+                .postForEntity(
+                        URI.create(properties.getLifeBaseUrl() + "/life/logic/apply"),
+                        logicRequest(worldId, eval, source),
+                        String[].class)
+                .getBody();
+        return changed == null ? Set.of() : Set.of(changed);
+    }
+
+    private HttpEntity<Map<String, Object>> logicRequest(String worldId, List<String> eval, String source) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Content-Type", "application/json");
+        String bearerToken = accessService.getWorldToken();
+        if (!Strings.isBlank(bearerToken)) {
+            headers.set("Authorization", "Bearer " + bearerToken);
+        }
+        return new HttpEntity<>(
+                Map.of("worldId", worldId, "eval", eval, "source", source != null ? source : ""), headers);
     }
 }

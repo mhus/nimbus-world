@@ -42,13 +42,22 @@ public class DialogEffectExecutor {
     }
 
     /**
-     * Execute all effects in order.
+     * Execute all effects in order. A refused effect ends it, so a reward has to follow what it is for.
+     *
+     * @return false if an effect was refused
      */
-    public void executeAll(List<Effect> effects, DialogContext ctx) {
-        if (effects == null || effects.isEmpty()) return;
+    public boolean executeAll(List<Effect> effects, DialogContext ctx) {
+        if (effects == null || effects.isEmpty()) return true;
         for (Effect effect : effects) {
             try {
                 execute(effect, ctx);
+            } catch (DialogEffectRefusedException e) {
+                log.info(
+                        "Dialog effect {} refused in playbook={}: {}",
+                        effect.type(),
+                        ctx.getPlaybookName(),
+                        e.getMessage());
+                return false;
             } catch (Exception e) {
                 log.error(
                         "Failed to execute effect type={} in dialog playbook={}: {}",
@@ -58,6 +67,7 @@ public class DialogEffectExecutor {
                         e);
             }
         }
+        return true;
     }
 
     /**

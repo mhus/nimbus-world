@@ -109,7 +109,7 @@ public class DialogFreeTextService {
             // Check if intent matched
             if (aiResponse.matchedIntent() != null
                     && !aiResponse.matchedIntent().isBlank()) {
-                return handleIntentMatch(ctx, currentNode, aiResponse);
+                return handleIntentMatch(ctx, currentNode, currentNodeId, aiResponse);
             }
 
             // No intent match: stay on current node, return AI text with same options
@@ -255,7 +255,7 @@ public class DialogFreeTextService {
     // --- Intent matching ---
 
     private DialogNodeResponse handleIntentMatch(
-            DialogContext ctx, DialogNode currentNode, FreeTextAiResponse aiResponse) {
+            DialogContext ctx, DialogNode currentNode, String currentNodeId, FreeTextAiResponse aiResponse) {
         String matchedIntent = aiResponse.matchedIntent();
 
         // Find the option with matching intent
@@ -282,8 +282,8 @@ public class DialogFreeTextService {
 
                 // Execute target node effects
                 DialogNode targetNode = ctx.getActiveSituation().nodes().get(opt.next());
-                if (targetNode != null) {
-                    effectExecutor.executeAll(targetNode.effects(), ctx);
+                if (targetNode != null && !effectExecutor.executeAll(targetNode.effects(), ctx)) {
+                    return dialogService.evaluateNode(ctx, currentNodeId);
                 }
 
                 leaseService.setLeaseDataValue(ctx.getDialogLease().getLeaseId(), "currentNode", opt.next());

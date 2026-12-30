@@ -5,7 +5,7 @@
  * - System (bottom-left): Info, errors, command results (auto-hide 5s, max 5)
  * - Chat (bottom-right): Chat messages (no auto-hide, max 5, clearable)
  * - Overlay (center): Big messages (auto-hide 2s, max 1)
- * - Quest (top-right): Quest info (no auto-hide, max 2)
+ * - Quest (top-right): Name and target of quests (no auto-hide, max 3 quests)
  */
 
 import { getLogger, ExceptionHandler, i18n, i18nMeta, type TeamMember } from '@nimbus/shared';
@@ -13,11 +13,11 @@ import type { AppContext } from '../AppContext';
 import { StackName, type Modifier } from './ModifierService';
 import type {
   Notification,
-  NotificationType,
   NotificationAreaConfig,
 } from '../types/Notification';
 import {
   NotificationArea,
+  NotificationType,
   NOTIFICATION_AREA_CONFIGS,
   NOTIFICATION_TYPE_TO_AREA,
   NOTIFICATION_TYPE_STYLES,
@@ -398,19 +398,30 @@ export class NotificationService {
   }
 
   /**
+   * Show these quests instead of the ones shown so far
+   */
+  showQuests(quests: Array<{ title: string; target: string }>): void {
+    this.clearArea(NotificationArea.QUEST);
+    for (const quest of quests) {
+      this.newNotification(NotificationType.QUEST_NAME, null, quest.title);
+      this.newNotification(NotificationType.QUEST_TARGET, null, quest.target);
+    }
+  }
+
+  /**
+   * Remove all notifications of an area
+   */
+  private clearArea(area: NotificationArea): void {
+    // A copy, because removing an element also takes it out of the storage
+    [...this.notifications.get(area)!].forEach((notification) => this.removeNotificationElement(notification));
+  }
+
+  /**
    * Clear all chat notifications
    */
   clearChatNotifications(): void {
     try {
-      const chatNotifications = this.notifications.get(NotificationArea.CHAT)!;
-
-      // Remove all chat notification elements
-      chatNotifications.forEach((notification) => {
-        this.removeNotificationElement(notification);
-      });
-
-      // Clear storage
-      chatNotifications.length = 0;
+      this.clearArea(NotificationArea.CHAT);
 
       logger.debug('Chat notifications cleared');
     } catch (error) {

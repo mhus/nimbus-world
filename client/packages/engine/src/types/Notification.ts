@@ -86,7 +86,7 @@ export const NOTIFICATION_AREA_CONFIGS: Record<
   },
   [NotificationArea.QUEST]: {
     area: NotificationArea.QUEST,
-    maxCount: 2,
+    maxCount: 6, // Name and target of three quests
     autoHideMs: null,
     position: 'top-right',
   },
