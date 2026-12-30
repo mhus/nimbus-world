@@ -40,6 +40,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -206,7 +208,13 @@ class AnimalsTest {
             assertThat(animal.getPosition().getY()).isEqualTo(sea ? 62 : ground);
             assertThat(distance(animal)).isLessThan(8);
         });
-        assertThat(entities).extracting(WEntity::getPosition).doesNotHaveDuplicates();
+        // Two herds may meet at the same place
+        assertThat(entities.stream()
+                        .collect(
+                                Collectors.groupingBy(animal -> StringUtils.substringBeforeLast(animal.getName(), "_")))
+                        .values())
+                .allSatisfy(herd ->
+                        assertThat(herd).extracting(WEntity::getPosition).doesNotHaveDuplicates());
         verify(messagingService).publish(eq(WORLD), eq("entities.changed"), contains("gf_0_0_deer_0_"));
     }
 
