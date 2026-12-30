@@ -225,6 +225,24 @@ class ModelUndoIntegrationTest {
     }
 
     @Test
+    void theCommitCreatesAModelThatWasBuiltFromSingleBlocks() {
+        service.editBlocks(WORLD, LAYER, "well", true, List.of(wall(2, 5, 2), wall(4, 5, 2)), List.of(), null);
+        service.editBlocks(
+                WORLD, LAYER, "well", false, List.of(wall(3, 7, 2)), List.of(new BlockPosition(4, 5, 2)), null);
+        assertThat(service.listModels(WORLD, LAYER)).isEmpty();
+
+        commit();
+
+        assertThat(service.listModels(WORLD, LAYER).getFirst().name()).isEqualTo("well");
+        assertThat(chunks()).containsExactly("0:0");
+        assertThat(service.move(WORLD, LAYER, "well", null, null, null, 0).bounds())
+                .isEqualTo(new Bounds(2, 5, 2, 3, 7, 2));
+        undo();
+        assertThat(undo().model()).isNull();
+        assertThat(chunks()).isEmpty();
+    }
+
+    @Test
     void discardsTheDraftOfOneModelOnly() {
         for (String name : List.of("first", "second")) {
             service.place(
@@ -296,6 +314,7 @@ class ModelUndoIntegrationTest {
                 WORLD,
                 LAYER,
                 "mill",
+                false,
                 List.of(new BlockPlacement(new BlockPosition(40, 9, 0), "roof", null, null, null)),
                 List.of(),
                 null);
@@ -312,5 +331,9 @@ class ModelUndoIntegrationTest {
 
     private List<String> chunks() {
         return layerService.findTerrainChunkKeys(WORLD, "town-data");
+    }
+
+    private static BlockPlacement wall(int x, int y, int z) {
+        return new BlockPlacement(new BlockPosition(x, y, z), "wall", null, null, null);
     }
 }

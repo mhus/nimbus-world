@@ -162,6 +162,12 @@ public class BlockManipulatorService {
         return new ArrayList<>(manipulatorMap.keySet());
     }
 
+    /** Names of the painters that can be selected with the "painter" parameter. */
+    public Set<String> getPainterNames() {
+        initializePainterProvidersIfNeeded();
+        return new TreeSet<>(painterProviderMap.keySet());
+    }
+
     /**
      * Get manipulator information (name, title, description).
      *

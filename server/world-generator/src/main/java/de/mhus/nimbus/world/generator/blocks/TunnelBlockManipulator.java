@@ -33,7 +33,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class TunnelBlockManipulator implements BlockManipulator {
+public class TunnelBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {

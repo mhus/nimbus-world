@@ -47,7 +47,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class CubeBlockManipulator implements BlockManipulator {
+public class CubeBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {

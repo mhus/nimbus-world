@@ -35,7 +35,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class HouseBlockManipulator implements BlockManipulator {
+public class HouseBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {

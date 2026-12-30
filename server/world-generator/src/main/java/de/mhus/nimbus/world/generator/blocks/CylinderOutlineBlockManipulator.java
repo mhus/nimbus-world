@@ -43,7 +43,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class CylinderOutlineBlockManipulator implements BlockManipulator {
+public class CylinderOutlineBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {

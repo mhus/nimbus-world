@@ -42,7 +42,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class PlateauBlockManipulator implements BlockManipulator {
+public class PlateauBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {

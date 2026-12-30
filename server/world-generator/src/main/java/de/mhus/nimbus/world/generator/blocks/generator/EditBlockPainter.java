@@ -390,23 +390,28 @@ public class EditBlockPainter {
 
     public void arch(int x, int y, int z, int width, int height, int depth) {
         if (width < 3 || height < 2 || depth < 1) return;
-        int radius = width / 2;
         for (int d = 0; d < depth; d++) {
             for (int h = 0; h < height; h++) {
                 paint(x, y + h, z + d);
                 paint(x + width - 1, y + h, z + d);
             }
-        }
-        int archY = y + height;
-        for (int d = 0; d < depth; d++) {
-            for (int i = 0; i <= width; i++) {
-                int dx = i - radius;
-                double archHeight = Math.sqrt(Math.max(0, radius * radius - dx * dx));
-                if (archHeight > 0) {
-                    paint(x + i, archY + (int) archHeight, z + d);
+            for (int i = 0; i < width; i++) {
+                int rise = archRise(i, width);
+                // Starts at the height of the column further out, so the curve is closed
+                int fromSide = Math.min(i, width - 1 - i);
+                int lowest = fromSide == 0 ? 0 : archRise(fromSide - 1, width);
+                for (int h = lowest; h <= rise; h++) {
+                    paint(x + i, y + height + h, z + d);
                 }
             }
         }
+    }
+
+    /** Height of a half circle over the pillars in one of its columns. */
+    private static int archRise(int column, int width) {
+        double radius = width / 2.0;
+        double distance = column + 0.5 - radius;
+        return (int) Math.sqrt(radius * radius - distance * distance);
     }
 
     public void tunnel(int x1, int y1, int z1, int x2, int y2, int z2, int width, int height) {

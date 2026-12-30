@@ -127,22 +127,7 @@ public class ChessboardBlockPainterProvider implements BlockPainterProvider {
                         .build();
 
                 blockDef.fillBlock(block);
-                painter.getEditService()
-                        .doSetAndSendBlock(
-                                painter.getWorld(),
-                                painter.getLayerDataId(),
-                                painter.getModelName(),
-                                block,
-                                painter.getGroupId());
-
-                // Add block to ModelSelector if context is available
-                if (painter.getContext() != null && painter.getContext().getModelSelector() != null) {
-                    String color = painter.getContext().getModelSelector().getDefaultColor();
-                    if (color == null) {
-                        color = "#00ff00"; // Default green
-                    }
-                    painter.getContext().getModelSelector().addBlock(x, y, z, color);
-                }
+                painter.writeBlock(block, painter.getGroupId());
             }
         };
     }

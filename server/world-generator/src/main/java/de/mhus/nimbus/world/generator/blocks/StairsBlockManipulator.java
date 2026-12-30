@@ -34,7 +34,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class StairsBlockManipulator implements BlockManipulator {
+public class StairsBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {
@@ -84,8 +84,8 @@ public class StairsBlockManipulator implements BlockManipulator {
         // Convert direction to dirX, dirZ
         int dirX = 0, dirZ = 0;
         switch (direction.toLowerCase(Locale.ROOT)) {
-            case "north" -> dirZ = -1;
-            case "south" -> dirZ = 1;
+            case "north" -> dirZ = 1;
+            case "south" -> dirZ = -1;
             case "east" -> dirX = 1;
             case "west" -> dirX = -1;
             default -> {

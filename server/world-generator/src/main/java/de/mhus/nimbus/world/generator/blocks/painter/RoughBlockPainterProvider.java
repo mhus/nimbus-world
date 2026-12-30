@@ -4,11 +4,7 @@ import de.mhus.nimbus.generated.types.*;
 import de.mhus.nimbus.shared.types.BlockDef;
 import de.mhus.nimbus.world.generator.blocks.ManipulatorContext;
 import de.mhus.nimbus.world.generator.blocks.generator.EditCachePainter;
-import de.mhus.nimbus.world.shared.world.BlockUtil;
-import de.mhus.nimbus.world.shared.world.WBlockType;
-import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -66,10 +62,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class RoughBlockPainterProvider implements BlockPainterProvider {
 
-    private final WBlockTypeService blockTypeService;
-
-    // Cache for BlockType lookups (worldId:blockId -> BlockType)
-    private final Map<String, BlockType> blockTypeCache = new ConcurrentHashMap<>();
+    private final CubeCornerShifter cornerShifter;
 
     @Override
     public String getName() {
@@ -127,12 +120,6 @@ public class RoughBlockPainterProvider implements BlockPainterProvider {
                 BlockDef blockDef = painter.getBlockDef();
                 blockDef.fillBlock(block);
 
-                // Check if block type is CUBE shape (for offset application)
-                String worldIdStr = painter.getWorld().getWorldId();
-                de.mhus.nimbus.shared.types.WorldId worldId =
-                        de.mhus.nimbus.shared.types.WorldId.of(worldIdStr).orElse(null);
-                boolean isCubeShape = (worldId != null) && isCubeBlock(worldId, block.getBlockTypeId());
-
                 // Apply rotation variance if configured
                 if (finalRotationVarianceX != 0 || finalRotationVarianceY != 0) {
                     double rotX = randomVariance(random, finalRotationVarianceX);
@@ -142,36 +129,14 @@ public class RoughBlockPainterProvider implements BlockPainterProvider {
                     block.setRotation(rotation);
                 }
 
-                // Apply offset variance if configured AND block is CUBE shape
-                if (isCubeShape && (finalOffsetVarianceMin != 0.0 || finalOffsetVarianceMax != 0.0)) {
-                    float offsetX = (float) randomRange(random, finalOffsetVarianceMin, finalOffsetVarianceMax);
-                    float offsetY = (float) randomRange(random, finalOffsetVarianceMin, finalOffsetVarianceMax);
-                    float offsetZ = (float) randomRange(random, finalOffsetVarianceMin, finalOffsetVarianceMax);
-
-                    List<Float> offsets = new ArrayList<>();
-                    offsets.add(offsetX);
-                    offsets.add(offsetY);
-                    offsets.add(offsetZ);
-                    block.setOffsets(offsets);
+                if (finalOffsetVarianceMin != 0.0 || finalOffsetVarianceMax != 0.0) {
+                    cornerShifter.shift(
+                            painter.getWorld().getWorldId(),
+                            block,
+                            corner -> randomRange(corner, finalOffsetVarianceMin, finalOffsetVarianceMax));
                 }
 
-                // Save block
-                painter.getEditService()
-                        .doSetAndSendBlock(
-                                painter.getWorld(),
-                                painter.getLayerDataId(),
-                                painter.getModelName(),
-                                block,
-                                painter.getGroupId());
-
-                // Add block to ModelSelector if context is available
-                if (painter.getContext() != null && painter.getContext().getModelSelector() != null) {
-                    String color = painter.getContext().getModelSelector().getDefaultColor();
-                    if (color == null) {
-                        color = "#00ff00"; // Default green
-                    }
-                    painter.getContext().getModelSelector().addBlock(x, y, z, color);
-                }
+                painter.writeBlock(block, painter.getGroupId());
             }
 
             /**
@@ -191,51 +156,5 @@ public class RoughBlockPainterProvider implements BlockPainterProvider {
                 return min + random.nextDouble() * (max - min);
             }
         };
-    }
-
-    /**
-     * Check if block type has CUBE shape (shape index 1).
-     * Uses cache for performance.
-     */
-    private boolean isCubeBlock(de.mhus.nimbus.shared.types.WorldId worldId, String blockTypeId) {
-        if (blockTypeId == null || blockTypeId.isBlank()) {
-            return false;
-        }
-
-        String cacheKey = worldId.getId() + ":" + blockTypeId;
-
-        // Check cache first
-        BlockType blockType = blockTypeCache.get(cacheKey);
-        if (blockType == null) {
-            // Load from service
-            Optional<WBlockType> wBlockTypeOpt = blockTypeService.findByBlockId(worldId, blockTypeId);
-
-            if (wBlockTypeOpt.isEmpty()) {
-                log.debug("BlockType not found: {}", blockTypeId);
-                return false;
-            }
-
-            blockType = wBlockTypeOpt.get().getPublicData();
-            if (blockType == null) {
-                log.debug("BlockType has no publicData: {}", blockTypeId);
-                return false;
-            }
-
-            // Cache for next time
-            blockTypeCache.put(cacheKey, blockType);
-        }
-
-        // Check if default modifier's visibility.shape == CUBE (1)
-        if (blockType.getModifiers() == null) {
-            return false;
-        }
-
-        BlockModifier modifier0 = blockType.getModifiers().get(BlockUtil.DEFAULT_STATUS);
-        if (modifier0 == null || modifier0.getVisibility() == null) {
-            return false;
-        }
-
-        Integer shape = modifier0.getVisibility().getShape();
-        return shape != null && shape == Shape.CUBE.getTsIndex();
     }
 }

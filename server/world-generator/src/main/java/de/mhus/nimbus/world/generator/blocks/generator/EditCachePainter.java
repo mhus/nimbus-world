@@ -128,6 +128,9 @@ public class EditCachePainter extends EditBlockPainter implements BlockWriteTarg
      * DB query per block. The snapshot is kept in sync by {@link #writeBlock}.
      */
     boolean blockExistsCached(int x, int y, int z) {
+        if (context != null && context.getBlockSink() != null) {
+            return context.getBlockSink().exists(x, y, z);
+        }
         if (existingBlockKeys == null) {
             existingBlockKeys = new HashSet<>();
             for (WEditCache cache : editService.findByWorldIdAndLayerDataId(world.getWorldId(), layerDataId)) {
@@ -160,7 +163,20 @@ public class EditCachePainter extends EditBlockPainter implements BlockWriteTarg
         if (level != null) {
             block.setLevel(level);
         }
+        writeBlock(block, groupId);
+    }
+
+    /** Write a block that is complete already, e.g. with an own rotation. */
+    public void writeBlock(Block block, String groupId) {
+        BlockSink sink = context == null ? null : context.getBlockSink();
+        if (sink != null) {
+            sink.write(block, groupId);
+            return;
+        }
         editService.doSetAndSendBlock(world, layerDataId, modelName, block, groupId);
+        int x = block.getPosition().getX();
+        int y = block.getPosition().getY();
+        int z = block.getPosition().getZ();
         // Keep the existence snapshot in sync so a no-overwrite pass within the
         // same operation sees blocks written earlier in this pass.
         if (existingBlockKeys != null) {

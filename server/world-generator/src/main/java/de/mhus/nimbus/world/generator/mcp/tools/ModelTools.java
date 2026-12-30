@@ -1,9 +1,11 @@
 package de.mhus.nimbus.world.generator.mcp.tools;
 
+import de.mhus.nimbus.world.generator.blocks.ModelDrawService;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpWorkspaceService;
 import de.mhus.nimbus.world.generator.mcp.dto.ModelBlockRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.PositionRequest;
+import de.mhus.nimbus.world.generator.mcp.dto.ShapeRequest;
 import de.mhus.nimbus.world.shared.layer.ModelEditService;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPlacement;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
@@ -30,6 +32,7 @@ public class ModelTools implements McpToolBean {
             "Steps of 90 degrees, 0-3, each turns +x to +z. Blocks such as stairs turn with the model";
 
     private final ModelEditService modelService;
+    private final ModelDrawService drawService;
     private final McpWorkspaceService workspaceService;
 
     @Tool(
@@ -99,6 +102,54 @@ public class ModelTools implements McpToolBean {
     }
 
     @Tool(
+            name = "model_create",
+            description =
+                    "Draft a new model from single blocks in world coordinates, e.g. a well or a wall. Look for a prefab with prefab_search first. Continue with model_edit_blocks. Editors see it at once, draft_commit makes it permanent, draft_discard drops it.")
+    public ModelEditService.EditResult createModel(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER) String layerName,
+            @ToolParam(description = "Name of the new model") String name,
+            @ToolParam(description = "First blocks, at least one") List<ModelBlockRequest> set,
+            @ToolParam(description = "Epoch in which the draft is shown", required = false) Integer epoch) {
+        return modelService.editBlocks(
+                world(worldId),
+                layerName,
+                name,
+                true,
+                set.stream().map(ModelTools::toPlacement).toList(),
+                List.of(),
+                epoch);
+    }
+
+    @Tool(
+            name = "model_shapes",
+            description =
+                    "List the shapes for model_draw with their parameters, and the painters. Pass position, the parameter transform and the player position are not available.")
+    public ModelDrawService.Catalog listShapes() {
+        return drawService.catalog();
+    }
+
+    @Tool(
+            name = "model_draw",
+            description =
+                    "Draft geometric shapes in a model, e.g. walls, floors, arches or roofs. They are drawn in order, later ones cover earlier ones, with cut they remove blocks. Use one call for a whole building. Editors see it at once, draft_commit makes it permanent. At most 20000 blocks.")
+    public ModelEditService.EditResult drawShapes(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER) String layerName,
+            @ToolParam(description = "Model name from model_list, or the name of the new model") String model,
+            @ToolParam(description = "Shapes in the order they are drawn") List<ShapeRequest> shapes,
+            @ToolParam(description = "true to start a new model, default false", required = false) Boolean create,
+            @ToolParam(description = "Epoch in which the draft is shown", required = false) Integer epoch) {
+        return drawService.draw(
+                world(worldId),
+                layerName,
+                model,
+                Boolean.TRUE.equals(create),
+                shapes.stream().map(ModelTools::toShape).toList(),
+                epoch);
+    }
+
+    @Tool(
             name = "model_move",
             description =
                     "Move a model to an absolute position and/or set its rotation. Omitted values stay as they are. Nothing remains at the old place.")
@@ -137,6 +188,7 @@ public class ModelTools implements McpToolBean {
                 world(worldId),
                 layerName,
                 model,
+                false,
                 set == null
                         ? List.of()
                         : set.stream().map(ModelTools::toPlacement).toList(),
@@ -188,9 +240,23 @@ public class ModelTools implements McpToolBean {
                 block.pitch(),
                 block.yaw(),
                 block.group(),
-                block.low() == null && block.high() == null
-                        ? null
-                        : new VerticalExtent(
-                                block.low() == null ? 0 : block.low(), block.high() == null ? 1 : block.high()));
+                toExtent(block.low(), block.high()));
+    }
+
+    private static ModelDrawService.Shape toShape(ShapeRequest request) {
+        return ModelDrawService.Shape.builder()
+                .shape(request.shape())
+                .block(request.block())
+                .parameters(request.parameters())
+                .painter(request.painter())
+                .cut(Boolean.TRUE.equals(request.cut()))
+                .yaw(request.yaw())
+                .pitch(request.pitch())
+                .extent(toExtent(request.low(), request.high()))
+                .build();
+    }
+
+    private static VerticalExtent toExtent(Double low, Double high) {
+        return low == null && high == null ? null : new VerticalExtent(low == null ? 0 : low, high == null ? 1 : high);
     }
 }

@@ -52,7 +52,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class WallBlockManipulator implements BlockManipulator {
+public class WallBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {

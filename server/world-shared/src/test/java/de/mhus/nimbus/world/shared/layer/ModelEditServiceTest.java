@@ -236,6 +236,7 @@ class ModelEditServiceTest {
                 WORLD,
                 LAYER,
                 "mill",
+                false,
                 List.of(new BlockPlacement(new BlockPosition(10, 6, 21), "n:stairs", null, 90.0, null)),
                 List.of(new BlockPosition(10, 5, 21), new BlockPosition(99, 5, 21)),
                 null);
@@ -261,14 +262,62 @@ class ModelEditServiceTest {
         draft("hut", block(1, 1, 1, "wall"), block(2, 1, 1, "wall"));
 
         var result = service.editBlocks(
-                WORLD, LAYER, "hut", List.of(), List.of(new BlockPosition(2, 1, 1), new BlockPosition(3, 1, 1)), 0);
+                WORLD,
+                LAYER,
+                "hut",
+                false,
+                List.of(),
+                List.of(new BlockPosition(2, 1, 1), new BlockPosition(3, 1, 1)),
+                0);
 
         assertThat(result.removed()).isEqualTo(1);
         assertThat(result.notInModel()).isEqualTo(1);
         assertThat(result.model().bounds()).isEqualTo(new Bounds(1, 1, 1, 1, 1, 1));
-        assertThatThrownBy(() ->
-                        service.editBlocks(WORLD, LAYER, "typo", List.of(), List.of(new BlockPosition(2, 1, 1)), 0))
+        assertThatThrownBy(() -> service.editBlocks(
+                        WORLD, LAYER, "typo", false, List.of(), List.of(new BlockPosition(2, 1, 1)), 0))
                 .hasMessageContaining("Model not found");
+    }
+
+    @Test
+    void draftsANewModelFromSingleBlocks() {
+        var state = service.editBlocks(
+                        WORLD,
+                        LAYER,
+                        "well",
+                        true,
+                        List.of(
+                                new BlockPlacement(new BlockPosition(1, 5, 1), "n:stairs", null, null, null),
+                                new BlockPlacement(new BlockPosition(3, 6, 1), "n:stairs", null, 90.0, null)),
+                        List.of(),
+                        0)
+                .model();
+
+        assertThat(state.bounds()).isEqualTo(new Bounds(1, 5, 1, 3, 6, 1));
+        assertThat(state.pendingBlocks()).isEqualTo(2);
+        assertThat(drafted("well"))
+                .extracting(block -> block.getBlock().getPosition())
+                .containsExactly(vector(1, 5, 1), vector(3, 6, 1));
+    }
+
+    @Test
+    void aNewModelNeedsAFreeNameAndKnownBlocks() {
+        draft("hut", block(1, 1, 1, "wall"));
+        var wall = new BlockPlacement(new BlockPosition(1, 1, 1), "n:stairs", null, null, null);
+        var typo = new BlockPlacement(new BlockPosition(1, 1, 1), "n:typo", null, null, null);
+
+        for (String used : List.of("hut", "mill")) {
+            assertThatThrownBy(() -> service.editBlocks(WORLD, LAYER, used, true, List.of(wall), List.of(), 0))
+                    .hasMessageContaining("name already");
+        }
+        assertThatThrownBy(() -> service.editBlocks(WORLD, LAYER, " ", true, List.of(wall), List.of(), 0))
+                .hasMessageContaining("name is required");
+        assertThatThrownBy(() -> service.editBlocks(WORLD, LAYER, "well", true, List.of(), List.of(), 0))
+                .hasMessageContaining("at least one block");
+        assertThatThrownBy(() -> service.editBlocks(WORLD, LAYER, "well", true, List.of(typo), List.of(), 0))
+                .hasMessageContaining("n:typo");
+        assertThatThrownBy(() -> service.editBlocks(WORLD, LAYER, "well", true, List.of(wall, wall), List.of(), 0))
+                .hasMessageContaining("more than once");
+        verify(draftService, never()).write(any(), anyInt(), any(), any());
     }
 
     @Test
@@ -298,6 +347,7 @@ class ModelEditServiceTest {
                         WORLD,
                         LAYER,
                         "mill",
+                        false,
                         List.of(new BlockPlacement(position, "n:typo", null, null, null)),
                         List.of(),
                         null))
@@ -306,6 +356,7 @@ class ModelEditServiceTest {
                         WORLD,
                         LAYER,
                         "mill",
+                        false,
                         List.of(new BlockPlacement(position, "n:stairs", null, null, null)),
                         List.of(position),
                         null))

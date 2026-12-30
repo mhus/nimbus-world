@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.generator.blocks;
 
+import de.mhus.nimbus.world.generator.blocks.generator.BlockSink;
 import de.mhus.nimbus.world.shared.util.ModelSelector;
 import lombok.Builder;
 import lombok.Data;
@@ -70,6 +71,11 @@ public class ManipulatorContext {
      * Automatically filled by EditCachePainter when blocks are painted.
      */
     private ModelSelector modelSelector;
+
+    /**
+     * Takes the painted blocks, null to write each one into the edit cache.
+     */
+    private BlockSink blockSink;
 
     /**
      * Get a parameter value as String.

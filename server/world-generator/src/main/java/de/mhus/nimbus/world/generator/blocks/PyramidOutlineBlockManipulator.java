@@ -43,7 +43,7 @@ import tools.jackson.databind.JsonNode;
  */
 @Component
 @Slf4j
-public class PyramidOutlineBlockManipulator implements BlockManipulator {
+public class PyramidOutlineBlockManipulator implements ShapeManipulator {
 
     @Override
     public String getName() {
