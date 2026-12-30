@@ -4,11 +4,13 @@
  * Merge priority (first defined field wins):
  * 1. Block.modifiers[status] (Instance-specific modifier)
  * 2. BlockType.modifiers[status] (Type-defined modifier for status)
- * 3. BlockType.modifiers[0] (Default status fallback)
+ * 3. BlockType.modifiers['default'] (Default status fallback)
  * 4. Default values (e.g., shape = 0)
  *
  * Each field (visibility, physics, wind, etc.) is merged independently.
  * If a field is undefined in a higher priority modifier, it falls back to lower priority.
+ *
+ * The status was a number once. Old data still names the default status 0 or '0', both mean 'default'.
  */
 import {BlockModifier, BlockType, Block, BlockStatus, SeasonStatus, Vector3} from '@nimbus/shared';
 import type { AppContext } from '../AppContext.js';
@@ -201,6 +203,8 @@ function deepMergeModifiers(target: BlockModifier | undefined, source: BlockModi
   };
 }
 
+const LEGACY_DEFAULT_STATUS = '0';
+
 // Cache for merged modifiers: key = "blockTypeId:status", value = merged modifier
 // Only used when block has NO instance-specific modifiers
 const modifierCache = new Map<string, BlockModifier>();
@@ -258,6 +262,16 @@ export function mergeBlockModifier(
   return result;
 }
 
+/** Name the default status of old data 'default', there it may be the number 0 or '0'. */
+function normalizeStatus(status: string | number): string {
+  const name = String(status);
+  return name === LEGACY_DEFAULT_STATUS ? BlockStatus.DEFAULT : name;
+}
+
+function modifierOf(modifiers: Record<string, BlockModifier>, status: string): BlockModifier | undefined {
+  return modifiers[status] ?? (status === BlockStatus.DEFAULT ? modifiers[LEGACY_DEFAULT_STATUS] : undefined);
+}
+
 /**
  * Take offsets and rotation of the modifier for a block without its own ones.
  * Needed for each block, also if the modifier itself comes from the cache.
@@ -288,19 +302,17 @@ function performModifierMerge(
     },
   };
 
-  // Priority 3: Merge BlockType default status (0) as base
-  if (blockType.modifiers['default']) {
-    result = deepMergeModifiers(result, blockType.modifiers['default']);
-  }
+  // Priority 3: Merge BlockType default status as base
+  result = deepMergeModifiers(result, modifierOf(blockType.modifiers, BlockStatus.DEFAULT));
 
   // Priority 2: Merge BlockType status-specific modifiers
-  if (status !== 'default' && blockType.modifiers[status]) {
+  if (status !== BlockStatus.DEFAULT) {
     result = deepMergeModifiers(result, blockType.modifiers[status]);
   }
 
   // Priority 1: Merge Block instance modifiers (highest priority)
-  if (blockModifiers && blockModifiers[status]) {
-    result = deepMergeModifiers(result, blockModifiers[status]);
+  if (blockModifiers) {
+    result = deepMergeModifiers(result, modifierOf(blockModifiers, status));
   }
 
   return result;
@@ -312,8 +324,8 @@ function performModifierMerge(
  * Resolution order:
  * 1. overwriteStatus (if provided)
  * 2. block.status (if defined)
- * 3. blockType.initialStatus (fallback to 0)
- * 4. World status override: applies only if resolved status is 0 and a modifier
+ * 3. blockType.initialStatus (fallback to 'default')
+ * 4. World status override: applies only if resolved status is 'default' and a modifier
  *    for worldStatus exists on block instance or block type.
  *
  * @param appContext Application context containing worldInfo
@@ -338,26 +350,20 @@ export function calculateStatus(
     // Use block's own status if defined
     newStatus = block.status;
   } else {
-    // Fallback to BlockType's initialStatus or default to 0
+    // Fallback to BlockType's initialStatus or 'default'
     newStatus = blockType.initialStatus ?? 'default';
   }
-  if (newStatus === '0') {
-    newStatus = 'default'; // legacy support for numeric "0" as default status, normalize to "default"
-  }
+  newStatus = normalizeStatus(newStatus);
 
-  // World status override: if current status is 0 (default) and world status is non-zero
+  // World status override: if current status is 'default' and world status is not
   // and a modifier exists for that world status either on block instance or block type.
-  const worldStatus = appContext.worldInfo?.status;
+  const worldStatus = normalizeStatus(appContext.worldInfo?.status ?? BlockStatus.DEFAULT);
 
-    if (
+  if (
     newStatus === 'default' &&
-    worldStatus !== undefined &&
     worldStatus !== 'default' &&
     (block.modifiers?.[worldStatus] !== undefined || blockType.modifiers[worldStatus] !== undefined)
   ) {
-      if (worldStatus === '0') {
-          return 'default'; // legacy support for numeric "0" as default status, normalize to "default"
-      }
     return worldStatus; // world status takes precedence
   }
 
@@ -399,10 +405,7 @@ export function calculateStatus(
       }
     }
   }
-    if (newStatus === '0') {
-        newStatus = 'default'; // legacy support for numeric "0" as default status, normalize to "default"
-    }
-    return newStatus;
+  return newStatus;
 }
 
 /*

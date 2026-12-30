@@ -102,3 +102,37 @@ describe('BlockModifierMerge placement defaults', () => {
     expect(own.offsets).toEqual([0, 0.2, 0]);
   });
 });
+
+describe('BlockModifierMerge legacy default status', () => {
+  const legacyBlock = (status?: unknown): Block =>
+    ({ ...block(), status, modifiers: { '0': { visibility: { shape: 26 } } } }) as unknown as Block;
+
+  beforeEach(() => {
+    clearModifierCache();
+  });
+
+  it.each([undefined, 'default', '0', 0])('uses the modifier 0 of a block with status %p', status => {
+    const modifier = mergeBlockModifier(appContext, legacyBlock(status), blockType({ shape: 1 }));
+
+    expect(modifier.visibility?.shape).toBe(26);
+  });
+
+  it('prefers the modifier default', () => {
+    const both = legacyBlock();
+    both.modifiers!['default'] = { visibility: { shape: 5 } };
+
+    expect(mergeBlockModifier(appContext, both, blockType({ shape: 1 })).visibility?.shape).toBe(5);
+  });
+
+  it('uses the modifier 0 of a block type', () => {
+    const type = { name: 'old', modifiers: { '0': { visibility: { shape: 7 } } } } as unknown as BlockType;
+
+    expect(mergeBlockModifier(appContext, block(), type).visibility?.shape).toBe(7);
+  });
+
+  it('does not take the world status 0 for a status of its own', () => {
+    const world = { worldInfo: { status: 0 } } as unknown as AppContext;
+
+    expect(mergeBlockModifier(world, legacyBlock(), blockType({ shape: 1 })).visibility?.shape).toBe(26);
+  });
+});

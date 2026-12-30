@@ -10,6 +10,7 @@ import de.mhus.nimbus.shared.storage.StorageService;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
+import de.mhus.nimbus.world.shared.world.BlockUtil;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
@@ -125,6 +126,8 @@ public class WLayerOverlayService {
                 log.error("Failed to overlay layer {} on chunk {}", layer.getName(), chunkKey, e);
             }
         }
+
+        blockMap.values().forEach(BlockUtil::normalizeStatus);
 
         // Apply face visibility optimization before converting to ChunkData
         faceVisibilityService.apply(blockMap.values(), cx, cz, chunkSize, worldId);

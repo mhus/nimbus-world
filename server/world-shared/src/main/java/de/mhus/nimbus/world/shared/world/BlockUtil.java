@@ -1,11 +1,14 @@
 package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.Vector2Int;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import lombok.experimental.UtilityClass;
 
 /**
@@ -16,6 +19,7 @@ public class BlockUtil {
 
     public static final String AIR_BLOCK_TYPE = "n:0"; // Standard AIR block type identifier
     public static final String DEFAULT_STATUS = "default"; // Default block status
+    private static final String LEGACY_DEFAULT_STATUS = "0"; // Default status when it was still a number
 
     /**
      * Check if block type represents AIR (empty space).
@@ -83,6 +87,8 @@ public class BlockUtil {
                 .status(originalBlock.getStatus())
                 .modifiers(originalBlock.getModifiers())
                 .metadata(originalBlock.getMetadata())
+                .level(originalBlock.getLevel())
+                .source(originalBlock.getSource())
                 .build();
     }
 
@@ -120,6 +126,23 @@ public class BlockUtil {
         return status == null
                 || status.isEmpty()
                 || DEFAULT_STATUS.equals(status)
-                || "0".equals(status); // legacy support for "0" as default status
+                || LEGACY_DEFAULT_STATUS.equals(status);
+    }
+
+    /**
+     * Name the default status and its modifier "default" in a block from the time when it was still "0".
+     * An existing modifier for "default" wins.
+     */
+    public static void normalizeStatus(Block block) {
+        if (LEGACY_DEFAULT_STATUS.equals(block.getStatus())) {
+            block.setStatus(DEFAULT_STATUS);
+        }
+        Map<String, BlockModifier> modifiers = block.getModifiers();
+        if (modifiers != null && modifiers.containsKey(LEGACY_DEFAULT_STATUS)) {
+            Map<String, BlockModifier> normalized = new HashMap<>(modifiers);
+            BlockModifier legacy = normalized.remove(LEGACY_DEFAULT_STATUS);
+            normalized.putIfAbsent(DEFAULT_STATUS, legacy);
+            block.setModifiers(normalized);
+        }
     }
 }
