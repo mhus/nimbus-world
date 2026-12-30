@@ -24,6 +24,7 @@ import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
+import de.mhus.nimbus.world.shared.world.EntitiesChangedMessage;
 import de.mhus.nimbus.world.shared.world.EntitySchedulePhase;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
@@ -153,6 +154,54 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             handleEpochSwitch(topic, message);
         });
         log.info("Subscribed to epoch switch events for all worlds");
+        redisMessaging.subscribeToAllWorlds(EntitiesChangedMessage.CHANNEL, this::handleEntitiesChanged);
+    }
+
+    private void handleEntitiesChanged(String topic, String message) {
+        String baseWorldId =
+                topic.substring("world:".length(), topic.lastIndexOf(":" + EntitiesChangedMessage.CHANNEL));
+        Set<String> names = new HashSet<>(
+                objectMapper.readValue(message, EntitiesChangedMessage.class).names());
+        worldSimulationStates.keySet().stream()
+                .filter(worldId -> worldId.matchesFullWorld(baseWorldId))
+                .toList()
+                .forEach(worldId -> refreshEntities(worldId, names));
+    }
+
+    /** Load single entities again that were created, changed or deleted, all others go on as they are. */
+    void refreshEntities(WorldId worldId, Set<String> names) {
+        Set<String> activeChunks = multiWorldChunkService.getActiveChunks(worldId).stream()
+                .map(ChunkCoordinate::toKey)
+                .collect(Collectors.toSet());
+        List<WEntity> present = activeChunks.isEmpty()
+                ? List.of()
+                : entityService.findEnabledByChunks(worldId, activeChunks, getWorldEpoch(worldId)).stream()
+                        .filter(entity -> names.contains(entity.getName()))
+                        .filter(entity -> !isScheduledAbsent(entity, worldId))
+                        .toList();
+        Set<String> presentNames = present.stream().map(WEntity::getName).collect(Collectors.toSet());
+
+        Map<String, SimulationState> worldStates =
+                worldSimulationStates.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>());
+        Map<String, Set<String>> chunkRefs =
+                entityActiveChunkRefs.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>());
+        for (String name : names) {
+            if (!presentNames.contains(name)) {
+                if (worldStates.containsKey(name)) {
+                    unloadEntity(worldId, name);
+                }
+                continue;
+            }
+            SimulationState before = worldStates.remove(name);
+            chunkRefs.remove(name);
+            if (before != null && ownershipService.isOwnedByThisPod(worldId, name)) {
+                // It may have been in other chunks
+                pathwayPublisher.cleanupEntityFromRedis(
+                        worldId, name, before.getEntity().getAffectedChunks());
+            }
+        }
+        loadEntities(worldId, present, activeChunks);
+        log.info("World {}: Refreshed {} entities, {} of them are present", worldId, names.size(), present.size());
     }
 
     /**
@@ -161,7 +210,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
      */
     private void handleEpochSwitch(String topic, String message) {
         try {
-            // Extract worldId from topic: "world:{baseWorldId}:epoch.switch"
+            // Extract worldId from topic: "world:{fullBaseWorldId}:epoch.switch", e.g. "ymir:Mist::"
             String baseWorldId = topic.substring("world:".length(), topic.lastIndexOf(":epoch.switch"));
 
             // Parse new epoch from message
@@ -172,7 +221,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
 
             // Find all matching worlds in simulation and update epoch + reload
             List<WorldId> matchingWorlds = worldSimulationStates.keySet().stream()
-                    .filter(wid -> wid.matchesBaseWorld(baseWorldId))
+                    .filter(wid -> wid.matchesFullWorld(baseWorldId))
                     .toList();
 
             for (WorldId worldId : matchingWorlds) {
@@ -193,8 +242,10 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         Set<String> chunkKeys = added.stream().map(ChunkCoordinate::toKey).collect(Collectors.toSet());
 
         int epoch = getWorldEpoch(worldId);
-        List<WEntity> entities = entityService.findEnabledByChunks(worldId, chunkKeys, epoch);
+        loadEntities(worldId, entityService.findEnabledByChunks(worldId, chunkKeys, epoch), chunkKeys);
+    }
 
+    private void loadEntities(WorldId worldId, List<WEntity> entities, Set<String> chunkKeys) {
         Map<String, SimulationState> worldStates =
                 worldSimulationStates.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>());
         Map<String, Set<String>> chunkRefs =
@@ -227,7 +278,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                     "World {}: Chunk activation loaded {} new entities ({} chunks activated)",
                     worldId,
                     newlyLoaded.size(),
-                    added.size());
+                    chunkKeys.size());
             // Notify remote servers about REMOTE entity activations
             for (SimulationState s : newlyLoaded) {
                 remoteEntityActivationPublisher.publishActivate(worldId, s.getEntity());
@@ -306,29 +357,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         }
 
         for (String entityId : entitiesToUnload) {
-            SimulationState state = worldStates.remove(entityId);
-            chunkRefs.remove(entityId);
-
-            // Notify remote servers before unload
-            if (state != null) {
-                remoteEntityActivationPublisher.publishDeactivate(worldId, state.getEntity());
-                remotePathwayQueue.remove(worldId.getId(), entityId);
-            }
-
-            // Release ownership
-            ownershipService.releaseEntity(worldId, entityId);
-
-            // Clean up Redis caches
-            List<String> affectedChunks = state != null && state.getEntity().getAffectedChunks() != null
-                    ? state.getEntity().getAffectedChunks()
-                    : List.of();
-            pathwayPublisher.cleanupEntityFromRedis(worldId, entityId, affectedChunks);
-
-            // Send Gone signal to world-player
-            entityStatusPublisher.publishStatusUpdate(
-                    worldId.getId(), entityId, Map.of(EntityStatusPublisher.GONE, 1), null);
-
-            log.debug("World {}: Unloaded entity {} (all chunks deactivated)", worldId, entityId);
+            unloadEntity(worldId, entityId);
         }
 
         if (!entitiesToUnload.isEmpty()) {
@@ -338,6 +367,33 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                     entitiesToUnload.size(),
                     removed.size());
         }
+    }
+
+    /** Stop to simulate an entity and let it disappear for the players. */
+    private void unloadEntity(WorldId worldId, String entityId) {
+        SimulationState state = worldSimulationStates.get(worldId).remove(entityId);
+        entityActiveChunkRefs.get(worldId).remove(entityId);
+
+        // Notify remote servers before unload
+        if (state != null) {
+            remoteEntityActivationPublisher.publishDeactivate(worldId, state.getEntity());
+            remotePathwayQueue.remove(worldId.getId(), entityId);
+        }
+
+        // Release ownership
+        ownershipService.releaseEntity(worldId, entityId);
+
+        // Clean up Redis caches
+        List<String> affectedChunks = state != null && state.getEntity().getAffectedChunks() != null
+                ? state.getEntity().getAffectedChunks()
+                : List.of();
+        pathwayPublisher.cleanupEntityFromRedis(worldId, entityId, affectedChunks);
+
+        // Send Gone signal to world-player
+        entityStatusPublisher.publishStatusUpdate(
+                worldId.getId(), entityId, Map.of(EntityStatusPublisher.GONE, 1), null);
+
+        log.debug("World {}: Unloaded entity {}", worldId, entityId);
     }
 
     /**

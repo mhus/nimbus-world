@@ -51,7 +51,9 @@ public class HexGridFaunaGeneratorJobExecutor implements JobExecutor {
 
             log.info("Generating fauna for hex {},{} in world {}", hexQ, hexR, job.getWorldId());
 
-            int entityCount = faunaGeneratorService.generateFauna(job.getWorldId(), hexQ, hexR);
+            int entityCount = faunaGeneratorService
+                    .generateFauna(job.getWorldId(), hexQ, hexR, false)
+                    .created();
 
             log.info("Fauna generation complete for hex {},{}: {} entities created", hexQ, hexR, entityCount);
 

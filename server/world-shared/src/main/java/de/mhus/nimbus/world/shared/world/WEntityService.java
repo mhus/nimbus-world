@@ -224,33 +224,32 @@ public class WEntityService {
         return entities.size();
     }
 
-    /**
-     * Delete all entities with a given source that have any of the specified affected chunks.
-     * Used to clean up generated entities in specific hex grid areas before regeneration.
-     *
-     * @param worldId   the world identifier (must not be instance or collection)
-     * @param source    the source identifier (e.g., "fauna-generator")
-     * @param chunkKeys collection of chunk keys to match against affectedChunks
-     * @return number of deleted entities
-     */
+    // EPOCH-UNFILTERED: used to change what a generator created, in whatever epoch that is
+    /** Entities with a name that starts with the prefix. */
+    @Transactional(readOnly = true)
+    public List<WEntity> findByNamePrefix(WorldId worldId, String prefix) {
+        return repository.findByWorldIdAndNameStartingWith(requireWorld(worldId).getId(), prefix);
+    }
+
+    // EPOCH-UNFILTERED: used to change what a generator created, in whatever epoch that is
+    /** Entities of a source in the chunks and those next to them. */
+    @Transactional(readOnly = true)
+    public List<WEntity> findBySourceAndChunks(WorldId worldId, String source, Collection<String> chunkKeys) {
+        return repository.findByWorldIdAndSourceAndAffectedChunksIn(
+                requireWorld(worldId).getId(), source, chunkKeys);
+    }
+
     @Transactional
-    public int deleteBySourceAndAffectedChunks(WorldId worldId, String source, Collection<String> chunkKeys) {
+    public void deleteAll(Collection<WEntity> entities) {
+        repository.deleteAll(entities);
+        log.debug("Deleted {} WEntities", entities.size());
+    }
+
+    private static WorldId requireWorld(WorldId worldId) {
         if ((worldId.isInstance() && !worldId.isEditorInstance()) || worldId.isCollection()) {
             throw new IllegalArgumentException("worldId must be a world id (no player instance, no collection)");
         }
-        var lookupWorld = worldId.toBaseWorldId();
-        List<WEntity> entities =
-                repository.findByWorldIdAndSourceAndAffectedChunksIn(lookupWorld.getId(), source, chunkKeys);
-        if (!entities.isEmpty()) {
-            repository.deleteAll(entities);
-            log.debug(
-                    "Deleted {} WEntities with source '{}' in {} chunks in world {}",
-                    entities.size(),
-                    source,
-                    chunkKeys.size(),
-                    worldId);
-        }
-        return entities.size();
+        return worldId.toBaseWorldId();
     }
 
     // EPOCH-UNFILTERED: returns data across all epochs. Use the epoch-filtered overload for player/gameplay context.

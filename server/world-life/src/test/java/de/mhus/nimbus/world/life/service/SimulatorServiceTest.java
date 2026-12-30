@@ -1,0 +1,160 @@
+package de.mhus.nimbus.world.life.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.life.behavior.BehaviorRegistry;
+import de.mhus.nimbus.world.life.model.ChunkCoordinate;
+import de.mhus.nimbus.world.life.redis.PathwayPublisher;
+import de.mhus.nimbus.world.life.redis.RemoteEntityActivationPublisher;
+import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
+import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
+import de.mhus.nimbus.world.shared.world.WEntity;
+import de.mhus.nimbus.world.shared.world.WEntityService;
+import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
+import de.mhus.nimbus.world.shared.world.WWorldService;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.BiConsumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Captor;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoExtension;
+import tools.jackson.databind.ObjectMapper;
+
+@ExtendWith(MockitoExtension.class)
+class SimulatorServiceTest {
+
+    private static final WorldId WORLD = WorldId.unchecked("earth:town");
+    private static final ChunkCoordinate CHUNK = new ChunkCoordinate(0, 0);
+
+    @Mock
+    private WEntityService entityService;
+
+    @Mock
+    private BehaviorRegistry behaviorRegistry;
+
+    @Mock
+    private MultiWorldChunkService multiWorldChunkService;
+
+    @Mock
+    private PathwayPublisher pathwayPublisher;
+
+    @Mock
+    private EntityOwnershipService ownershipService;
+
+    @Mock
+    private EntityStatusPublisher entityStatusPublisher;
+
+    @Mock
+    private WWorldService worldService;
+
+    @Mock
+    private WWorldInstanceService worldInstanceService;
+
+    @Mock
+    private WorldRedisMessagingService redisMessaging;
+
+    @Mock
+    private RemoteEntityActivationPublisher remoteEntityActivationPublisher;
+
+    @Mock
+    private de.mhus.nimbus.world.life.behavior.RemotePathwayQueue remotePathwayQueue;
+
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper();
+
+    @Captor
+    private ArgumentCaptor<BiConsumer<String, String>> handler;
+
+    @InjectMocks
+    private SimulatorService service;
+
+    private final List<WEntity> stored = new ArrayList<>();
+
+    @BeforeEach
+    void setUp() {
+        when(entityService.findEnabledByChunks(any(), any(), anyInt())).thenAnswer(call -> List.copyOf(stored));
+        when(multiWorldChunkService.getActiveChunks(WORLD)).thenReturn(Set.of(CHUNK));
+        lenient().when(worldService.getByWorldId(any(WorldId.class))).thenReturn(Optional.empty());
+        stored.add(animal("deer", 1));
+        stored.add(animal("fox", 1));
+        service.initialize();
+        verify(redisMessaging).subscribeToAllWorlds(eq("entities.changed"), handler.capture());
+        service.onChunksActivated(WORLD, Set.of(CHUNK));
+    }
+
+    @Test
+    void refreshesOnlyTheChangedEntities() {
+        var fox = service.findSimulationState(WORLD, "fox");
+        stored.set(0, animal("deer", 5));
+        stored.set(1, animal("fox", 5));
+        stored.add(animal("wolf", 1));
+
+        changed("deer", "wolf");
+
+        assertThat(service.getSimulationStates(WORLD)).containsOnlyKeys("deer", "fox", "wolf");
+        assertThat(service.findSimulationState(WORLD, "deer")
+                        .getEntity()
+                        .getPosition()
+                        .getX())
+                .isEqualTo(5);
+        assertThat(service.findSimulationState(WORLD, "fox")).isSameAs(fox);
+        verify(entityStatusPublisher, never()).publishStatusUpdate(any(), any(), any(), any());
+    }
+
+    @Test
+    void letsDeletedEntitiesDisappear() {
+        stored.removeFirst();
+
+        changed("deer", "never-seen");
+
+        assertThat(service.getSimulationStates(WORLD)).containsOnlyKeys("fox");
+        verify(entityStatusPublisher)
+                .publishStatusUpdate(WORLD.getId(), "deer", Map.of(EntityStatusPublisher.GONE, 1), null);
+        verify(ownershipService).releaseEntity(WORLD, "deer");
+        verify(entityStatusPublisher, never()).publishStatusUpdate(any(), eq("never-seen"), any(), any());
+    }
+
+    @Test
+    void loadsTheEntitiesOfAnotherEpoch() {
+        var epochs = ArgumentCaptor.forClass(BiConsumer.class);
+        verify(redisMessaging).subscribeToAllWorlds(eq("epoch.switch"), epochs.capture());
+
+        epochs.getValue().accept("world:" + WORLD.getFullBaseId() + ":epoch.switch", "{\"epoch\":3}");
+
+        verify(entityService).findEnabledByChunks(any(), any(), eq(3));
+    }
+
+    private void changed(String... names) {
+        handler.getValue()
+                .accept(
+                        "world:" + WORLD.getFullBaseId() + ":entities.changed",
+                        "{\"names\":[\"" + String.join("\",\"", names) + "\"]}");
+    }
+
+    private static WEntity animal(String name, double x) {
+        return WEntity.builder()
+                .name(name)
+                .worldId(WORLD.getId())
+                .position(Vector3.builder().x(x).y(1).z(1).build())
+                .affectedChunks(List.of("0:0"))
+                .build();
+    }
+}
