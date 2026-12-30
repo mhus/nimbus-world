@@ -1,8 +1,12 @@
 package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.RotationXY;
 import de.mhus.nimbus.generated.types.Vector3Int;
+import de.mhus.nimbus.generated.types.VisibilityModifier;
+import java.util.HashMap;
+import java.util.Map;
 
 /**
  * Placement of a {@link WLayerModel} in the world: rotate around the origin of
@@ -69,6 +73,27 @@ public record ModelTransform(int mountX, int mountY, int mountZ, int rotation) {
                 .build();
     }
 
+    /** Modifiers for a status may turn the block into another direction, e.g. an open door. */
+    private static Map<String, BlockModifier> rotate(Map<String, BlockModifier> modifiers, int steps) {
+        if (modifiers == null || Math.floorMod(steps, STEPS) == 0) {
+            return modifiers;
+        }
+        Map<String, BlockModifier> rotated = new HashMap<>();
+        modifiers.forEach((status, modifier) -> rotated.put(status, rotate(modifier, steps)));
+        return rotated;
+    }
+
+    private static BlockModifier rotate(BlockModifier modifier, int steps) {
+        if (modifier.getVisibility() == null || modifier.getVisibility().getRotation() == null) {
+            return modifier;
+        }
+        VisibilityModifier visibility = ModifierCopy.of(modifier.getVisibility());
+        visibility.setRotation(rotate(visibility.getRotation(), steps));
+        BlockModifier rotated = ModifierCopy.of(modifier);
+        rotated.setVisibility(visibility);
+        return rotated;
+    }
+
     private static Block copy(Block source, Vector3Int position, int steps) {
         return Block.builder()
                 .position(position)
@@ -77,7 +102,7 @@ public record ModelTransform(int mountX, int mountY, int mountZ, int rotation) {
                 .rotation(rotate(source.getRotation(), steps))
                 .faceVisibility(source.getFaceVisibility())
                 .status(source.getStatus())
-                .modifiers(source.getModifiers())
+                .modifiers(rotate(source.getModifiers(), steps))
                 .metadata(source.getMetadata())
                 .level(source.getLevel())
                 .source(source.getSource())

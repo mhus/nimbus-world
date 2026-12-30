@@ -2007,6 +2007,10 @@ public class WLayerService implements StorageProvider {
         if (foundBlock == null) {
             return null;
         }
+        if (sourceModel == null && layer.getLayerType() == LayerType.MODEL) {
+            // Chunks made of the merged terrain only know the layer
+            sourceModel = findModelForBlock(layer.getLayerDataId(), x, y, z);
+        }
 
         return new BlockOrigin(layer, terrain, sourceModel, foundBlock);
     }

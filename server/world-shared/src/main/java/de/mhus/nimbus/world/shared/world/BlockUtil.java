@@ -19,6 +19,7 @@ public class BlockUtil {
 
     public static final String AIR_BLOCK_TYPE = "n:0"; // Standard AIR block type identifier
     public static final String DEFAULT_STATUS = "default"; // Default block status
+    public static final String OPEN_STATUS = "open"; // Status of an open door or window
     private static final String LEGACY_DEFAULT_STATUS = "0"; // Default status when it was still a number
 
     /**

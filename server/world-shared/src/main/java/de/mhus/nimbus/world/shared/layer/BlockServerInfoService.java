@@ -4,13 +4,11 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.BlockMetadata;
 import de.mhus.nimbus.generated.types.Vector3Int;
-import de.mhus.nimbus.shared.types.WorldId;
-import de.mhus.nimbus.shared.utils.TypeUtil;
-import de.mhus.nimbus.world.shared.layer.EditDraftService.DraftBlock;
+import de.mhus.nimbus.world.shared.layer.VisibleBlockService.Change;
+import de.mhus.nimbus.world.shared.layer.VisibleBlockService.Place;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.TreeMap;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -23,8 +21,7 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class BlockServerInfoService {
 
-    private final WLayerService layerService;
-    private final EditDraftService draftService;
+    private final VisibleBlockService blockService;
 
     /**
      * @param model model of the block, null if it belongs to none
@@ -41,11 +38,9 @@ public class BlockServerInfoService {
             boolean interactive,
             Map<String, String> serverInfo) {}
 
-    private record Place(WLayer layer, String model, int epoch, boolean draft, LayerBlock block) {}
-
     /** Server info of the visible block at a position, with its draft if there is one. */
     public ServerInfoState find(String worldId, int x, int y, int z, Integer epoch) {
-        return toState(requirePlace(worldId, position(x, y, z), epoch));
+        return toState(blockService.require(worldId, position(x, y, z), epoch));
     }
 
     /**
@@ -56,69 +51,14 @@ public class BlockServerInfoService {
      */
     public ServerInfoState set(
             String worldId, int x, int y, int z, Map<String, String> serverInfo, boolean interactive, Integer epoch) {
-        Place place = requirePlace(worldId, position(x, y, z), epoch);
-        LayerBlock changed = withServerInfo(place.block(), serverInfo, interactive);
-        draftService.write(place.layer(), place.epoch(), place.model(), List.of(changed));
-        return toState(new Place(place.layer(), place.model(), place.epoch(), true, changed));
+        Place place = blockService.require(worldId, position(x, y, z), epoch);
+        Block changed = withServerInfo(place.block().getBlock(), serverInfo, interactive);
+        return toState(blockService.draft(List.of(new Change(place, changed))).getFirst());
     }
 
-    private Place requirePlace(String worldId, Vector3Int position, Integer epoch) {
-        String baseWorldId = WorldId.of(worldId)
-                .orElseThrow(() -> new IllegalArgumentException("Invalid worldId: " + worldId))
-                .toBaseWorldId()
-                .getId();
-        Place stored = findStored(baseWorldId, position, epoch);
-        int draftEpoch = stored == null ? epoch == null ? 0 : epoch : stored.epoch();
-        Place place = findDraft(baseWorldId, position, draftEpoch, stored);
-        if (place == null || BlockUtil.isAirType(place.block().getBlock().getBlockTypeId())) {
-            throw new IllegalArgumentException("No block at " + TypeUtil.toStringWorldCoord(position));
-        }
-        return place;
-    }
-
-    private Place findStored(String worldId, Vector3Int position, Integer epoch) {
-        WLayerService.BlockOrigin origin =
-                layerService.findBlockOrigin(worldId, position.getX(), position.getY(), position.getZ());
-        if (origin == null) {
-            return null;
-        }
-        WLayer layer = origin.layer();
-        ModelEditService.requireEpoch(layer, epoch);
-        if (layer.getLayerType() == LayerType.MODEL && origin.model() == null) {
-            throw new IllegalArgumentException("The model of the block at " + TypeUtil.toStringWorldCoord(position)
-                    + " in layer " + layer.getName() + " is unknown");
-        }
-        LayerBlock block = origin.layerBlock();
-        if (origin.terrain() == null && origin.model() != null) {
-            // Taken from the model itself, there it has the position in the model
-            block = withBlock(block, ModelTransform.of(origin.model()).toWorld(block.getBlock()));
-        }
-        String model = origin.model() == null ? null : origin.model().getName();
-        return new Place(layer, model, ModelEditService.epochOf(layer, epoch), false, block);
-    }
-
-    /** Draft that covers the stored block, otherwise the stored one. */
-    private Place findDraft(String worldId, Vector3Int position, int epoch, Place stored) {
-        for (WLayer layer : layerService.findByWorldId(worldId, epoch).reversed()) {
-            boolean storedLayer = stored != null
-                    && layer.getLayerDataId() != null
-                    && layer.getLayerDataId().equals(stored.layer().getLayerDataId());
-            Optional<DraftBlock> draft = !layer.isEnabled() || layer.getLayerDataId() == null
-                    ? Optional.empty()
-                    : draftService.findBlock(layer, epoch, position);
-            if (draft.isPresent()) {
-                return new Place(
-                        layer, draft.get().model(), epoch, true, draft.get().block());
-            }
-            if (storedLayer) {
-                return stored;
-            }
-        }
-        return stored;
-    }
-
-    private static LayerBlock withServerInfo(LayerBlock source, Map<String, String> serverInfo, boolean interactive) {
-        BlockMetadata current = source.getBlock().getMetadata();
+    /** Copy of the block with this server info, empty for none. */
+    static Block withServerInfo(Block source, Map<String, String> serverInfo, boolean interactive) {
+        BlockMetadata current = source.getMetadata();
         BlockMetadata metadata = new BlockMetadata();
         if (current != null) {
             metadata.setId(current.getId());
@@ -130,18 +70,10 @@ public class BlockServerInfoService {
             metadata.setServer(new TreeMap<>(serverInfo));
             metadata.setInteractive(interactive ? Boolean.TRUE : null);
         }
-        Block block = BlockUtil.cloneBlock(source.getBlock());
-        block.setPosition(source.getBlock().getPosition());
+        Block block = BlockUtil.cloneBlock(source);
+        block.setPosition(source.getPosition());
         block.setMetadata(metadata.equals(new BlockMetadata()) ? null : metadata);
-        return withBlock(source, block);
-    }
-
-    private static LayerBlock withBlock(LayerBlock source, Block block) {
-        return LayerBlock.builder()
-                .block(block)
-                .metadata(source.getMetadata())
-                .group(source.getGroup())
-                .build();
+        return block;
     }
 
     private static ServerInfoState toState(Place place) {

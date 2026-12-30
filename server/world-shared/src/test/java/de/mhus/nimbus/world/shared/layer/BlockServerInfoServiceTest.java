@@ -47,7 +47,7 @@ class BlockServerInfoServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BlockServerInfoService(layerService, draftService);
+        service = new BlockServerInfoService(new VisibleBlockService(layerService, draftService));
         lenient().when(layerService.findByWorldId(WORLD, 0)).thenReturn(List.of(ground, structures));
         lenient().when(draftService.findBlock(any(), anyInt(), any())).thenReturn(Optional.empty());
     }
@@ -105,6 +105,15 @@ class BlockServerInfoServiceTest {
                 .returns("tower", BlockServerInfoService.ServerInfoState::model)
                 .returns("door", BlockServerInfoService.ServerInfoState::block);
         verify(draftService).write(eq(structures), eq(0), eq("tower"), any());
+    }
+
+    @Test
+    void needsTheModelOnlyWithoutADraft() {
+        store(structures, new WLayerTerrain(), null, block("pane", POSITION));
+
+        assertThatThrownBy(() -> service.find(WORLD, 4, 70, 5, null)).hasMessageContaining("is unknown");
+        draft(structures, "house", block("window", POSITION));
+        assertThat(service.find(WORLD, 4, 70, 5, null).model()).isEqualTo("house");
     }
 
     @Test

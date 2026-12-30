@@ -55,6 +55,7 @@ public class BlockTypeLibraryService {
      *
      * @param textures      replaces all textures
      * @param box           part of the position it fills, null also if it is no box
+     * @param openBox       the same for the status open of a door or window, which is not solid then
      * @param autoClimbable walk up without jumping
      * @param light         strength of the light it emits, 0 for none
      * @param wind          how it moves in the wind
@@ -68,6 +69,7 @@ public class BlockTypeLibraryService {
             Shape shape,
             Map<TextureKey, Texture> textures,
             Box box,
+            Box openBox,
             Boolean solid,
             Boolean autoClimbable,
             Double climbable,
@@ -257,6 +259,9 @@ public class BlockTypeLibraryService {
                 blockType.getModifiers().computeIfAbsent(BlockUtil.DEFAULT_STATUS, key -> new BlockModifier());
         applyVisibility(collection, definition, modifier);
         applyPhysics(definition, modifier);
+        if (definition.openBox() != null) {
+            blockType.getModifiers().put(BlockUtil.OPEN_STATUS, toOpenModifier(definition.openBox()));
+        }
         if (definition.light() != null) {
             modifier.setIllumination(
                     definition.light() <= 0
@@ -267,6 +272,14 @@ public class BlockTypeLibraryService {
                                     .build());
         }
         return blockType;
+    }
+
+    private static BlockModifier toOpenModifier(Box box) {
+        BlockModifier modifier = new BlockModifier();
+        modifier.setVisibility(
+                VisibilityModifier.builder().offsets(box.toOffsets()).build());
+        modifier.setPhysics(PhysicsModifier.builder().solid(false).build());
+        return modifier;
     }
 
     private static void applyVisibility(WorldId collection, Definition definition, BlockModifier modifier) {
@@ -349,6 +362,10 @@ public class BlockTypeLibraryService {
                     .shape(shapeOf(visibility.getShape()))
                     .textures(texturesOf(visibility.getTextures()))
                     .box(Box.of(visibility.getOffsets()).orElse(null));
+        }
+        BlockModifier open = blockType.getModifiers().get(BlockUtil.OPEN_STATUS);
+        if (open != null && open.getVisibility() != null) {
+            definition.openBox(Box.of(open.getVisibility().getOffsets()).orElse(null));
         }
         PhysicsModifier physics = modifier.getPhysics();
         if (physics != null) {

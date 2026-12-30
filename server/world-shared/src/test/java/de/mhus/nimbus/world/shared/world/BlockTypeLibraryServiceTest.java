@@ -84,6 +84,21 @@ class BlockTypeLibraryServiceTest {
     }
 
     @Test
+    void canBePassedWhileItIsOpen() {
+        Box open = new Box(0, 0, 0, 0.188, 1, 1);
+        when(blockTypeService.findByBlockId(MC, "fern")).thenReturn(Optional.of(existing("fern")));
+        service.save(MC, List.of(Definition.builder().name("fern").openBox(open).build()), false);
+
+        BlockType saved = saved("fern");
+        assertThat(saved.getModifiers().get(BlockUtil.OPEN_STATUS).getPhysics().getSolid())
+                .isFalse();
+        when(blockTypeService.findByBlockId(MC, "fern"))
+                .thenReturn(Optional.of(
+                        WBlockType.builder().name("fern").publicData(saved).build()));
+        assertThat(service.find(MC, "fern").orElseThrow().openBox()).isEqualTo(open);
+    }
+
+    @Test
     void movesInTheWind() {
         Wind wind = new Wind(0.3, 0.95);
         when(blockTypeService.findByBlockId(MC, "fern")).thenReturn(Optional.of(existing("fern")));

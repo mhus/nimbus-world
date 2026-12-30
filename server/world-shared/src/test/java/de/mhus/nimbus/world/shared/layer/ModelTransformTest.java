@@ -3,8 +3,11 @@ package de.mhus.nimbus.world.shared.layer;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.RotationXY;
 import de.mhus.nimbus.generated.types.Vector3Int;
+import de.mhus.nimbus.generated.types.VisibilityModifier;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -41,6 +44,28 @@ class ModelTransformTest {
         assertThat(world.getRotation()).isNull();
         assertThat(world.getBlockTypeId()).isEqualTo("n:s");
         assertThat(local.getPosition()).isEqualTo(vector(1, 0, 0));
+    }
+
+    @Test
+    void turnsTheDirectionOfAStatus() {
+        BlockModifier open = BlockModifier.builder()
+                .visibility(VisibilityModifier.builder()
+                        .shape(1)
+                        .rotation(RotationXY.builder().x(0).y(180).build())
+                        .build())
+                .build();
+        Block local = block(1, 0, 0, 90);
+        local.setModifiers(Map.of("open", open));
+
+        VisibilityModifier turned = new ModelTransform(0, 0, 0, 1)
+                .toWorld(local)
+                .getModifiers()
+                .get("open")
+                .getVisibility();
+
+        assertThat(turned.getRotation().getY()).isEqualTo(90);
+        assertThat(turned.getShape()).isEqualTo(1);
+        assertThat(open.getVisibility().getRotation().getY()).isEqualTo(180);
     }
 
     private static Block block(int x, int y, int z, double yaw) {

@@ -220,6 +220,7 @@ public class LibraryTools implements McpToolBean {
                 .shape(request.shape())
                 .textures(request.textures() == null ? null : toTextures(request.textures()))
                 .box(request.box() == null ? null : toBox(request.name(), request.box()))
+                .openBox(request.openBox() == null ? null : toBox(request.name(), request.openBox()))
                 .solid(request.solid())
                 .autoClimbable(request.autoClimbable())
                 .climbable(request.climbable())

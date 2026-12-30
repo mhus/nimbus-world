@@ -33,6 +33,12 @@ public record BlockTypeRequest(
                 required = false)
         List<Double> box,
 
+        @ToolParam(
+                description =
+                        "Like box for an open door or window, seen from the same direction. It can be passed then. Makes the block type usable for openable_set",
+                required = false)
+        List<Double> openBox,
+
         @ToolParam(required = false) Boolean solid,
 
         @ToolParam(description = "Walk up without jumping", required = false)
