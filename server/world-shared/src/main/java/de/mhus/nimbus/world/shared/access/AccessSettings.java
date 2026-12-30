@@ -198,7 +198,7 @@ public class AccessSettings {
      * {worldId} placeholder will be replaced with actual worldId.
      */
     public String getJumpUrlAgent() {
-        return Strings.isBlank(jumpUrlAgent) ? "http://localhost:3002?worldId={worldId}" : jumpUrlAgent;
+        return Strings.isBlank(jumpUrlAgent) ? "http://localhost:3002/controls/?worldId={worldId}" : jumpUrlAgent;
     }
 
     /**
