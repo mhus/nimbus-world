@@ -77,6 +77,7 @@ public class ChunkRegistrationListener {
         Set<WorldId> toRemove = new HashSet<>(subscribedWorlds);
         toRemove.removeAll(knownWorlds);
         for (WorldId worldId : toRemove) {
+            redisMessaging.unsubscribe(worldId.getId(), "c.r");
             subscribedWorlds.remove(worldId);
             multiWorldChunkService.removeWorld(worldId);
             log.info("Unsubscribed from chunk registrations for world: {}", worldId);

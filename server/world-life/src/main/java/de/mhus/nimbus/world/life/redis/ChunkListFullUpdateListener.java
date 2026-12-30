@@ -75,6 +75,7 @@ public class ChunkListFullUpdateListener {
         Set<WorldId> toRemove = new HashSet<>(subscribedWorlds);
         toRemove.removeAll(knownWorlds);
         for (WorldId worldId : toRemove) {
+            redisMessaging.unsubscribe(worldId.getId(), "c.full");
             subscribedWorlds.remove(worldId);
             log.info("Unsubscribed from chunk list full updates for world: {}", worldId);
         }

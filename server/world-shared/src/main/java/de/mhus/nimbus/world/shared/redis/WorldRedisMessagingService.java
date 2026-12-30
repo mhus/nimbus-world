@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.redis;
 import de.mhus.nimbus.shared.types.WorldId;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,13 @@ public class WorldRedisMessagingService {
 
     private final StringRedisTemplate redisTemplate;
     private final RedisMessageListenerContainer container;
+    /**
+     * Channels about the simulation of one instance: chunk registrations (c.r, c.full), entity interactions, attacks on
+     * entities, pathways, status and ownership of entities. Entities have the same names in all instances of a world.
+     */
+    private static final Set<String> INSTANCE_CHANNELS =
+            Set.of("c.r", "c.full", "e.int", "v.d.e", "e.p", "e.s.u", "e.o");
+
     private final Map<String, MessageListener> listeners = new ConcurrentHashMap<>();
 
     public void publish(String worldId, String channel, String message) {
@@ -120,7 +128,11 @@ public class WorldRedisMessagingService {
         log.info("Subscribed to global Redis channel: {}", t);
     }
 
+    /**
+     * Changes of world data go to all instances of the world, what happens in an instance stays in it.
+     */
     private String topic(String worldId, String channel) {
-        return "world:" + WorldId.unchecked(worldId).getFullBaseId() + ":" + channel;
+        WorldId id = WorldId.unchecked(worldId);
+        return "world:" + (INSTANCE_CHANNELS.contains(channel) ? id.getFullId() : id.getFullBaseId()) + ":" + channel;
     }
 }

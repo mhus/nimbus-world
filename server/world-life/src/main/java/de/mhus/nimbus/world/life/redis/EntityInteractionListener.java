@@ -83,6 +83,7 @@ public class EntityInteractionListener {
         Set<WorldId> toRemove = new HashSet<>(subscribedWorlds);
         toRemove.removeAll(knownWorlds);
         for (WorldId worldId : toRemove) {
+            redisMessaging.unsubscribe(worldId.getId(), "e.int");
             subscribedWorlds.remove(worldId);
             log.info("Unsubscribed from entity interactions for world: {}", worldId);
         }

@@ -32,4 +32,32 @@ class WorldRedisMessagingServiceTest {
         Mockito.verify(container)
                 .removeMessageListener(any(MessageListener.class), eq(ChannelTopic.of("world:r1:w1:::updates")));
     }
+
+    @Test
+    void whatHappensInAnInstanceStaysInIt() {
+        StringRedisTemplate template = Mockito.mock(StringRedisTemplate.class);
+        RedisMessageListenerContainer container = Mockito.mock(RedisMessageListenerContainer.class);
+        WorldRedisMessagingService svc = new WorldRedisMessagingService(template, container);
+
+        svc.subscribe("r1:w1::i-a", "v.d.e", (topic, msg) -> {});
+        svc.subscribe("r1:w1::i-b", "v.d.e", (topic, msg) -> {});
+        svc.publish("r1:w1::i-b", "v.d.e", "attack");
+
+        Mockito.verify(container)
+                .addMessageListener(any(MessageListener.class), eq(ChannelTopic.of("world:r1:w1::i-a:v.d.e")));
+        Mockito.verify(container)
+                .addMessageListener(any(MessageListener.class), eq(ChannelTopic.of("world:r1:w1::i-b:v.d.e")));
+        Mockito.verify(template).convertAndSend("world:r1:w1::i-b:v.d.e", "attack");
+    }
+
+    @Test
+    void changesOfWorldDataReachAllInstances() {
+        StringRedisTemplate template = Mockito.mock(StringRedisTemplate.class);
+        WorldRedisMessagingService svc =
+                new WorldRedisMessagingService(template, Mockito.mock(RedisMessageListenerContainer.class));
+
+        svc.publish("r1:w1::e-0", "b.u", "blocks");
+
+        Mockito.verify(template).convertAndSend("world:r1:w1:::b.u", "blocks");
+    }
 }
