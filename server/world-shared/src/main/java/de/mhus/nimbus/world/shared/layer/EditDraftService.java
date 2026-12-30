@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -39,6 +40,9 @@ public class EditDraftService {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record DraftInfo(String layer, String model, int blocks, Instant createdAt, Instant modifiedAt) {}
+
+    /** @param model null for a block without a model */
+    record DraftBlock(String model, LayerBlock block) {}
 
     /** Drafts of all editors in an epoch, those of a person as well as those of a tool. */
     public List<DraftInfo> list(String worldId, int epoch) {
@@ -104,6 +108,14 @@ public class EditDraftService {
                 .getOrDefault(model, List.of())
                 .forEach(block -> blocks.put(block.getBlock().getPosition(), block));
         return blocks;
+    }
+
+    /** Uncommitted block of a layer at a position, air if it is removed. */
+    Optional<DraftBlock> findBlock(WLayer layer, int epoch, Vector3Int position) {
+        return entries(layer, epoch).stream()
+                .filter(entry -> position.equals(entry.getBlock().getBlock().getPosition()))
+                .findFirst()
+                .map(entry -> new DraftBlock(StringUtils.trimToNull(entry.getModelName()), entry.getBlock()));
     }
 
     /**

@@ -5,6 +5,7 @@ import de.mhus.nimbus.generated.types.ChunkData;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
+import de.mhus.nimbus.world.shared.layer.BlockServerInfoService;
 import de.mhus.nimbus.world.shared.layer.WEditCache;
 import de.mhus.nimbus.world.shared.layer.WEditCacheService;
 import de.mhus.nimbus.world.shared.world.*;
@@ -24,6 +25,7 @@ public class ChunkTools implements McpToolBean {
     private final WChunkService chunkService;
     private final WWorldService worldService;
     private final WEditCacheService editCacheService;
+    private final BlockServerInfoService serverInfoService;
 
     @Tool(
             name = "get_chunk_data",
@@ -217,7 +219,7 @@ public class ChunkTools implements McpToolBean {
     @Tool(
             name = "list_server_info_keys",
             description =
-                    "List all block coordinate keys that have server info in a chunk. Returns coordinate keys like '-24,70,39'.")
+                    "List all block coordinate keys that have server info in a chunk, without uncommitted changes. Returns coordinate keys like '-24,70,39'.")
     public Map<String, Object> listServerInfoKeys(
             @ToolParam(description = "World ID") String worldId,
             @ToolParam(description = "Chunk key (e.g. '-1:1')") String chunkKey) {
@@ -232,61 +234,50 @@ public class ChunkTools implements McpToolBean {
     @Tool(
             name = "get_server_info",
             description =
-                    "Get server info (metadata) for a specific block position. Server info contains action configuration like 'action=door', 'value=toggle' etc.")
-    public Map<String, Object> getServerInfo(
+                    "Get the server info of a block. It says what the block does when a player uses it, e.g. action=door, value=toggle. Includes uncommitted changes.")
+    public BlockServerInfoService.ServerInfoState getServerInfo(
             @ToolParam(description = "World ID") String worldId,
             @ToolParam(description = "World X coordinate") int x,
             @ToolParam(description = "World Y coordinate") int y,
-            @ToolParam(description = "World Z coordinate") int z) {
-        log.debug("MCP: Get server info: worldId={}, x={}, y={}, z={}", worldId, x, y, z);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
-
-        Optional<Map<String, String>> info = chunkService.getServerInfo(wid, x, y, z);
-        Map<String, Object> result = new HashMap<>();
-        result.put("x", x);
-        result.put("y", y);
-        result.put("z", z);
-        result.put("found", info.isPresent());
-        info.ifPresent(map -> result.put("serverInfo", map));
-        return result;
+            @ToolParam(description = "World Z coordinate") int z,
+            @ToolParam(description = "Epoch of the draft", required = false) Integer epoch) {
+        return serverInfoService.find(worldId, x, y, z, epoch);
     }
 
     @Tool(
             name = "set_server_info",
             description =
-                    "Set server info (metadata) for a specific block position. Use to configure block actions like doors (action=door, value=toggle).")
-    public Map<String, Object> setServerInfo(
+                    "Draft to replace the server info of a block, e.g. action=door, value=toggle. It is saved with the block in its layer. Players have it after draft_commit with the returned layer. A commit can be undone with ground_undo or model_undo.")
+    public BlockServerInfoService.ServerInfoState setServerInfo(
             @ToolParam(description = "World ID") String worldId,
             @ToolParam(description = "World X coordinate") int x,
             @ToolParam(description = "World Y coordinate") int y,
             @ToolParam(description = "World Z coordinate") int z,
-            @ToolParam(description = "Server info key-value pairs (e.g. {\"action\": \"door\", \"value\": \"toggle\"})")
-                    Map<String, String> serverInfo) {
-        log.debug("MCP: Set server info: worldId={}, x={}, y={}, z={}, info={}", worldId, x, y, z, serverInfo);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
-
+            @ToolParam(description = "All key-value pairs (e.g. {\"action\": \"door\", \"value\": \"toggle\"})")
+                    Map<String, String> serverInfo,
+            @ToolParam(
+                            description =
+                                    "Players can select and use the block, default true. false if it only reacts to a collision",
+                            required = false)
+                    Boolean interactive,
+            @ToolParam(description = "Epoch of the draft", required = false) Integer epoch) {
         if (serverInfo == null || serverInfo.isEmpty()) {
-            throw new McpToolException("serverInfo must not be empty");
+            throw new McpToolException("serverInfo must not be empty, use remove_server_info");
         }
-
-        chunkService.setServerInfo(wid, x, y, z, serverInfo);
-        return Map.of("x", x, "y", y, "z", z, "serverInfo", serverInfo, "status", "saved");
+        return serverInfoService.set(worldId, x, y, z, serverInfo, !Boolean.FALSE.equals(interactive), epoch);
     }
 
-    @Tool(name = "remove_server_info", description = "Remove server info (metadata) for a specific block position.")
-    public Map<String, Object> removeServerInfo(
+    @Tool(
+            name = "remove_server_info",
+            description =
+                    "Draft to remove the server info of a block, it does nothing afterwards. Use draft_commit with the returned layer.")
+    public BlockServerInfoService.ServerInfoState removeServerInfo(
             @ToolParam(description = "World ID") String worldId,
             @ToolParam(description = "World X coordinate") int x,
             @ToolParam(description = "World Y coordinate") int y,
-            @ToolParam(description = "World Z coordinate") int z) {
-        log.debug("MCP: Remove server info: worldId={}, x={}, y={}, z={}", worldId, x, y, z);
-
-        var wid = WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
-
-        chunkService.removeServerInfo(wid, x, y, z);
-        return Map.of("x", x, "y", y, "z", z, "status", "removed");
+            @ToolParam(description = "World Z coordinate") int z,
+            @ToolParam(description = "Epoch of the draft", required = false) Integer epoch) {
+        return serverInfoService.set(worldId, x, y, z, Map.of(), false, epoch);
     }
 
     private Optional<ChunkData> loadChunkData(WorldId worldId, String chunkKey, Integer epoch) {
