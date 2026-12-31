@@ -1,12 +1,16 @@
 package de.mhus.nimbus.world.shared.layer;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.BlockModifier;
+import de.mhus.nimbus.generated.types.BlockType;
 import de.mhus.nimbus.generated.types.BlockTypeType;
+import de.mhus.nimbus.generated.types.VisibilityModifier;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,6 +47,9 @@ public class FaceVisibilityService {
 
     private final WBlockTypeService blockTypeService;
 
+    /** @param lower if the block type is lower than a whole block, e.g. a path: its neighbors show a bit of their side */
+    private record Shape(BlockTypeType type, boolean lower) {}
+
     private record Position(int x, int y, int z) {
         static Position of(Block block) {
             return new Position(
@@ -54,7 +61,7 @@ public class FaceVisibilityService {
 
     /**
      * Set the face visibility of all GROUND, PATH and BLOCK type blocks of a chunk.
-     * A face is hidden only if another block of these types covers it. Faces at the chunk boundary stay
+     * A face is hidden only if another block of these types covers it completely. Faces at the chunk boundary stay
      * visible. Water shows its sides only beside air, e.g. at a step or a waterfall. Its neighbors in the next
      * chunk are not known, there the sides stay hidden: walls in the middle of a lake would be worse than a gap.
      * They also stay hidden if the surface slopes down to the water below.
@@ -78,17 +85,22 @@ public class FaceVisibilityService {
         int minZ = cz * chunkSize;
         int maxZ = minZ + chunkSize - 1;
 
-        Map<String, Optional<BlockTypeType>> types = new HashMap<>();
+        Map<String, Optional<Shape>> shapes = new HashMap<>();
         Map<Position, Block> covering = new HashMap<>();
+        Set<Position> lower = new HashSet<>();
         Map<Position, Block> water = new HashMap<>();
         for (Block block : blocks) {
             if (block == null || block.getPosition() == null || block.getBlockTypeId() == null) {
                 continue;
             }
-            BlockTypeType type = types.computeIfAbsent(block.getBlockTypeId(), id -> findType(wid, id))
+            Shape shape = shapes.computeIfAbsent(block.getBlockTypeId(), id -> findShape(wid, id))
                     .orElse(null);
+            BlockTypeType type = shape == null ? null : shape.type();
             if (COVERING_TYPES.contains(type)) {
                 covering.put(Position.of(block), block);
+                if (shape.lower()) {
+                    lower.add(Position.of(block));
+                }
             } else if (type == BlockTypeType.WATER) {
                 water.put(Position.of(block), block);
             }
@@ -103,13 +115,15 @@ public class FaceVisibilityService {
             int y = block.getPosition().getY();
             int z = block.getPosition().getZ();
 
+            boolean isLower = lower.contains(new Position(x, y, z));
+            Predicate<Position> open = other -> !positions.contains(other) || !isLower && lower.contains(other);
             int visible = 0;
-            if (!positions.contains(new Position(x, y + 1, z))) visible |= TOP;
-            if (!positions.contains(new Position(x, y - 1, z))) visible |= BOTTOM;
-            if (x == minX || !positions.contains(new Position(x - 1, y, z))) visible |= LEFT;
-            if (x == maxX || !positions.contains(new Position(x + 1, y, z))) visible |= RIGHT;
-            if (z == maxZ || !positions.contains(new Position(x, y, z + 1))) visible |= FRONT;
-            if (z == minZ || !positions.contains(new Position(x, y, z - 1))) visible |= BACK;
+            if (isLower || !positions.contains(new Position(x, y + 1, z))) visible |= TOP;
+            if (open.test(new Position(x, y - 1, z))) visible |= BOTTOM;
+            if (x == minX || open.test(new Position(x - 1, y, z))) visible |= LEFT;
+            if (x == maxX || open.test(new Position(x + 1, y, z))) visible |= RIGHT;
+            if (z == maxZ || open.test(new Position(x, y, z + 1))) visible |= FRONT;
+            if (z == minZ || open.test(new Position(x, y, z - 1))) visible |= BACK;
             block.setFaceVisibility(visible);
         }
         water.forEach((position, block) -> {
@@ -169,10 +183,27 @@ public class FaceVisibilityService {
         return block.getFaceVisibility() != null && (block.getFaceVisibility() & FIXED) != 0;
     }
 
-    private Optional<BlockTypeType> findType(WorldId worldId, String blockTypeId) {
+    private Optional<Shape> findShape(WorldId worldId, String blockTypeId) {
         return blockTypeService
                 .findByBlockId(worldId, blockTypeId)
                 .map(WBlockType::getPublicData)
-                .map(data -> data.getType());
+                .filter(data -> data.getType() != null)
+                .map(data -> new Shape(data.getType(), isLower(data)));
+    }
+
+    private static boolean isLower(BlockType blockType) {
+        List<Float> offsets = Optional.ofNullable(blockType.getModifiers())
+                .map(modifiers ->
+                        modifiers.get(blockType.getInitialStatus() == null ? "default" : blockType.getInitialStatus()))
+                .map(BlockModifier::getVisibility)
+                .map(VisibilityModifier::getOffsets)
+                .orElse(List.of());
+        for (int corner = UPPER_CORNERS; corner < 2 * UPPER_CORNERS; corner++) {
+            int index = corner * 3 + 1;
+            if (index < offsets.size() && offsets.get(index) != null && offsets.get(index) < 0) {
+                return true;
+            }
+        }
+        return false;
     }
 }

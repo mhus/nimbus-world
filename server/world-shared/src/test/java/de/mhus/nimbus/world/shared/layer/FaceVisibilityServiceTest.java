@@ -6,14 +6,17 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 
 import de.mhus.nimbus.generated.types.Block;
+import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.BlockType;
 import de.mhus.nimbus.generated.types.BlockTypeType;
 import de.mhus.nimbus.generated.types.Vector3Int;
+import de.mhus.nimbus.generated.types.VisibilityModifier;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +65,25 @@ class FaceVisibilityServiceTest {
         apply(block);
 
         assertThat(block.getFaceVisibility()).isEqualTo(ALL);
+    }
+
+    @Test
+    void besideALowerPathTheSideStaysVisible() {
+        VisibilityModifier visibility = new VisibilityModifier();
+        visibility.setOffsets(raise(-0.0625f, -0.0625f, -0.0625f, -0.0625f));
+        BlockModifier modifier = new BlockModifier();
+        modifier.setVisibility(visibility);
+        type("n:path", BlockTypeType.PATH).setModifiers(Map.of("default", modifier));
+        Block ground = block("n:ground", 5, 10, 5);
+        Block path = block("n:path", 6, 10, 5);
+        Block nextPath = block("n:path", 7, 10, 5);
+        Block below = block("n:ground", 6, 9, 5);
+
+        apply(ground, path, nextPath, below);
+
+        assertThat(ground.getFaceVisibility()).isEqualTo(ALL);
+        assertThat(path.getFaceVisibility()).isEqualTo(ALL - 4 - 8 - 2);
+        assertThat(below.getFaceVisibility()).isEqualTo(ALL - 1);
     }
 
     @Test
@@ -141,12 +163,13 @@ class FaceVisibilityServiceTest {
         service.apply(List.of(blocks), cx, cz, 32, "test:world");
     }
 
-    private void type(String id, BlockTypeType type) {
+    private BlockType type(String id, BlockTypeType type) {
         BlockType data = new BlockType();
         data.setType(type);
         WBlockType entity = new WBlockType();
         entity.setPublicData(data);
         lenient().when(blockTypeService.findByBlockId(any(), eq(id))).thenReturn(Optional.of(entity));
+        return data;
     }
 
     private static List<Float> raise(float... corners) {
