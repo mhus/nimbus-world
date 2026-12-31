@@ -64,7 +64,9 @@ class HexMapPainter {
         this.sizeX = data.sizeX();
         this.sizeZ = data.sizeZ();
         this.paths = new PathDetector(data).find();
-        this.buildings = findBuildings();
+        BitSet bridges = findBridges();
+        this.paths.or(bridges);
+        this.buildings = findBuildings(bridges);
         this.rivers = findRivers();
     }
 
@@ -242,8 +244,24 @@ class HexMapPainter {
     }
 
     /** Roofs, a building is a group of columns next to each other. */
-    private BitSet findBuildings() {
-        return groups(index -> data.structures()[index] >= MIN_BUILDING_HEIGHT, MIN_BUILDING_COLUMNS);
+    private BitSet findBuildings(BitSet bridges) {
+        return groups(
+                index -> data.structures()[index] >= MIN_BUILDING_HEIGHT && !bridges.get(index), MIN_BUILDING_COLUMNS);
+    }
+
+    /** Bridges are drawn like paths: structures that cross water and are open below, except for their pillars. */
+    private BitSet findBridges() {
+        BitSet structures = new BitSet(sizeX * sizeZ);
+        IntStream.range(0, sizeX * sizeZ)
+                .filter(index -> data.structures()[index] > 0)
+                .forEach(structures::set);
+        BitSet result = new BitSet(sizeX * sizeZ);
+        components(structures).stream()
+                .filter(columns -> columns.stream()
+                        .anyMatch(index -> data.decks().get(index) && data.surfaces()[index] == MapSurface.WATER))
+                .filter(columns -> columns.stream().filter(data.decks()::get).count() * 2 > columns.size())
+                .forEach(columns -> columns.forEach(result::set));
+        return result;
     }
 
     /** Columns that fulfill the condition together with enough of their neighbors. */

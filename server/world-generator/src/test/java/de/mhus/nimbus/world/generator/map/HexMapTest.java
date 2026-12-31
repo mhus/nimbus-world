@@ -120,6 +120,31 @@ class HexMapTest {
     }
 
     @Test
+    void aBridgeIsAPathOverTheWaterAndNoBuilding() {
+        for (int z = -50; z <= 50; z++) {
+            for (int x = -4; x <= 4; x++) {
+                water(x, z, "n:w");
+            }
+        }
+        for (int x = -10; x <= 10; x++) {
+            for (int z = 0; z < 5; z++) {
+                boolean pillar = x % 6 == 0 && (z == 0 || z == 4);
+                for (int y = pillar ? 1 : 6; y <= 6; y++) {
+                    put(x, GROUND + y, z, "n:planks", "structures");
+                }
+            }
+        }
+        HexMapData data = read();
+        HexMapPainter painter = new HexMapPainter(data, null);
+
+        assertThat(painter.content().buildings()).isZero();
+        assertThat(painter.content().pathColumns()).isEqualTo(21 * 5);
+        BufferedImage image = painter.paint();
+        assertThat(colorAt(image, 0, 2) & 0xFFFFFF).isEqualTo(MapSurface.PATH.getColor());
+        assertThat(blueOver(image, 0, 20)).isPositive();
+    }
+
+    @Test
     void aNarrowStripIsAPathAndAWideAreaIsNot() {
         for (int x = -30; x <= 30; x++) {
             for (int z = 0; z < 3; z++) {

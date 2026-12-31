@@ -28,6 +28,9 @@ class HexMapReader {
     private static final String SEA_BLOCK = "n:o";
     private static final int MIN_TREE_HEIGHT = 4;
 
+    /** A deck with its railing. */
+    private static final int MAX_DECK_HEIGHT = 3;
+
     private final HexMapData data;
     private final List<HexMapData.Tree> trees = new ArrayList<>();
     private final int centerX;
@@ -36,6 +39,8 @@ class HexMapReader {
     private final Set<String> structureLayers;
     private final Set<GroundColumn> hidden;
     private final Map<String, Plant> plants = new HashMap<>();
+    /** Height of the lowest block of a building above the ground by column. */
+    private final Map<Integer, Integer> undersides = new HashMap<>();
 
     /**
      * @param noGround        height of columns without ground
@@ -78,6 +83,10 @@ class HexMapReader {
 
     HexMapData finish() {
         coverHidden();
+        undersides.forEach((index, underside) -> data.decks()
+                .set(
+                        index,
+                        underside > data.water()[index] + 1 && data.structures()[index] - underside < MAX_DECK_HEIGHT));
         trees.clear();
         plants.forEach((group, plant) -> {
             if (plant.maxY - plant.minY + 1 >= MIN_TREE_HEIGHT) {
@@ -156,6 +165,7 @@ class HexMapReader {
         } else if (isStructure(layer)) {
             if (height > 0 && !hidden.contains(new GroundColumn(position.getX(), position.getZ()))) {
                 data.structures()[index] = Math.max(data.structures()[index], height);
+                undersides.merge(index, height, Math::min);
             }
         } else if (data.water()[index] > 0) {
             if (height == data.water()[index] && !SEA_BLOCK.equals(block.getBlockTypeId())) {

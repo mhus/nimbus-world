@@ -12,6 +12,7 @@ import java.util.List;
  * @param water      blocks of water above the ground
  * @param freshWater columns with water that is not the sea
  * @param structures height of buildings above the ground, 0 without one
+ * @param decks      columns with something thin of a building that has air below, e.g. a bridge
  */
 record HexMapData(
         int minX,
@@ -23,6 +24,7 @@ record HexMapData(
         int[] water,
         BitSet freshWater,
         int[] structures,
+        BitSet decks,
         List<Tree> trees) {
 
     /** Position of the trunk in the world. */
@@ -41,6 +43,7 @@ record HexMapData(
                 new int[columns],
                 new BitSet(columns),
                 new int[columns],
+                new BitSet(columns),
                 trees);
     }
 
