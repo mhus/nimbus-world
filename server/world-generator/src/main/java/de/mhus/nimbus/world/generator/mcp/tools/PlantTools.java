@@ -65,14 +65,24 @@ public class PlantTools implements McpToolBean {
     @Tool(
             name = "plants_generate",
             description =
-                    "Generate the plants of the biome of a hex again. Uses the parameters gf_flora and gf_density of the hex, see get_hexgrid. Replaces the generated plants of this hex, those that were placed on purpose stay. Not a draft: players see it at once, ask the user first. The preview shows how many plants there would be, the places are random each time. Can be undone with ground_undo and groundLayer.")
+                    "Generate the plants of the biome of a hex again. Uses the parameters gf_flora and gf_density of the hex, see get_hexgrid. Replaces the generated plants of this hex, those that were placed on purpose stay. Not a draft: players see it at once, ask the user first. The preview shows how many plants there would be, the places are random each time. Can be undone with ground_undo and groundLayer. For another epoch detach the layers 'ground' and 'flora' first, see layer_detach, else the plants of the other epochs change too.")
     public FloraGeneratorService.FloraResult generate(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Hex q") int q,
             @ToolParam(description = "Hex r") int r,
+            @ToolParam(description = "Epoch whose layers are used, default: the original layers", required = false)
+                    Integer epoch,
+            @ToolParam(description = "Type of the flora instead of gf_flora", required = false) String flora,
+            @ToolParam(description = "Density instead of gf_density, 0 removes the plants", required = false)
+                    Double density,
             @ToolParam(description = "true to only count", required = false) Boolean preview)
             throws ModelBuilderException {
-        return generatorService.generateFlora(world(worldId), q, r, Boolean.TRUE.equals(preview));
+        return generatorService.generateFlora(
+                world(worldId),
+                q,
+                r,
+                new FloraGeneratorService.Variation(epoch, flora, density),
+                Boolean.TRUE.equals(preview));
     }
 
     @Tool(

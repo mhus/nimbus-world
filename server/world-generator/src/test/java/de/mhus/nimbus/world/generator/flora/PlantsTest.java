@@ -175,7 +175,7 @@ class PlantsTest {
 
     @Test
     void generatesPlantsWhereTheyCanGrow() throws Exception {
-        var result = generator.generateFlora(WORLD, 0, 0, false);
+        var result = generator.generateFlora(WORLD, 0, 0, FloraGeneratorService.Variation.NONE, false);
 
         assertThat(result.plants()).containsOnlyKeys("bush", "kelp");
         assertThat(blocks()).hasSize(result.placed());
@@ -193,13 +193,28 @@ class PlantsTest {
         // Both are in chunks the hex shares with its neighbor
         store(block(36, 61, 5, "r:neighbor", "gf_1_0_bush_1"), block(30, 70, 5, "r:crown", "gf_1_0_tree_2"));
 
-        generator.generateFlora(WORLD, 0, 0, false);
+        generator.generateFlora(WORLD, 0, 0, FloraGeneratorService.Variation.NONE, false);
 
         assertThat(blocks())
                 .extracting(block -> block.getBlock().getBlockTypeId())
                 .contains("r:palm", "r:hand", "r:neighbor", "r:crown", "r:bush")
                 .doesNotContain("r:old");
         assertThat(blocks()).extracting(block -> block.getBlock().getPosition()).doesNotHaveDuplicates();
+    }
+
+    @Test
+    void anEpochCanHaveAnotherDensity() throws Exception {
+        store(block(0, 61, 5, "r:old", "gf_0_0_bush_99999"), block(2, 61, 5, "r:hand", null));
+        WLayer flora = layerService.findByWorldIdAndName(WORLD, "flora").orElseThrow();
+        when(layerService.findByWorldIdAndName(WORLD, "flora", 1)).thenReturn(Optional.of(flora));
+
+        var result = generator.generateFlora(WORLD, 0, 0, new FloraGeneratorService.Variation(1, "coast", 0.0), false);
+
+        assertThat(result.flora()).isEqualTo("coast");
+        assertThat(result.placed()).isZero();
+        assertThat(blocks())
+                .extracting(block -> block.getBlock().getBlockTypeId())
+                .containsExactly("r:hand");
     }
 
     @Test
@@ -212,7 +227,7 @@ class PlantsTest {
                         spaced("birch", 5.0).toBuilder().weight(0.2).build(),
                         plant("grass").blocks(List.of("r:grass")).land(true).build())));
 
-        var result = generator.generateFlora(WORLD, 0, 0, false);
+        var result = generator.generateFlora(WORLD, 0, 0, FloraGeneratorService.Variation.NONE, false);
 
         assertThat(result.plants()).containsKeys("oak", "birch", "grass");
         List<LayerBlock> trees = blocks().stream()

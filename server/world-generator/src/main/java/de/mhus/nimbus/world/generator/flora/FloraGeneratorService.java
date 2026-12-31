@@ -76,6 +76,18 @@ public class FloraGeneratorService {
             int chunks,
             String conflict) {}
 
+    /**
+     * What differs from the parameters of the hex.
+     *
+     * @param epoch   epoch whose layers are used, null for the original layers
+     * @param flora   type of the flora instead of gf_flora
+     * @param density density instead of gf_density, 0 removes the generated plants
+     */
+    public record Variation(Integer epoch, String flora, Double density) {
+
+        public static final Variation NONE = new Variation(null, null, null);
+    }
+
     /** New plants of a hex by chunk key. */
     private record Growth(Map<String, List<LayerBlock>> chunks, Map<String, Integer> plants) {
 
@@ -97,7 +109,8 @@ public class FloraGeneratorService {
      * Replace the generated plants of a hex by new ones. All others stay: those of the neighbors and those that were
      * placed on purpose. Can be undone like other commits of a layer.
      */
-    public FloraResult generateFlora(String worldId, int hexQ, int hexR, boolean preview) throws ModelBuilderException {
+    public FloraResult generateFlora(String worldId, int hexQ, int hexR, Variation variation, boolean preview)
+            throws ModelBuilderException {
         WWorld world = worldService
                 .getByWorldId(worldId)
                 .orElseThrow(() -> new ModelBuilderException("World not found: " + worldId));
@@ -105,11 +118,11 @@ public class FloraGeneratorService {
                 .findByWorldIdAndPosition(
                         worldId, HexVector2.builder().q(hexQ).r(hexR).build())
                 .orElseThrow(() -> new ModelBuilderException("HexGrid not found: " + hexQ + ";" + hexR));
-        WLayer floraLayer = layerService
-                .findByWorldIdAndName(worldId, FLORA_LAYER_NAME)
+        WLayer floraLayer = findLayer(worldId, FLORA_LAYER_NAME, variation.epoch())
                 .orElseThrow(() -> new ModelBuilderException("Flora layer not found for world: " + worldId));
 
-        String floraType = hexGrid.getParameters().get("gf_flora");
+        String floraType =
+                Strings.isBlank(variation.flora()) ? hexGrid.getParameters().get("gf_flora") : variation.flora();
         FloraTypeDefinition floraDef = Strings.isBlank(floraType)
                 ? null
                 : catalogService.findFlora(worldId, floraType).orElse(null);
@@ -117,10 +130,10 @@ public class FloraGeneratorService {
                 || floraDef.getPlants() == null
                 || floraDef.getPlants().isEmpty()) {
             log.info("Flora type '{}' has no plants for hex {},{}", floraType, hexQ, hexR);
-            return new FloraResult(preview, FLORA_LAYER_NAME, null, Map.of(), 0, 0, 0, null);
+            return new FloraResult(preview, floraLayer.getName(), null, Map.of(), 0, 0, 0, null);
         }
 
-        Growth growth = grow(world, hexGrid, floraLayer, floraDef, hexQ, hexR);
+        Growth growth = grow(world, hexGrid, floraLayer, floraDef, variation, hexQ, hexR);
         String prefix = PlantGroup.generatedPrefixOf(hexQ, hexR);
         TerrainCommitService.CommitPreview changes = preview
                 ? commitService.preview(floraLayer, replacePlants(world, hexGrid, floraLayer, prefix, growth))
@@ -136,7 +149,7 @@ public class FloraGeneratorService {
                 growth.chunks().size());
         return new FloraResult(
                 preview,
-                FLORA_LAYER_NAME,
+                floraLayer.getName(),
                 floraType,
                 growth.plants(),
                 growth.countBlocks(),
@@ -145,13 +158,27 @@ public class FloraGeneratorService {
                 changes.conflict());
     }
 
+    private Optional<WLayer> findLayer(String worldId, String name, Integer epoch) {
+        return epoch == null
+                ? layerService.findByWorldIdAndName(worldId, name)
+                : layerService.findByWorldIdAndName(worldId, name, epoch);
+    }
+
     private Growth grow(
-            WWorld world, WHexGrid hexGrid, WLayer floraLayer, FloraTypeDefinition floraDef, int hexQ, int hexR) {
-        double density = parseDouble(hexGrid.getParameters().get("gf_density"), 0.2) / DENSITY_DIVIDER;
+            WWorld world,
+            WHexGrid hexGrid,
+            WLayer floraLayer,
+            FloraTypeDefinition floraDef,
+            Variation variation,
+            int hexQ,
+            int hexR) {
+        double density = (variation.density() == null
+                        ? parseDouble(hexGrid.getParameters().get("gf_density"), 0.2)
+                        : variation.density())
+                / DENSITY_DIVIDER;
         // Hex grid context parameters (g_* without prefix) for conditions and model building
         Map<String, String> hexContext = extractHexContext(hexGrid.getParameters());
-        WLayer groundLayer = layerService
-                .findByWorldIdAndName(world.getWorldId(), GROUND_LAYER_NAME)
+        WLayer groundLayer = findLayer(world.getWorldId(), GROUND_LAYER_NAME, variation.epoch())
                 .orElse(null);
         Integer seaLevel = world.getSeaLevel();
         Random random = new Random();

@@ -52,7 +52,7 @@ public class HexGridFloraGeneratorJobExecutor implements JobExecutor {
             log.info("Generating flora for hex {},{} in world {}", hexQ, hexR, job.getWorldId());
 
             int blockCount = floraGeneratorService
-                    .generateFlora(job.getWorldId(), hexQ, hexR, false)
+                    .generateFlora(job.getWorldId(), hexQ, hexR, FloraGeneratorService.Variation.NONE, false)
                     .placed();
 
             log.info("Flora generation complete for hex {},{}: {} blocks placed", hexQ, hexR, blockCount);
