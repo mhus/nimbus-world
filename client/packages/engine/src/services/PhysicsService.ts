@@ -27,7 +27,7 @@ import type {
 } from './physics/types';
 import { WalkModeController } from './physics/WalkModeController';
 import { FlyModeController } from './physics/FlyModeController';
-import type { PhysicsConfig } from './physics/MovementResolver';
+import { getStateSpeed, type PhysicsConfig } from './physics/MovementResolver';
 import { findStandingHeight } from './physics/StandingPlace';
 import type { Modifier, ModifierStack } from './ModifierService';
 import type { MovementStateValues } from '@nimbus/shared';
@@ -1248,7 +1248,7 @@ export class PhysicsService {
     // This method is kept for backwards compatibility only
     if (isPlayerEntity(entity)) {
       // Player: Use cached effective speed (updated when movement state changes)
-      return entity.effectiveSpeed;
+      return getStateSpeed(entity);
     } else {
       // Other entities: Use default constants
       if (entity.inWater) {

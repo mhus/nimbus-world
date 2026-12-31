@@ -10,6 +10,7 @@ import de.mhus.nimbus.shared.types.PlayerData;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.gameplay.Gameplay;
 import de.mhus.nimbus.world.shared.gameplay.GameplayData;
+import de.mhus.nimbus.world.shared.world.WeatherEffect;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Map;
@@ -104,6 +105,9 @@ public class PlayerSession {
     private volatile String hexTitle;
 
     private volatile String hexAudio;
+
+    /** What the weather around the player does to thirst, stamina and walking. */
+    private volatile WeatherEffect weatherEffect = WeatherEffect.NONE;
 
     // Team cache: team membership for this session
     private volatile String cachedTeamId;

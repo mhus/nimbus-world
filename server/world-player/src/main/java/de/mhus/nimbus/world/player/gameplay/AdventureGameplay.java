@@ -201,6 +201,7 @@ public class AdventureGameplay extends BasicGameplay {
         String worldId = session.getWorldId() != null ? session.getWorldId().getId() : null;
         String sourceEntityId = session.getEntityId();
 
+        data.setWeatherEffect(session.getWeatherEffect());
         boolean died = getEffectProcessor().processTick(data, deltaSeconds, outgoingDeltas, worldId, sourceEntityId);
 
         // Publish collected remote vital deltas

@@ -89,6 +89,9 @@ export interface PhysicsEntity {
   /** Speed override (if > 0, overrides effectiveSpeed) */
   speedOverride?: number;
 
+  /** Factor of effectiveSpeed while walking, e.g. in bad weather (default: 1) */
+  walkSpeedFactor?: number;
+
   /** Current jump velocity (varies by state: WALK=8.0, CROUCH=4.0, RIDING=10.0) */
   effectiveJumpSpeed: number;
 

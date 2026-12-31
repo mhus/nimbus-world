@@ -33,6 +33,7 @@ public class HexAmbienceService {
 
     private final HexSettingsService settingsService;
     private final RunningWeatherService runningWeatherService;
+    private final PlayerWeatherService playerWeatherService;
     private final ClientService clientService;
     private final WorldRedisMessagingService redisMessaging;
     private final SessionManager sessionManager;
@@ -41,12 +42,14 @@ public class HexAmbienceService {
     public HexAmbienceService(
             HexSettingsService settingsService,
             RunningWeatherService runningWeatherService,
+            PlayerWeatherService playerWeatherService,
             ClientService clientService,
             WorldRedisMessagingService redisMessaging,
             @Lazy SessionManager sessionManager,
             ObjectMapper objectMapper) {
         this.settingsService = settingsService;
         this.runningWeatherService = runningWeatherService;
+        this.playerWeatherService = playerWeatherService;
         this.clientService = clientService;
         this.redisMessaging = redisMessaging;
         this.sessionManager = sessionManager;
@@ -107,10 +110,10 @@ public class HexAmbienceService {
         Optional<List<String>> running =
                 runningWeatherService.find(session.getWorldId().getFullId(), session.getCurrentHex());
         if (running.isPresent()) {
-            clientService.sendCommand(session, RunningWeatherService.COMMAND, running.get());
+            playerWeatherService.startWeather(session, running.get());
         } else if (!hasWeather(session, hex) && previous != null && hasWeather(session, findHex(session, previous))) {
             // Otherwise the rain would follow the player
-            clientService.sendCommand(session, RunningWeatherService.COMMAND, List.of(RunningWeatherService.CLEAR));
+            playerWeatherService.startWeather(session, List.of(RunningWeatherService.CLEAR));
         }
     }
 

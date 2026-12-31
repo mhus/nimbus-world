@@ -678,6 +678,7 @@ public class WWorldController extends BaseEditorController {
                 w.setSupporter(source.getSupporter());
                 w.setPlayer(source.getPlayer());
                 w.setPublicFlag(source.isPublicFlag());
+                w.setWeatherEffects(source.getWeatherEffects());
             });
 
             // Create duplication job

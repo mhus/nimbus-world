@@ -6,6 +6,7 @@ import de.mhus.nimbus.world.player.ws.SessionManager;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.session.SessionCommandTarget;
+import de.mhus.nimbus.world.shared.world.RunningWeatherService;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,16 +34,19 @@ public class MessageSessionService {
     private final WorldRedisMessagingService redisMessaging;
     private final SessionManager sessionManager;
     private final ClientService clientService;
+    private final PlayerWeatherService playerWeatherService;
     private final ObjectMapper objectMapper;
 
     public MessageSessionService(
             WorldRedisMessagingService redisMessaging,
             @Lazy SessionManager sessionManager,
             ClientService clientService,
+            PlayerWeatherService playerWeatherService,
             ObjectMapper objectMapper) {
         this.redisMessaging = redisMessaging;
         this.sessionManager = sessionManager;
         this.clientService = clientService;
+        this.playerWeatherService = playerWeatherService;
         this.objectMapper = objectMapper;
     }
 
@@ -92,7 +96,11 @@ public class MessageSessionService {
                 if (!session.isAuthenticated()) continue;
 
                 if (matchesTarget(session, targetType, target, hexQ, hexR)) {
-                    clientService.sendCommand(session, cmd, args);
+                    if (RunningWeatherService.COMMAND.equals(cmd)) {
+                        playerWeatherService.startWeather(session, args);
+                    } else {
+                        clientService.sendCommand(session, cmd, args);
+                    }
                     count++;
                 }
             }

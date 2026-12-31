@@ -133,6 +133,11 @@ public class WWorld implements Identifiable {
     private String gameplay; // Name des game handlings
 
     /**
+     * Changes to the effects of the weather on players, null for the defaults. See WeatherEffectService.
+     */
+    private WeatherEffects weatherEffects;
+
+    /**
      * History of era durations in minutes.
      * Each entry represents the duration of a completed era.
      * Index 0 = Era 1, Index 1 = Era 2, etc.

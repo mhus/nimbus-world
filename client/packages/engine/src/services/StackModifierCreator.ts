@@ -54,6 +54,20 @@ export function createAllStackModifiers(appContext: AppContext): void {
   );
 
   // ========================================
+  // Player Speed Stack
+  // ========================================
+  modifierService.createModifierStack<number>(
+    StackName.PLAYER_SPEED,
+    1, // Default: normal speed
+    (factor: number) => {
+      const player = appContext.services.player?.getPlayerEntity();
+      if (player) {
+        player.walkSpeedFactor = factor;
+      }
+    }
+  );
+
+  // ========================================
   // Player Movement State Stack
   // ========================================
   modifierService.createModifierStack<PlayerMovementState>(

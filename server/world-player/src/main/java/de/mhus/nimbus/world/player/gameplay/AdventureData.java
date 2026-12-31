@@ -6,6 +6,7 @@ import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.world.WItem;
+import de.mhus.nimbus.world.shared.world.WeatherEffect;
 import java.util.Map;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -51,6 +52,9 @@ public class AdventureData extends EntityCombatData {
 
     /** Last stamina speed override sent to client (0 = no override, >0 = speed factor) */
     private transient double lastStaminaSpeed;
+
+    /** Effect of the weather around the player, taken over from the session each tick (transient, not persisted) */
+    private transient WeatherEffect weatherEffect = WeatherEffect.NONE;
 
     /** Cached hex key "q;r" of the last explored hex check (transient, not persisted) */
     private transient String lastCheckedHexKey;

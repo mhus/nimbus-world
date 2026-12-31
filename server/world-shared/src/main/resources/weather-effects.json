@@ -1,0 +1,8 @@
+{
+  "rain": { "speed": 0.95, "thirst": 0.7 },
+  "thunderstorm": { "speed": 0.9, "thirst": 0.7 },
+  "snow": { "speed": 0.85, "stamina": 0.8 },
+  "blizzard": { "speed": 0.7, "stamina": 0.5 },
+  "sandstorm": { "speed": 0.75, "thirst": 1.5, "stamina": 0.6 },
+  "heatwave": { "thirst": 2.0 }
+}

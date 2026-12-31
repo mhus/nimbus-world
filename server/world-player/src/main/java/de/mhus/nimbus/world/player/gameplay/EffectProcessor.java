@@ -3,13 +3,14 @@ package de.mhus.nimbus.world.player.gameplay;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
 import de.mhus.nimbus.world.shared.gameplay.BaseEffectProcessor;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
 
 /**
  * Adventure-specific effect processor.
- * Extends BaseEffectProcessor with hunger/thirst penalties, underwater air, and adrenaline decay.
+ * Extends BaseEffectProcessor with weather, hunger/thirst penalties, underwater air, and adrenaline decay.
  */
 @Slf4j
 public class EffectProcessor extends BaseEffectProcessor {
@@ -51,10 +52,23 @@ public class EffectProcessor extends BaseEffectProcessor {
         if (!(data instanceof AdventureData adventureData)) return;
 
         // Adventure-specific penalties between accumulate and recalculate
+        applyWeather(adventureData);
         applyVitalPenalties(adventureData);
         applyUnderwaterAir(adventureData);
         applySprintStaminaDrain(adventureData);
         applyAdrenalineDecay(adventureData, deltaSeconds);
+    }
+
+    /** The weather changes the natural rates, not what effects and equipment add to them. */
+    private void applyWeather(AdventureData data) {
+        scaleBaseRate(data.getVital("thirst"), data.getWeatherEffect().thirst());
+        scaleBaseRate(data.getVital("stamina"), data.getWeatherEffect().stamina());
+    }
+
+    private static void scaleBaseRate(VitalValue vital, double factor) {
+        if (vital != null) {
+            vital.setEffectiveRegenRate(vital.getEffectiveRegenRate() + vital.getBaseRegenRate() * (factor - 1));
+        }
     }
 
     /**

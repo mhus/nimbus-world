@@ -37,6 +37,15 @@ function isPlayerEntity(entity: PhysicsEntity): entity is PlayerEntity {
   return 'playerInfo' in entity;
 }
 
+/** Modes on the ground, in the air and in water the weather does not slow down */
+const WALKING_MODES: ReadonlySet<PhysicsEntity['movementMode']> = new Set(['walk', 'sprint', 'crouch']);
+
+/** Speed of the movement state, with the factor of the weather if the entity is on foot */
+export function getStateSpeed(entity: PhysicsEntity): number {
+  const factor = WALKING_MODES.has(entity.movementMode) ? (entity.walkSpeedFactor ?? 1) : 1;
+  return entity.effectiveSpeed * factor;
+}
+
 /**
  * MovementResolver - Handles velocity and movement physics
  */
@@ -53,7 +62,7 @@ export class MovementResolver {
     if (entity.speedOverride && entity.speedOverride > 0) {
       return entity.speedOverride;
     }
-    return entity.effectiveSpeed;
+    return getStateSpeed(entity);
   }
 
   /**

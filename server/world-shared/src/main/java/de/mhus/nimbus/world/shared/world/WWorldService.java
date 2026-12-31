@@ -654,6 +654,7 @@ public class WWorldService {
                 .supporter(sourceWorld.getSupporter())
                 .player(sourceWorld.getPlayer())
                 .publicFlag(sourceWorld.isPublicFlag())
+                .weatherEffects(sourceWorld.getWeatherEffects())
                 .build();
 
         zoneWorld.touchForCreate();

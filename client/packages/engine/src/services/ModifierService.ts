@@ -61,6 +61,9 @@ export enum StackName {
   /** Player pose: Animation/pose to display (e.g., 'idle', 'walk', 'attack', 'use') */
   PLAYER_POSE = 'playerPose',
 
+  /** Factor of the walking speed: number (default: 1), an override like exhaustion wins */
+  PLAYER_SPEED = 'playerSpeed',
+
   /** Fog view mode: number intensity (0 = disabled, 0.1-1.0 = fog intensity) */
   FOG_VIEW_MODE = 'fogViewMode',
 

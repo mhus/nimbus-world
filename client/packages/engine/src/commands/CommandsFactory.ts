@@ -14,6 +14,7 @@ import {StepVolumeCommand} from "./StepVolumeCommand";
 import {PlayAmbientAudioCommand} from "./PlayAmbientAudioCommand";
 import {EnvironmentAmbientAudioCommand} from "./EnvironmentAmbientAudioCommand";
 import {HexAmbientAudioCommand} from "./HexAmbientAudioCommand";
+import {WeatherSpeedCommand} from "./WeatherSpeedCommand";
 import {SetAmbientVolumeCommand} from "./SetAmbientVolumeCommand";
 import {PlaySoundCommand} from "./PlaySoundCommand";
 import {PlaySoundAtPositionCommand} from "./PlaySoundAtPositionCommand";
@@ -198,6 +199,7 @@ export class CommandsFactory {
         commandService.registerHandler(new PlayAmbientAudioCommand(appContext));
         commandService.registerHandler(new EnvironmentAmbientAudioCommand(appContext));
         commandService.registerHandler(new HexAmbientAudioCommand(appContext));
+        commandService.registerHandler(new WeatherSpeedCommand(appContext));
         commandService.registerHandler(new SetAmbientVolumeCommand(appContext));
         commandService.registerHandler(new PlaySoundCommand(appContext));
         commandService.registerHandler(new PlaySoundAtPositionCommand(appContext));

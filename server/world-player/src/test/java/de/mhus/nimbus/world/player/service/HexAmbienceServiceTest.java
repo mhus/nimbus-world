@@ -45,6 +45,9 @@ class HexAmbienceServiceTest {
     private RunningWeatherService runningWeatherService;
 
     @Mock
+    private PlayerWeatherService playerWeatherService;
+
+    @Mock
     private ClientService clientService;
 
     @Mock
@@ -63,6 +66,7 @@ class HexAmbienceServiceTest {
         service = new HexAmbienceService(
                 settingsService,
                 runningWeatherService,
+                playerWeatherService,
                 clientService,
                 messagingService,
                 sessionManager,
@@ -91,8 +95,8 @@ class HexAmbienceServiceTest {
 
         verify(clientService).sendCommand(session, "notification", List.of("20", "null", "Stoneveil"));
         verify(clientService).sendCommand(session, "hexAmbientAudio", List.of("r:song.mp3?volume=0.5"));
-        verify(clientService).sendCommand(session, "startWeather", List.of("rain", "intensity", "40"));
-        verifyNoMoreInteractions(clientService);
+        verify(playerWeatherService).startWeather(session, List.of("rain", "intensity", "40"));
+        verifyNoMoreInteractions(clientService, playerWeatherService);
     }
 
     @Test
@@ -102,13 +106,13 @@ class HexAmbienceServiceTest {
         when(settingsService.findWeather(eq(village), anyInt()))
                 .thenReturn(Optional.of(new HexWeather("rain", null, null, null, null, true)));
         moveTo(0);
-        clearInvocations(clientService);
+        clearInvocations(clientService, playerWeatherService);
 
         moveTo(346);
 
         verify(clientService).sendCommand(session, "hexAmbientAudio", List.of(""));
-        verify(clientService).sendCommand(session, "startWeather", List.of("clear"));
-        verifyNoMoreInteractions(clientService);
+        verify(playerWeatherService).startWeather(session, List.of("clear"));
+        verifyNoMoreInteractions(clientService, playerWeatherService);
     }
 
     @Test
@@ -125,14 +129,14 @@ class HexAmbienceServiceTest {
     void sendsNothingWithoutSettings() {
         moveTo(0);
         moveTo(346);
-        verifyNoInteractions(clientService);
+        verifyNoInteractions(clientService, playerWeatherService);
     }
 
     @Test
     void editorsWorkWithoutAmbience() {
         session.setActor("EDITOR");
         moveTo(0);
-        verifyNoInteractions(clientService, settingsService);
+        verifyNoInteractions(clientService, playerWeatherService, settingsService);
     }
 
     private void moveTo(double x) {
