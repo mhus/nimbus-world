@@ -314,7 +314,7 @@ export class EnvironmentService {
         ? new Color3(settings.clearColor.r, settings.clearColor.g, settings.clearColor.b)
         : new Color3(0.5, 0.7, 1.0); // Default sky blue
 
-      this.scene.clearColor = clearColor.toColor4();
+      this.lightCascade.setBase(StackName.SKY_COLOR, clearColor.toHexString());
 
       // Create ambient hemispheric light
       this.ambientLight = new HemisphericLight('ambientLight', new Vector3(0, 1, 0), this.scene);
@@ -334,7 +334,7 @@ export class EnvironmentService {
       logger.debug('Environment initialized', {
         ambientLightIntensity: this.ambientLight.intensity,
         sunLightIntensity: this.sunLight.intensity,
-        backgroundColor: this.scene.clearColor,
+        backgroundColor: clearColor,
       });
     } catch (error) {
       throw ExceptionHandler.handleAndRethrow(error, 'EnvironmentService.initializeEnvironment');
@@ -376,6 +376,7 @@ export class EnvironmentService {
 
     const brightness = Math.min(1, light.ambientIntensity + light.sunIntensity * 0.5);
     this.appContext.services.clouds?.setLight(this.ambientLight.diffuse.scale(brightness));
+    this.appContext.services.skyBox?.setSky(new Color3(...light.skyColor), light.skyCover);
   }
 
   /**
@@ -560,7 +561,7 @@ export class EnvironmentService {
    * @param b Blue (0-1)
    */
   setBackgroundColor(r: number, g: number, b: number): void {
-    this.scene.clearColor = new Color3(r, g, b).toColor4();
+    this.lightCascade.setLayer(StackName.SKY_COLOR, LightLayer.COMMAND, new Color3(r, g, b).toHexString());
   }
 
   // ============================================

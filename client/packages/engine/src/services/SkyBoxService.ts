@@ -67,7 +67,9 @@ export class SkyBoxService {
   private rotationY: number = 0; // Rotation in degrees
 
   // Original clear color (from WorldInfo or default)
-  private originalClearColor: Color3 = new Color3(0.5, 0.7, 1.0);
+  // Sky without the box, see LightCascade
+  private skyColor: Color3 = new Color3(0.5, 0.7, 1.0);
+  private skyCover: number = 0;
 
   constructor(scene: Scene, appContext: AppContext) {
     this.scene = scene;
@@ -122,16 +124,6 @@ export class SkyBoxService {
   private async initialize(): Promise<void> {
     this.loadParametersFromWorldInfo();
 
-    // Store original clear color from WorldInfo or default
-    const settings = this.appContext.worldInfo?.settings;
-    if (settings?.clearColor) {
-      this.originalClearColor = new Color3(
-        settings.clearColor.r,
-        settings.clearColor.g,
-        settings.clearColor.b
-      );
-    }
-
     // Create skybox root node attached to camera environment root
     const cameraRoot = this.cameraService.getCameraEnvironmentRoot();
     if (!cameraRoot) {
@@ -151,9 +143,7 @@ export class SkyBoxService {
     }
 
     // Update scene clear color based on enabled state
-    if (this.enabled) {
-      this.scene.clearColor = new Color3(0, 0, 0).toColor4();
-    }
+    this.applySky();
 
     logger.debug('SkyBoxService initialized', {
       mode: this.mode,
@@ -198,6 +188,8 @@ export class SkyBoxService {
 
     this.skyBoxMesh.material = this.skyBoxMaterial;
     this.skyBoxMesh.setEnabled(this.enabled);
+
+    this.applySky();
 
     logger.debug('SkyBox color material applied', {
       color: { r: this.skyBoxColor.r, g: this.skyBoxColor.g, b: this.skyBoxColor.b },
@@ -297,6 +289,8 @@ export class SkyBoxService {
       this.skyBoxRoot.rotation.y = this.rotationY * (Math.PI / 180);
     }
 
+    this.applySky();
+
     logger.debug('SkyBox texture planes created', { basePath, faceCount: this.texturePlanes.length });
   }
 
@@ -317,6 +311,29 @@ export class SkyBoxService {
   }
 
   /**
+   * Set the color of the sky and how much the clouds cover the skybox
+   * @param color Color of the sky, visible without a skybox and through a covered one
+   * @param cover 0 = the skybox is fully visible, 1 = hidden
+   */
+  setSky(color: Color3, cover: number): void {
+    this.skyColor = color;
+    this.skyCover = cover;
+    this.applySky();
+  }
+
+  private applySky(): void {
+    const sky = this.enabled ? this.skyColor.scale(this.skyCover) : this.skyColor;
+    this.scene.clearColor = sky.toColor4();
+
+    if (this.skyBoxMesh) {
+      this.skyBoxMesh.visibility = 1 - this.skyCover;
+    }
+    for (const plane of this.texturePlanes) {
+      plane.visibility = 1 - this.skyCover;
+    }
+  }
+
+  /**
    * Enable/disable skybox visibility
    */
   setEnabled(enabled: boolean): void {
@@ -329,11 +346,7 @@ export class SkyBoxService {
       plane.setEnabled(enabled);
     }
 
-    if (enabled) {
-      this.scene.clearColor = new Color3(0, 0, 0).toColor4();
-    } else {
-      this.scene.clearColor = this.originalClearColor.toColor4();
-    }
+    this.applySky();
 
     logger.debug('SkyBox visibility changed', { enabled });
   }

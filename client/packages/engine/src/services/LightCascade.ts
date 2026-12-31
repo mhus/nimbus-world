@@ -7,6 +7,7 @@
  *
  * In each stack the layer with the lowest priority value wins, if it is removed the next one shows
  * up again. Both are multiplied: rain dims the day as well as the night and never replaces them.
+ * The sky has a color and a tint too, the cover turns it to gray.
  */
 
 import { StackName, type Modifier, type ModifierService } from './ModifierService';
@@ -37,6 +38,9 @@ export interface LightValues {
   ambientColor: RgbTuple;
   sunIntensity: number;
   sunColor: RgbTuple;
+  skyColor: RgbTuple;
+  /** 0 = clear sky, 1 = only clouds */
+  skyCover: number;
 }
 
 /**
@@ -79,6 +83,13 @@ export class LightCascade {
   }
 
   /**
+   * Set the value below all layers
+   */
+  setBase<T extends number | string>(stackName: StackName, value: T): void {
+    this.modifierService.getModifierStack<T>(stackName)?.getDefaultModifier().setValue(value);
+  }
+
+  /**
    * Current value of a stack
    */
   getValue<T extends number | string>(stackName: StackName): T {
@@ -96,6 +107,7 @@ export class LightCascade {
   calculate(minAmbientIntensity: number): LightValues {
     const ambient = this.getValue<number>(StackName.AMBIENT_LIGHT_INTENSITY);
     const dimmed = ambient * this.getValue<number>(StackName.AMBIENT_LIGHT_INTENSITY_MULTIPLIER);
+    const skyCover = Math.min(1, Math.max(0, this.getValue<number>(StackName.SKY_COVER)));
     return {
       ambientIntensity: Math.max(Math.min(ambient, minAmbientIntensity), dimmed),
       ambientColor: this.tinted(StackName.AMBIENT_LIGHT_COLOR, StackName.AMBIENT_LIGHT_TINT),
@@ -103,7 +115,20 @@ export class LightCascade {
         this.getValue<number>(StackName.SUN_LIGHT_INTENSITY) *
         this.getValue<number>(StackName.SUN_LIGHT_INTENSITY_MULTIPLIER),
       sunColor: this.tinted(StackName.SUN_LIGHT_COLOR, StackName.SUN_LIGHT_TINT),
+      skyColor: this.calculateSky(skyCover),
+      skyCover,
     };
+  }
+
+  /**
+   * The cover mixes the color with the gray of the same brightness, the tint colors the result
+   */
+  private calculateSky(cover: number): RgbTuple {
+    const [red, green, blue] = parseHexColor(this.getValue<string>(StackName.SKY_COLOR));
+    const tint = parseHexColor(this.getValue<string>(StackName.SKY_TINT));
+    const gray = red * 0.3 + green * 0.59 + blue * 0.11;
+    const mix = (channel: number) => channel + (gray - channel) * cover;
+    return [mix(red) * tint[0], mix(green) * tint[1], mix(blue) * tint[2]];
   }
 
   private tinted(colorStack: StackName, tintStack: StackName): RgbTuple {

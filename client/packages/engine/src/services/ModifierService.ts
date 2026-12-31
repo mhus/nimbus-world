@@ -85,6 +85,15 @@ export enum StackName {
   /** Tint of the sun light, multiplied with the color: string '#rrggbb' (default: white) */
   SUN_LIGHT_TINT = 'sunLightTint',
 
+  /** Color of the sky before the weather: string '#rrggbb' (default: clearColor of the world) */
+  SKY_COLOR = 'skyColor',
+
+  /** How much the clouds cover the sky, it loses its color and stars: number (0-1, default: 0) */
+  SKY_COVER = 'skyCover',
+
+  /** Tint of the sky, multiplied with the color: string '#rrggbb' (default: white) */
+  SKY_TINT = 'skyTint',
+
   /** Sun position: number angle in degrees (0-360, 0=North, 90=East, 180=South, 270=West) */
   SUN_POSITION = 'sunPosition',
 

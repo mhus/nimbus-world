@@ -122,6 +122,7 @@ export function createAllStackModifiers(appContext: AppContext): void {
     [StackName.AMBIENT_LIGHT_INTENSITY_MULTIPLIER, 1.0],
     [StackName.SUN_LIGHT_INTENSITY, 0.8],
     [StackName.SUN_LIGHT_INTENSITY_MULTIPLIER, 1.0],
+    [StackName.SKY_COVER, 0],
   ];
   for (const [stackName, intensity] of lightIntensities) {
     modifierService.createAnimationStack<number>(
@@ -137,6 +138,8 @@ export function createAllStackModifiers(appContext: AppContext): void {
     [StackName.AMBIENT_LIGHT_TINT, '#ffffff'],
     [StackName.SUN_LIGHT_COLOR, '#fff2e6'], // Warm sunlight
     [StackName.SUN_LIGHT_TINT, '#ffffff'],
+    [StackName.SKY_COLOR, '#80b3ff'], // Light blue
+    [StackName.SKY_TINT, '#ffffff'],
   ];
   for (const [stackName, color] of lightColors) {
     modifierService.createAnimationStack<string>(

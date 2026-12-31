@@ -16,6 +16,9 @@ describe('LightCascade', () => {
       [StackName.SUN_LIGHT_INTENSITY_MULTIPLIER, 1],
       [StackName.SUN_LIGHT_COLOR, '#ffffff'],
       [StackName.SUN_LIGHT_TINT, '#ffffff'],
+      [StackName.SKY_COLOR, '#0000ff'],
+      [StackName.SKY_TINT, '#ffffff'],
+      [StackName.SKY_COVER, 0],
     ];
     stacks.forEach(([name, value]) => modifierService.createModifierStack(name, value, () => {}));
     cascade = new LightCascade(modifierService);
@@ -69,6 +72,26 @@ describe('LightCascade', () => {
     expect(red).toBe(0);
     expect(green).toBe(0);
     expect(blue).toBeCloseTo(0.5, 2);
+  });
+
+  it('covers the sky of the daytime with gray', () => {
+    expect(cascade.calculate(0).skyColor).toEqual([0, 0, 1]);
+
+    cascade.setLayer(StackName.SKY_COVER, LightLayer.WEATHER, 1);
+    const [red, green, blue] = cascade.calculate(0).skyColor;
+    expect(red).toBeCloseTo(0.11);
+    expect(green).toBeCloseTo(0.11);
+    expect(blue).toBeCloseTo(0.11);
+
+    cascade.setLayer(StackName.SKY_TINT, LightLayer.WEATHER, '#ff0000');
+    expect(cascade.calculate(0).skyColor[0]).toBeCloseTo(0.11);
+    expect(cascade.calculate(0).skyColor[2]).toBe(0);
+  });
+
+  it('uses the base of the world', () => {
+    cascade.setBase(StackName.SKY_COLOR, '#ff0000');
+
+    expect(cascade.calculate(0).skyColor).toEqual([1, 0, 0]);
   });
 
   it('reads a wrong color as white', () => {
