@@ -13,10 +13,11 @@ public record EpochSwitchMessage(int epoch, String instanceId) {
 
     public static final String CHANNEL = "epoch.switch";
 
-    /** Every instance has its own epoch, the others stay as they are. */
+    /** Every instance has its own epoch, the others stay as they are. The zones go on together with the main world. */
     public boolean concerns(WorldId worldId) {
         return worldId != null
                 && instanceId != null
-                && worldId.getFullId().equals(WorldId.unchecked(instanceId).getFullId());
+                && worldId.getFullMainInstance()
+                        .equals(WorldId.unchecked(instanceId).getFullMainInstance());
     }
 }

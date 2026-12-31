@@ -4,6 +4,7 @@ import de.mhus.nimbus.world.control.service.epoch.ResourceEpochService;
 import de.mhus.nimbus.world.shared.job.JobExecutionException;
 import de.mhus.nimbus.world.shared.job.JobExecutor;
 import de.mhus.nimbus.world.shared.job.WJob;
+import de.mhus.nimbus.world.shared.world.EpochService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -27,7 +28,7 @@ public class EpochCreateJobExecutor implements JobExecutor {
 
     @Override
     public String getExecutorName() {
-        return "epoch-create";
+        return EpochService.CREATE_JOB;
     }
 
     @Override

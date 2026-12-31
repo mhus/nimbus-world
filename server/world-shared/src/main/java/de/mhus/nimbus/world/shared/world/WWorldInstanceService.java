@@ -4,6 +4,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.job.WJobService;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -91,8 +92,8 @@ public class WWorldInstanceService {
 
     /**
      * Find a world instance by instanceId and validate it belongs to the expected worldId.
-     * This method extracts the base worldId from the full instanceId using WorldId class
-     * and validates that the found instance actually belongs to that worldId.
+     * The zones of a world belong to the same instance: "ymir:Mist:cave:abc" is another address of the instance
+     * "ymir:Mist::abc", so epoch and players are the same in all of them.
      *
      * @param fullInstanceId The full instanceId (format: regionId:worldName[:zone]:instance per WorldId spec)
      * @return Optional containing the instance if found and validated
@@ -131,11 +132,11 @@ public class WWorldInstanceService {
             return Optional.of(synthetic);
         }
 
-        // Extract base worldId (without instance part)
-        String expectedWorldId = worldId.toBaseWorldId().getId();
+        String expectedWorldId = worldId.toMainWorld().getId();
 
         // Find instance
-        Optional<WWorldInstance> instanceOpt = repository.findByInstanceId(fullInstanceId);
+        Optional<WWorldInstance> instanceOpt =
+                repository.findByInstanceId(worldId.getMainInstance().getId());
 
         // Validate that instance belongs to expected worldId
         return instanceOpt.filter(instance -> {
@@ -260,17 +261,17 @@ public class WWorldInstanceService {
 
         // Generate human-readable instanceId
         String readableId = instanceIdGenerator.generate();
-        WorldId baseWorldId = WorldId.unchecked(worldId);
-        String instanceId = baseWorldId.toWorldWithInstance(readableId).getId();
+        WorldId mainWorldId = WorldId.unchecked(worldId).toMainWorld();
+        String instanceId = mainWorldId.toWorldWithInstance(readableId).getId();
 
         // Create instance
-        String title = (worldTitle != null ? worldTitle : baseWorldId) + " - "
+        String title = (worldTitle != null ? worldTitle : mainWorldId) + " - "
                 + (playerDisplayName != null ? playerDisplayName : playerId);
         String description = "Auto-created instance for player " + playerId;
 
         WWorldInstance instance = WWorldInstance.builder()
                 .instanceId(instanceId)
-                .worldId(worldId)
+                .worldId(mainWorldId.getId())
                 .title(title)
                 .description(description)
                 .creator(playerId)
@@ -697,7 +698,7 @@ public class WWorldInstanceService {
             // Check if instance is now empty and should be auto-deleted
             if (instance.hasNoActivePlayers() && instance.isDeleteWhenEmpty()) {
                 log.info("SHORT instance {} has no active players, scheduling deletion job", instanceIdOrWorldId);
-                scheduleDeleteInstanceJob(worldId, instanceIdOrWorldId);
+                scheduleDeleteInstanceJob(worldId.getMainInstance(), instance.getInstanceId());
             } else {
                 // Save updated instance (persistent instances survive empty state)
                 save(instance);
@@ -804,6 +805,17 @@ public class WWorldInstanceService {
                 instance.getInstanceId());
     }
 
+    /** The main world and all zones of it, the instance has data in each of them. */
+    private List<String> worldIdsOf(WWorldInstance instance) {
+        List<String> worldIds = new ArrayList<>();
+        worldIds.add(instance.getWorldWithInstanceId());
+        worldService.findZonesForMainWorld(instance.getWorldId()).stream()
+                .map(zone ->
+                        instance.addressIn(WorldId.unchecked(zone.getWorldId())).getId())
+                .forEach(worldIds::add);
+        return worldIds;
+    }
+
     /**
      * Notify all registered listeners that an instance was deleted.
      *
@@ -814,7 +826,7 @@ public class WWorldInstanceService {
             return;
         }
 
-        WorldInstanceEvent event = WorldInstanceEvent.deleted(instance);
+        WorldInstanceEvent event = WorldInstanceEvent.deleted(instance, worldIdsOf(instance));
         for (WWorldInstanceListener listener : listeners) {
             try {
                 listener.worldInstanceDeleted(event);

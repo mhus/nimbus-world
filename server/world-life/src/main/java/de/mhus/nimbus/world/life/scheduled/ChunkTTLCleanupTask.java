@@ -61,8 +61,10 @@ public class ChunkTTLCleanupTask {
                             aliveService.getActiveChunkCount());
                 }
 
-                // If no active chunks remain, remove the dynamic world registration
-                if (aliveService.getActiveChunkCount() == 0) {
+                // If no active chunks remain, remove the dynamic world registration. Not while a player is still
+                // loading the world: its first chunks would reach nobody and all entities would stand still.
+                if (aliveService.getActiveChunkCount() == 0
+                        && !worldDiscoveryService.isRecentlyActivated(worldIdStr, ttlMs)) {
                     lifePodRegistrationService.unregisterForWorld(worldIdStr);
                     worldDiscoveryService.removeDynamicWorld(worldIdStr);
                     multiWorldChunkService.removeWorld(worldId);

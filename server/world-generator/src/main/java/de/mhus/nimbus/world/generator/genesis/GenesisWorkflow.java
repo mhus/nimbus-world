@@ -15,7 +15,9 @@ import de.mhus.nimbus.world.shared.workflow.WorkflowContext;
 import de.mhus.nimbus.world.shared.workflow.WorkflowException;
 import de.mhus.nimbus.world.shared.workflow.WorkflowJobExecutor;
 import de.mhus.nimbus.world.shared.workflow.WorkflowService;
+import de.mhus.nimbus.world.shared.world.EpochService;
 import de.mhus.nimbus.world.shared.world.WDocumentService;
+import de.mhus.nimbus.world.shared.world.WEpochMeta;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -72,6 +74,7 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
 
     private final AiModelService aiModelService;
     private final WWorldService worldService;
+    private final EpochService epochService;
     private final WDocumentService documentService;
     private final LocationService locationService;
     private final WorkflowService workflowService;
@@ -98,8 +101,12 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
         }
         String worldName = params.get(GenesisConst.WORLD_NAME);
         if (Strings.isNotBlank(worldName)) {
-            requireFreeName(contextWorldId, worldName);
+            String zone = params.get(GenesisConst.ZONE);
+            requireFreeName(contextWorldId, worldName, zone);
             parameters.put(GenesisConst.WORLD_NAME, worldName);
+            if (Strings.isNotBlank(zone)) {
+                parameters.put(GenesisConst.ZONE, zone);
+            }
         }
         for (String name : Stream.concat(WORLD_PARAMETERS.stream(), COMPOSER_PARAMETERS.stream())
                 .toList()) {
@@ -122,15 +129,27 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
         }
     }
 
-    private void requireFreeName(String contextWorldId, String worldName) throws WorkflowException {
-        if (!isValidWorldName(worldName)) {
+    /** @param zone name of the zone to create in the world, blank for a new world */
+    private void requireFreeName(String contextWorldId, String worldName, String zone) throws WorkflowException {
+        if (!isValidWorldName(worldName) || Strings.isNotBlank(zone) && !isValidWorldName(zone)) {
             throw new WorkflowException(
-                    (String) null, "Name of a world is 3 to 20 letters, digits or _, not " + worldName);
+                    (String) null,
+                    "Name of a world or zone is 3 to 20 letters, digits or _, not " + worldName
+                            + (Strings.isBlank(zone) ? "" : " " + zone));
         }
-        String worldId = regionOf(contextWorldId) + ":" + worldName;
+        String regionId = regionOf(contextWorldId);
+        if (Strings.isNotBlank(zone) && !worldService.existsWorld(worldIdOf(regionId, worldName, null))) {
+            throw new WorkflowException(
+                    (String) null, "A zone needs its main world first: " + worldIdOf(regionId, worldName, null));
+        }
+        String worldId = worldIdOf(regionId, worldName, zone);
         if (worldService.existsWorld(worldId)) {
             throw new WorkflowException((String) null, "World already exists: " + worldId);
         }
+    }
+
+    private static String worldIdOf(String regionId, String worldName, String zone) {
+        return regionId + ":" + worldName + (Strings.isBlank(zone) ? "" : ":" + zone);
     }
 
     private static String regionOf(String contextWorldId) throws WorkflowException {
@@ -149,7 +168,10 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
 
         // Try to generate a valid and unique world name, if there is none given
         String worldName = (String) context.getParameters().get(GenesisConst.WORLD_NAME);
-        String newWorldId = worldName == null ? null : regionId + ":" + worldName;
+        String newWorldId = worldName == null
+                ? null
+                : worldIdOf(
+                        regionId, worldName, (String) context.getParameters().get(GenesisConst.ZONE));
         final int maxAttempts = 10;
         final List<String> rejectedNames = new ArrayList<>();
 
@@ -373,10 +395,42 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
     @OnSuccess("drawMaps")
     public void onDrawMapsSuccess(WorkflowContext context) throws WorkflowException {
         log.info("Maps completed successfully");
+        copyNextEpoch(context);
+    }
 
+    @OnSuccess("copyEpoch")
+    public void onCopyEpochSuccess(WorkflowContext context) throws WorkflowException {
+        copyNextEpoch(context);
+    }
+
+    /** A zone is generated for epoch 0 and has to be there in the later epochs of its main world too. */
+    private void copyNextEpoch(WorkflowContext context) throws WorkflowException {
         String newWorldId = context.getLastJournalRecord(NewWorldIdRecord.class)
                 .orElseThrow(() -> new WorkflowException(null, "newWorldId not found"))
                 .getValue();
+        int done = context.getLastJournalRecord(CopiedEpochRecord.class)
+                .map(CopiedEpochRecord::getEpoch)
+                .orElse(0);
+        Optional<WEpochMeta> next = epochService.list(newWorldId).stream()
+                .filter(epoch -> epoch.getEpoch() > done)
+                .findFirst();
+        if (next.isEmpty()) {
+            complete(context, newWorldId);
+            return;
+        }
+        int epoch = next.get().getEpoch();
+        int source = Objects.requireNonNullElse(next.get().getParentEpoch(), 0);
+        context.addRecord(new CopiedEpochRecord(epoch));
+        context.updateWorkflowStatus("copyEpoch");
+        context.enqueueJob(
+                EpochService.CREATE_JOB,
+                EpochService.CREATE_JOB,
+                null,
+                "Epoch " + epoch,
+                Map.of("sourceEpoch", String.valueOf(source), "newEpoch", String.valueOf(epoch)));
+    }
+
+    private void complete(WorkflowContext context, String newWorldId) throws WorkflowException {
         String worldName = context.getLastJournalRecord(WorldNameRecord.class)
                 .orElseThrow(() -> new WorkflowException(null, "worldName not found"))
                 .getValue();

@@ -94,13 +94,18 @@ public class ResourceEpochService {
                 epochTypes.size());
 
         List<ProcessResult> results = new ArrayList<>();
-        for (ResourceEpochType type : epochTypes) {
-            try {
-                results.add(type.create(worldId, sourceEpoch, newEpoch));
-            } catch (Exception e) {
-                log.error("Failed to create epoch for type {}", type.name(), e);
-                results.add(new ProcessResult(
-                        type.name(), false, "Create failed: " + e.getMessage(), System.currentTimeMillis()));
+        for (String target : withZones(worldId)) {
+            for (ResourceEpochType type : epochTypes) {
+                try {
+                    results.add(type.create(target, sourceEpoch, newEpoch));
+                } catch (Exception e) {
+                    log.error("Failed to create epoch for type {} in {}", type.name(), target, e);
+                    results.add(new ProcessResult(
+                            type.name(),
+                            false,
+                            "Create failed in " + target + ": " + e.getMessage(),
+                            System.currentTimeMillis()));
+                }
             }
         }
         return results;
@@ -117,16 +122,33 @@ public class ResourceEpochService {
         log.info("Deleting epoch {} for world {} across {} resource types", epoch, worldId, epochTypes.size());
 
         List<ProcessResult> results = new ArrayList<>();
-        for (ResourceEpochType type : epochTypes) {
-            try {
-                results.add(type.delete(worldId, epoch));
-            } catch (Exception e) {
-                log.error("Failed to delete epoch for type {}", type.name(), e);
-                results.add(new ProcessResult(
-                        type.name(), false, "Delete failed: " + e.getMessage(), System.currentTimeMillis()));
+        for (String target : withZones(worldId)) {
+            for (ResourceEpochType type : epochTypes) {
+                try {
+                    results.add(type.delete(target, epoch));
+                } catch (Exception e) {
+                    log.error("Failed to delete epoch for type {} in {}", type.name(), target, e);
+                    results.add(new ProcessResult(
+                            type.name(),
+                            false,
+                            "Delete failed in " + target + ": " + e.getMessage(),
+                            System.currentTimeMillis()));
+                }
             }
         }
         return results;
+    }
+
+    /** The zones of a main world go on together with it, a single zone stands for itself. */
+    private List<String> withZones(String worldId) {
+        List<String> worldIds = new ArrayList<>();
+        worldIds.add(worldId);
+        if (WorldId.unchecked(worldId).isMain()) {
+            worldService.findZonesForMainWorld(worldId).stream()
+                    .map(WWorld::getWorldId)
+                    .forEach(worldIds::add);
+        }
+        return worldIds;
     }
 
     private List<WEpochMeta> loadEpochMetas(String worldId) {

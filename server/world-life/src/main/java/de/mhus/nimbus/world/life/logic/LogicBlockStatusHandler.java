@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.life.logic;
 
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.world.LogicEditService;
 import de.mhus.nimbus.world.shared.world.WChunk;
 import de.mhus.nimbus.world.shared.world.WChunkService;
 import de.mhus.nimbus.world.shared.world.WProgressService;
@@ -14,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 /**
@@ -24,6 +26,7 @@ import org.springframework.stereotype.Component;
  *
  * Parameters:
  *   - blockKey:      block world position, e.g. "5,3,8" (x,y,z) (required)
+ *   - zone:          zone of the world the block is in, default the main world
  *   - value:         "open", "close", "closed", "toggle", or any custom status (required)
  *   - defaultState:  default block state (default: "closed")
  *   - toggleType:    "single" (default), "auto", or "group"
@@ -58,7 +61,7 @@ public class LogicBlockStatusHandler implements LogicEffectHandler {
             return Set.of();
         }
 
-        String worldId = context.getWorldId();
+        String worldId = worldOf(context, parameters.get(LogicEditService.PARAM_ZONE));
 
         // Parse block coordinates from blockKey "x,y,z"
         int[] coords = parseBlockKey(blockKey).orElse(null);
@@ -104,6 +107,12 @@ public class LogicBlockStatusHandler implements LogicEffectHandler {
                 defaultState);
 
         return Set.of();
+    }
+
+    private static String worldOf(LogicContext context, String zone) {
+        return StringUtils.isBlank(zone)
+                ? context.getWorldId()
+                : WorldId.unchecked(context.getWorldId()).inZone(zone.trim()).getId();
     }
 
     /**

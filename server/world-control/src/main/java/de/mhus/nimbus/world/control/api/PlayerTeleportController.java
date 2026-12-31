@@ -5,19 +5,16 @@ import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.user.ActorRoles;
+import de.mhus.nimbus.world.control.service.TeleportWorldService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.access.AccessService;
 import de.mhus.nimbus.world.shared.access.AccessSettings;
 import de.mhus.nimbus.world.shared.dto.DevLoginResponse;
-import de.mhus.nimbus.world.shared.region.RCharacter;
-import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.session.WPlayerSession;
 import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
 import de.mhus.nimbus.world.shared.session.WSession;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import de.mhus.nimbus.world.shared.world.WWorld;
-import de.mhus.nimbus.world.shared.world.WWorldInstance;
-import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
@@ -44,8 +41,7 @@ public class PlayerTeleportController {
     private final WPlayerSessionService playerSessionService;
     private final WSessionService sessionService;
     private final WWorldService worldService;
-    private final WWorldInstanceService worldInstanceService;
-    private final RCharacterService characterService;
+    private final TeleportWorldService teleportWorldService;
     private final AccessService accessService;
     private final AccessSettings accessSettings;
 
@@ -109,9 +105,10 @@ public class PlayerTeleportController {
             String actor = wSession.getActor() != null ? wSession.getActor() : "PLAYER";
 
             // Validate target world exists
+            String targetBaseWorldId = target.worldId.toBaseWorldId().getId();
             WWorld targetWorld = worldService
-                    .getByWorldId(target.worldId)
-                    .orElseThrow(() -> new IllegalArgumentException("Target world not found: " + target.worldId));
+                    .getByWorldId(targetBaseWorldId)
+                    .orElseThrow(() -> new IllegalArgumentException("Target world not found: " + targetBaseWorldId));
 
             log.info(
                     "Creating new session for teleport: playerId={}, targetWorld={}, entryPoint={}",
@@ -120,31 +117,9 @@ public class PlayerTeleportController {
                     target.entryPoint);
 
             // Determine effective worldId (might include an instanceId)
-            String effectiveWorldId = target.worldId;
-
-            // Auto-create instance for PLAYER actors in worlds that support instances
-            if (targetWorld.getInstanceType() != null
-                    && targetWorld.getInstanceType() != de.mhus.nimbus.world.shared.world.WorldInstanceType.NONE
-                    && "PLAYER".equals(actor)) {
-                RCharacter character = characterService
-                        .getCharacter(playerId.getUserId(), targetWorld.getRegionId(), playerId.getCharacterId())
-                        .orElseThrow(() -> new IllegalArgumentException("Character not found"));
-
-                WWorldInstance instance = worldInstanceService.createInstanceForPlayer(
-                        target.worldId,
-                        targetWorld.getPublicData() == null
-                                ? ""
-                                : targetWorld.getPublicData().getTitle(),
-                        playerId.getId(),
-                        character.getPublicData().getTitle());
-
-                effectiveWorldId = instance.getWorldWithInstanceId();
-                log.info(
-                        "Auto-created world instance for teleport: instanceId={}, worldId={}, playerId={}",
-                        instance.getInstanceId(),
-                        target.worldId,
-                        playerId.getId());
-            }
+            String effectiveWorldId = teleportWorldService
+                    .enter(currentWorldId, target.worldId, targetWorld, playerId, actor)
+                    .getId();
 
             // Check if this is a teleportation to a different world or within the same world
             String sourceWorldId = wSession.getWorldId();
@@ -350,13 +325,7 @@ public class PlayerTeleportController {
 
         WorldId worldId = worldIdOpt.get();
 
-        // Ensure no instance part
-        if (worldId.isInstance()) {
-            log.warn("WorldId in teleportation target should not have instance part: {}", worldIdPart);
-            return null;
-        }
-
-        return new TeleportTarget(worldId.getId(), entryPoint);
+        return new TeleportTarget(worldId, entryPoint);
     }
 
     /**
@@ -375,6 +344,8 @@ public class PlayerTeleportController {
 
     /**
      * Teleportation target record.
+     *
+     * @param worldId with an instance only on the way back to where the player came from
      */
-    private record TeleportTarget(String worldId, String entryPoint) {}
+    private record TeleportTarget(WorldId worldId, String entryPoint) {}
 }

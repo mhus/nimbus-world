@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import java.util.*;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -107,6 +108,7 @@ public class LayerTools implements McpToolBean {
                 .worldId(worldId)
                 .name(name)
                 .layerType(type)
+                .layerDataId(UUID.randomUUID().toString())
                 .allChunks(true)
                 .affectedChunks(List.of())
                 .order(order != null ? order : 0)

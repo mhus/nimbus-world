@@ -198,7 +198,12 @@ public class EntityTools implements McpToolBean {
             @ToolParam(description = "Path to portrait image (e.g. for dialog UI)", required = false)
                     String portraitPath,
             @ToolParam(description = "Source/generator identifier (e.g. 'npc-generator')", required = false)
-                    String source) {
+                    String source,
+            @ToolParam(
+                            description =
+                                    "Distance in blocks from which it notices players, default never. Needed for the server parameter combat_aggroOnProximity=true, e.g. 8. Sneaking makes it shorter",
+                            required = false)
+                    Double attentionRange) {
         log.debug("MCP: Create entity: worldId={}, entityId={}, modelId={}", worldId, entityId, modelId);
 
         if (Strings.isBlank(worldId) || Strings.isBlank(entityId) || Strings.isBlank(modelId)) {
@@ -219,6 +224,7 @@ public class EntityTools implements McpToolBean {
                     .interactive(interactive)
                     .health(healthMax != null ? healthMax : 100)
                     .healthMax(healthMax != null ? healthMax : 100)
+                    .notifyOnAttentionRange(attentionRange)
                     .build();
 
             WEntity saved = entityService.save(wid, entityId, publicData, modelId);
@@ -292,7 +298,12 @@ public class EntityTools implements McpToolBean {
             @ToolParam(description = "Entity type: OTHER, ANIMAL, NPC, PLAYER, REMOTE", required = false)
                     String entityType,
             @ToolParam(description = "Path to portrait image", required = false) String portraitPath,
-            @ToolParam(description = "Source/generator identifier", required = false) String source) {
+            @ToolParam(description = "Source/generator identifier", required = false) String source,
+            @ToolParam(
+                            description =
+                                    "Distance in blocks from which it notices players, default never. Needed for the server parameter combat_aggroOnProximity=true, e.g. 8. Sneaking makes it shorter",
+                            required = false)
+                    Double attentionRange) {
         log.debug("MCP: Update entity: worldId={}, entityId={}", worldId, entityId);
 
         if (Strings.isBlank(worldId) || Strings.isBlank(entityId)) {
@@ -313,6 +324,7 @@ public class EntityTools implements McpToolBean {
             if (controlledBy != null) publicData.setControlledBy(controlledBy);
             if (solid != null) publicData.setSolid(solid);
             if (interactive != null) publicData.setInteractive(interactive);
+            if (attentionRange != null) publicData.setNotifyOnAttentionRange(attentionRange);
             if (healthMax != null) {
                 publicData.setHealth(healthMax); // Clients show a health bar for less
                 publicData.setHealthMax(healthMax);

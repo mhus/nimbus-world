@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
@@ -101,24 +102,34 @@ public class WorldTools implements McpToolBean {
     @Tool(
             name = "world_generate",
             description =
-                    "Start the workflow genesis that creates a new world from a composition: terrain, plants, animals, weather and maps. The composition is JSON as in readme/composer-format.md, no AI is involved. It takes some minutes, see list_worlds and get_job_status. Returns the id of the job.")
+                    "Start the workflow genesis that creates a new world from a composition: terrain, plants, animals, weather and maps. The composition is JSON as in readme/composer-format.md, no AI is involved. With zone it creates a zone of an existing world instead, e.g. a cave or another dimension: a small world of its own with the instance, epochs, time and quest states of the main world, reached by a block with action=teleport and int_target=<region>:<world>:<zone>. It takes some minutes, see list_worlds and get_job_status. Returns the id of the job.")
     public Map<String, Object> generateWorld(
             @ToolParam(description = "Region of the new world, e.g. 'ymir'") String regionId,
-            @ToolParam(description = "Name of the world, 3 to 20 letters, digits or _") String name,
+            @ToolParam(
+                            description =
+                                    "Name of the world, 3 to 20 letters, digits or _. With zone the existing main world")
+                    String name,
             @ToolParam(description = "Composition: {name, continents, features}") Map<String, Object> composition,
+            @ToolParam(
+                            description =
+                                    "Name of the zone to create, 3 to 20 letters, digits or _. Without it a new world",
+                            required = false)
+                    String zone,
             @ToolParam(description = "Display title", required = false) String title,
             @ToolParam(description = "Description", required = false) String description,
             @ToolParam(
                             description =
-                                    "NONE (default), PUBLIC, TEAM or PRIVATE. A world with quests or epochs needs instances",
+                                    "NONE (default), PUBLIC, TEAM or PRIVATE. A world with quests or epochs needs instances, a zone has those of the main world",
                             required = false)
                     String instanceType,
             @ToolParam(description = "Rings of ocean around the land, default 1", required = false)
                     Integer oceanBorderRings,
             @ToolParam(description = "The same seed arranges the hexes in the same way", required = false) Long seed) {
+        String worldName = StringUtils.isBlank(zone) ? name : name + ":" + zone;
         Map<String, String> parameters = new HashMap<>();
         parameters.put(GenesisConst.WORLD_NAME, name);
         parameters.put(GenesisConst.COMPOSITION, objectMapper.writeValueAsString(composition));
+        parameters.put(GenesisConst.ZONE, zone);
         parameters.put(GenesisConst.TITLE, title);
         parameters.put(GenesisConst.DESCRIPTION, description);
         parameters.put(GenesisConst.INSTANCE_TYPE, instanceType);
@@ -131,11 +142,11 @@ public class WorldTools implements McpToolBean {
                 .type(GenesisConst.WORKFLOW)
                 // Other servers do not know the workflow
                 .parameter("_location", locationService.getApplicationServiceName())
-                .title("Generate world " + name)
+                .title("Generate world " + worldName)
                 .parameters(parameters)
                 .build(jobExecutor)
                 .executeAsync();
-        return Map.of("jobId", jobId, "worldId", regionId + ":" + name);
+        return Map.of("jobId", jobId, "worldId", regionId + ":" + worldName);
     }
 
     private Map<String, Object> toWorldDto(WWorld world) {

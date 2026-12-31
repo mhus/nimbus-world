@@ -202,16 +202,22 @@ public class LogicConditionService {
 
     /**
      * Current values of all states of a world, by package and name. States that nothing has changed yet have the
-     * value of their definition.
+     * value of their definition. The zones of a world have the states of the main world.
      */
     public Map<String, Object> loadState(String worldId) {
-        Map<String, Object> state = new HashMap<>(stateService.findDefaults(
-                WorldId.unchecked(worldId).toBaseWorldId().getId()));
+        WorldId world = WorldId.unchecked(worldId);
+        Map<String, Object> state =
+                new HashMap<>(stateService.findDefaults(world.toMainWorld().getId()));
         progressService
-                .findByWorldIdAndPlayerIdAndTypeAndQuest(worldId, LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null)
+                .findByWorldIdAndPlayerIdAndTypeAndQuest(logicWorldId(world), LOGIC_PLAYER_ID, LOGIC_FLAG_TYPE, null)
                 .map(WProgress::getProgressData)
                 .ifPresent(progress -> progress.forEach((name, values) -> state.merge(name, values, this::override)));
         return state;
+    }
+
+    /** World the states are stored for, they are the same in the main world and all zones of an instance. */
+    public static String logicWorldId(WorldId world) {
+        return (world.isInstance() ? world.getMainInstance() : world.toMainWorld()).getId();
     }
 
     private Object override(Object defaults, Object values) {

@@ -25,6 +25,9 @@ public class LogicEditService {
     public static final String APPLY_RULE = "apply_rule";
     public static final String EPOCH_SWITCH = "epoch_switch";
 
+    /** Zone of a block in another part of the world, only for block_status. */
+    public static final String PARAM_ZONE = "zone";
+
     /** Parameters every effect of a type needs. */
     private static final Map<String, List<String>> REQUIRED_PARAMETERS = Map.of(
             STATE_UPDATE,
@@ -50,6 +53,7 @@ public class LogicEditService {
      * @param enabled     null for true
      * @param priority    lower ones first, null for 100
      * @param affected    states that trigger the rule, derived from the rest
+     * @param epoches     epochs the rule works in, null to keep them
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Rule(
@@ -60,7 +64,8 @@ public class LogicEditService {
             List<LogicEffect> effects,
             Boolean enabled,
             Integer priority,
-            List<String> affected) {}
+            List<String> affected,
+            List<Integer> epoches) {}
 
     /**
      * @param name         package.name
@@ -73,22 +78,26 @@ public class LogicEditService {
     /**
      * Create a rule or replace the one with the same name.
      *
+     * @param epoch the only epoch of a new rule, an old one has to belong to it. Not used if the rule names its epochs
      * @throws IllegalArgumentException if the machine could not execute it
      */
     public Rule saveRule(String worldId, Rule rule, Integer epoch) {
         validate(rule);
-        String baseWorldId = baseWorldId(worldId);
+        String mainWorldId = mainWorldId(worldId);
+        boolean ownEpoches = rule.epoches() != null && !rule.epoches().isEmpty();
         int ruleEpoch = epoch == null ? 0 : epoch;
         WLogicRule stored = ruleService
-                .findByWorldIdAndName(baseWorldId, rule.name())
+                .findByWorldIdAndName(mainWorldId, rule.name())
                 .orElseGet(() -> WLogicRule.builder()
-                        .worldId(baseWorldId)
+                        .worldId(mainWorldId)
                         .name(rule.name())
                         .epoches(new ArrayList<>(List.of(ruleEpoch)))
                         .build());
-        if (stored.getEpoches() == null || !stored.getEpoches().contains(ruleEpoch)) {
-            throw new IllegalArgumentException(
-                    "Rule " + rule.name() + " belongs to the epochs " + stored.getEpoches() + ", use another name");
+        if (ownEpoches) {
+            stored.setEpoches(new ArrayList<>(rule.epoches()));
+        } else if (stored.getEpoches() == null || !stored.getEpoches().contains(ruleEpoch)) {
+            throw new IllegalArgumentException("Rule " + rule.name() + " belongs to the epochs " + stored.getEpoches()
+                    + ", use another name or pass all its epochs");
         }
         stored.setRulePackage(StringUtils.trimToNull(rule.rulePackage()));
         stored.setDescription(rule.description());
@@ -101,7 +110,7 @@ public class LogicEditService {
 
     /** @param rulePackage null for all */
     public List<Rule> listRules(String worldId, String rulePackage, Integer epoch) {
-        return ruleService.findByWorldId(baseWorldId(worldId)).stream()
+        return ruleService.findByWorldId(mainWorldId(worldId)).stream()
                 .filter(rule -> epoch == null
                         || rule.getEpoches() != null && rule.getEpoches().contains(epoch))
                 .filter(rule ->
@@ -117,11 +126,11 @@ public class LogicEditService {
 
     /** Delete all rules and state definitions of a package. */
     public int deletePackage(String worldId, String rulePackage) {
-        String baseWorldId = baseWorldId(worldId);
-        List<WLogicRule> rules = ruleService.findByWorldId(baseWorldId).stream()
+        String mainWorldId = mainWorldId(worldId);
+        List<WLogicRule> rules = ruleService.findByWorldId(mainWorldId).stream()
                 .filter(rule -> rulePackage.equals(LogicStateExpression.packageOf(rule)))
                 .toList();
-        List<WLogicStateDef> states = stateService.findByWorldId(baseWorldId).stream()
+        List<WLogicStateDef> states = stateService.findByWorldId(mainWorldId).stream()
                 .filter(state -> state.getName().startsWith(rulePackage + "."))
                 .toList();
         rules.forEach(rule -> ruleService.delete(rule.getId()));
@@ -141,11 +150,11 @@ public class LogicEditService {
                 || !NAME.matcher(parts[1]).matches()) {
             throw new IllegalArgumentException("Name of a state is package.name, e.g. gate.lever, not " + name);
         }
-        String baseWorldId = baseWorldId(worldId);
+        String mainWorldId = mainWorldId(worldId);
         WLogicStateDef state = stateService
-                .findByWorldIdAndName(baseWorldId, name)
+                .findByWorldIdAndName(mainWorldId, name)
                 .orElseGet(() ->
-                        WLogicStateDef.builder().worldId(baseWorldId).name(name).build());
+                        WLogicStateDef.builder().worldId(mainWorldId).name(name).build());
         state.setDefaultValue(defaultValue);
         state.setType(
                 defaultValue instanceof Boolean ? "boolean" : defaultValue instanceof Long ? "integer" : "string");
@@ -159,7 +168,7 @@ public class LogicEditService {
     public List<State> listStates(String worldId, String rulePackage) {
         WorldId world = worldIdOf(worldId);
         Map<String, Object> values = world.isInstance() ? conditionService.loadState(world.getId()) : Map.of();
-        return stateService.findByWorldId(world.toBaseWorldId().getId()).stream()
+        return stateService.findByWorldId(world.toMainWorld().getId()).stream()
                 .filter(state ->
                         StringUtils.isBlank(rulePackage) || state.getName().startsWith(rulePackage + "."))
                 .map(state -> new State(
@@ -246,7 +255,7 @@ public class LogicEditService {
 
     private WLogicRule requireRule(String worldId, String name) {
         return ruleService
-                .findByWorldIdAndName(baseWorldId(worldId), name)
+                .findByWorldIdAndName(mainWorldId(worldId), name)
                 .orElseThrow(() -> new IllegalArgumentException("Rule not found: " + name));
     }
 
@@ -259,11 +268,12 @@ public class LogicEditService {
                 rule.getEffects(),
                 rule.isEnabled(),
                 rule.getPriority(),
-                rule.getAffected());
+                rule.getAffected(),
+                rule.getEpoches());
     }
 
-    private static String baseWorldId(String worldId) {
-        return worldIdOf(worldId).toBaseWorldId().getId();
+    private static String mainWorldId(String worldId) {
+        return worldIdOf(worldId).toMainWorld().getId();
     }
 
     private static WorldId worldIdOf(String worldId) {

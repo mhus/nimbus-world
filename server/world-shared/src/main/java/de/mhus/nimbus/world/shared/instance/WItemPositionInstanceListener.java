@@ -1,8 +1,6 @@
 package de.mhus.nimbus.world.shared.instance;
 
-import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.WItemPositionService;
-import de.mhus.nimbus.world.shared.world.WWorldInstance;
 import de.mhus.nimbus.world.shared.world.WWorldInstanceListener;
 import de.mhus.nimbus.world.shared.world.WorldInstanceEvent;
 import lombok.RequiredArgsConstructor;
@@ -24,14 +22,9 @@ public class WItemPositionInstanceListener implements WWorldInstanceListener {
 
     @Override
     public void worldInstanceDeleted(WorldInstanceEvent event) {
-        WWorldInstance instance = event.getInstance();
-        if (instance == null) return;
-
-        String instanceWorldId = instance.getWorldWithInstanceId();
-        if (instanceWorldId == null || instanceWorldId.isBlank()) return;
-        if (!WorldId.unchecked(instanceWorldId).isInstance()) return;
-
-        itemPositionService.deleteByWorldId(instanceWorldId);
-        log.info("Deleted WItemPosition data for instance {}", instanceWorldId);
+        for (String instanceWorldId : event.getWorldIds()) {
+            itemPositionService.deleteByWorldId(instanceWorldId);
+            log.info("Deleted WItemPosition data for instance {}", instanceWorldId);
+        }
     }
 }

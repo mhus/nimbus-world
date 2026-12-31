@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.shared.world;
 
 import java.time.Instant;
+import java.util.List;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -21,6 +22,12 @@ public class WorldInstanceEvent {
      * The world instance that triggered the event.
      */
     private WWorldInstance instance;
+
+    /**
+     * Worlds that hold data of the instance: its main world and the zones, each with the instance part.
+     */
+    @Builder.Default
+    private List<String> worldIds = List.of();
 
     /**
      * Timestamp when the event occurred.
@@ -67,11 +74,13 @@ public class WorldInstanceEvent {
      * Create a DELETED event.
      *
      * @param instance The instance that was deleted
+     * @param worldIds main world and zones with the instance part
      * @return WorldInstanceEvent
      */
-    public static WorldInstanceEvent deleted(WWorldInstance instance) {
+    public static WorldInstanceEvent deleted(WWorldInstance instance, List<String> worldIds) {
         return WorldInstanceEvent.builder()
                 .instance(instance)
+                .worldIds(worldIds)
                 .eventType(EventType.DELETED)
                 .timestamp(Instant.now())
                 .build();

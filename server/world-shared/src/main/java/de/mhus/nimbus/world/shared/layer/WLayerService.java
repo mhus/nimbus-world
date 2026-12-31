@@ -2009,10 +2009,11 @@ public class WLayerService implements StorageProvider {
      * @param x       Block X coordinate
      * @param y       Block Y coordinate
      * @param z       Block Z coordinate
+     * @param epoch   Epoch the block is seen in, null for the first one that has something there
      * @return BlockOrigin with layer, terrain, and optional model, or null if not found
      */
     @Transactional(readOnly = true)
-    public BlockOrigin findBlockOrigin(String worldId, int x, int y, int z) {
+    public BlockOrigin findBlockOrigin(String worldId, int x, int y, int z, Integer epoch) {
         // Try fast lookup via WChunkInfo
         var world = worldService.getByWorldId(worldId).orElse(null);
         if (world != null) {
@@ -2023,7 +2024,9 @@ public class WLayerService implements StorageProvider {
             String coord = x + "," + y + "," + z;
 
             WorldId wid = WorldId.of(worldId).orElseThrow();
-            var infoOpt = chunkService.getChunkInfo(wid, chunkKey);
+            var infoOpt = epoch == null
+                    ? chunkService.getChunkInfo(wid, chunkKey)
+                    : chunkService.getChunkInfo(wid, chunkKey, epoch);
             if (infoOpt.isPresent()) {
                 var info = infoOpt.get();
                 String layerEntry =
@@ -2058,7 +2061,7 @@ public class WLayerService implements StorageProvider {
         }
 
         // Fallback: deep search
-        return findBlockOriginDeepSearch(worldId, x, y, z);
+        return findBlockOriginDeepSearch(worldId, x, y, z, epoch);
     }
 
     /**
@@ -2139,10 +2142,11 @@ public class WLayerService implements StorageProvider {
      * @param x       Block X coordinate
      * @param y       Block Y coordinate
      * @param z       Block Z coordinate
+     * @param epoch   Epoch the block is seen in, null for all
      * @return BlockOrigin with layer, terrain, and optional model, or null if not found
      */
     @Transactional(readOnly = true)
-    public BlockOrigin findBlockOriginDeepSearch(String worldId, int x, int y, int z) {
+    public BlockOrigin findBlockOriginDeepSearch(String worldId, int x, int y, int z, Integer epoch) {
         // Calculate chunk key
         WorldId parsedWorldId = WorldId.of(worldId).orElseThrow();
         if (parsedWorldId.isInstance() && !parsedWorldId.isEditorInstance()) {
@@ -2157,7 +2161,9 @@ public class WLayerService implements StorageProvider {
         String chunkKey = cx + ":" + cz;
 
         // Get all layers affecting this chunk, sorted by order
-        List<WLayer> layers = getLayersAffectingChunk(worldId, chunkKey);
+        List<WLayer> layers = epoch == null
+                ? getLayersAffectingChunk(worldId, chunkKey)
+                : getLayersAffectingChunk(worldId, chunkKey, epoch);
 
         // Search backwards (highest order first = top layer first)
         for (int i = layers.size() - 1; i >= 0; i--) {

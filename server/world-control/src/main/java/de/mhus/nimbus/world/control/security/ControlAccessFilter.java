@@ -220,12 +220,8 @@ public class ControlAccessFilter extends AccessFilterBase {
 
     @Override
     protected boolean isPathAllowedForRole(String requestUri, SessionTokenClaims claims) {
-        // PLAYER actors can only access /control/player/** and /control/aaa/** endpoints
-        // /control/aaa/ is needed so players can re-login (devlogin, authorize, etc.)
         if ("PLAYER".equalsIgnoreCase(claims.role())) {
-            boolean isAllowed = requestUri.startsWith("/control/player/")
-                    || requestUri.startsWith("/control/aaa/")
-                    || isPublicAssetPath(requestUri);
+            boolean isAllowed = isPlayerPath(requestUri);
             if (!isAllowed) {
                 log.debug(
                         "PLAYER actor attempted to access non-player endpoint: userId={}, path={}",
@@ -237,5 +233,16 @@ public class ControlAccessFilter extends AccessFilterBase {
 
         // All other actors (EDITOR, ADMIN, etc.) have unrestricted access
         return true;
+    }
+
+    /**
+     * PLAYER actors can only access /control/player/**, /control/aaa/** and what needs no login at all.
+     * /control/aaa/ is needed so players can re-login (devlogin, authorize, etc.), /control/public/ to teleport.
+     */
+    boolean isPlayerPath(String requestUri) {
+        return requestUri.startsWith("/control/player/")
+                || requestUri.startsWith("/control/aaa/")
+                || requestUri.startsWith("/control/public/")
+                || isPublicAssetPath(requestUri);
     }
 }

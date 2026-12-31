@@ -56,7 +56,9 @@ public class EBlockController extends BaseEditorController {
         String lookupWorldId = wid.toBaseWorldId().getId();
 
         try {
-            WLayerService.BlockOrigin origin = layerService.findBlockOrigin(lookupWorldId, x, y, z);
+            // Editors see the block of the epoch they work in
+            Integer epoch = wid.isEditorInstance() ? wid.getEditorEpoch() : null;
+            WLayerService.BlockOrigin origin = layerService.findBlockOrigin(lookupWorldId, x, y, z, epoch);
 
             if (origin == null) {
                 log.debug("Block origin not found: worldId={}, pos=({},{},{})", lookupWorldId, x, y, z);

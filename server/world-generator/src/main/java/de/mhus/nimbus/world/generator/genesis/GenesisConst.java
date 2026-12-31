@@ -14,6 +14,9 @@ public class GenesisConst {
     /** Name of the new world, otherwise the AI finds one */
     public static final String WORLD_NAME = "worldName";
 
+    /** Name of a zone of the world, to create the zone instead. The world has to exist. */
+    public static final String ZONE = "zone";
+
     public static final String TITLE = "title";
     public static final String DESCRIPTION = "description";
 

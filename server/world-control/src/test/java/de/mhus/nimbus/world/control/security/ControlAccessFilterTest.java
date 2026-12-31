@@ -89,4 +89,13 @@ class ControlAccessFilterTest {
 
         assertThat(filter(true).validateDevLoginBearer(request("Bearer "))).isFalse();
     }
+
+    @Test
+    void playersReachWhatNeedsNoLogin() {
+        ControlAccessFilter filter = filter(false);
+
+        assertThat(filter.isPlayerPath("/control/public/teleport-login")).isTrue();
+        assertThat(filter.isPlayerPath("/control/player/skills")).isTrue();
+        assertThat(filter.isPlayerPath("/control/worlds")).isFalse();
+    }
 }

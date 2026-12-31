@@ -204,7 +204,8 @@ class OpenableServiceTest {
     private void store(Block block) {
         Vector3Int position = block.getPosition();
         lenient()
-                .when(layerService.findBlockOrigin(WORLD, position.getX(), position.getY(), position.getZ()))
+                .when(layerService.findBlockOrigin(
+                        eq(WORLD), eq(position.getX()), eq(position.getY()), eq(position.getZ()), any()))
                 .thenReturn(new WLayerService.BlockOrigin(
                         ground,
                         new WLayerTerrain(),

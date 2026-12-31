@@ -43,12 +43,13 @@ public class EpochSwitchBroadcastListener {
     private final Set<String> subscribedWorlds = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     /**
-     * Subscribe to epoch switch events for a specific world.
+     * Subscribe to epoch switch events for a specific world, those of a zone are the ones of its main world.
      * Thread-safe - can be called from multiple threads.
      */
     public void subscribeToWorld(String worldId) {
+        // A zone goes on together with its main world
         String baseWorldId = de.mhus.nimbus.shared.types.WorldId.unchecked(worldId)
-                .toBaseWorldId()
+                .toMainWorld()
                 .getId();
 
         if (subscribedWorlds.contains(baseWorldId)) {

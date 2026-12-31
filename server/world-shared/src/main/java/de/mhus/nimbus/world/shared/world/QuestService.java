@@ -68,25 +68,25 @@ public class QuestService {
 
     /** Create or replace a quest and define its state. */
     public Quest save(String worldId, Quest quest) {
-        String baseWorldId = baseWorldId(worldId);
+        String mainWorldId = mainWorldId(worldId);
         Quest valid = validate(quest);
         logicEditService.defineState(
-                baseWorldId, valid.state(), valid.stages().getFirst().value(), "Stage of quest " + valid.title());
+                mainWorldId, valid.state(), valid.stages().getFirst().value(), "Stage of quest " + valid.title());
 
-        anythingService.put(baseWorldId, COLLECTION, valid.name(), valid.title(), valid.description(), "quest", valid);
+        anythingService.put(mainWorldId, COLLECTION, valid.name(), valid.title(), valid.description(), "quest", valid);
         return valid;
     }
 
     /** Delete the definition of a quest. Its state, rules and dialogs stay. */
     public void delete(String worldId, String name) {
-        if (!anythingService.exists(baseWorldId(worldId), COLLECTION, name)) {
+        if (!anythingService.exists(mainWorldId(worldId), COLLECTION, name)) {
             throw new IllegalArgumentException("Quest not found: " + name);
         }
-        anythingService.deleteByWorldIdAndCollectionAndName(baseWorldId(worldId), COLLECTION, name);
+        anythingService.deleteByWorldIdAndCollectionAndName(mainWorldId(worldId), COLLECTION, name);
     }
 
     public List<Quest> list(String worldId) {
-        return anythingService.findByWorldIdAndCollectionAndEnabled(baseWorldId(worldId), COLLECTION, true).stream()
+        return anythingService.findByWorldIdAndCollectionAndEnabled(mainWorldId(worldId), COLLECTION, true).stream()
                 .map(entity -> entity.getDataAs(Quest.class).orElse(null))
                 .filter(Objects::nonNull)
                 .toList();
@@ -186,10 +186,10 @@ public class QuestService {
                 stages);
     }
 
-    private static String baseWorldId(String worldId) {
+    private static String mainWorldId(String worldId) {
         return WorldId.of(worldId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid worldId: " + worldId))
-                .toBaseWorldId()
+                .toMainWorld()
                 .getId();
     }
 }

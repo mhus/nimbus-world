@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.player.service;
 
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.SessionManager;
@@ -121,7 +122,8 @@ public class MessageSessionService {
             case WORLD ->
                 target != null
                         && session.getWorldId() != null
-                        && session.getWorldId().getFullId().startsWith(target);
+                        && (session.getWorldId().getFullId().startsWith(target)
+                                || isInstanceOf(session.getWorldId(), target));
             case HEX_GRID ->
                 // target null check omitted: equals() handles null arguments
                 hexQ != null
@@ -130,5 +132,10 @@ public class MessageSessionService {
                         && session.getWorldId().getFullId().equals(target)
                         && TypeUtil.hexVector2(hexQ, hexR).equals(session.getCurrentHex());
         };
+    }
+
+    /** Who is in a zone of the instance belongs to it too. */
+    private static boolean isInstanceOf(WorldId worldId, String target) {
+        return worldId.isInstance() && worldId.getMainInstance().getId().equals(target);
     }
 }

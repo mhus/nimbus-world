@@ -10,15 +10,17 @@ import de.mhus.nimbus.world.shared.world.LogicEditService.Rule;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 
 class LogicEditServiceTest {
 
     private static final String WORLD = "earth:town";
 
+    private final WLogicRuleService ruleService = mock(WLogicRuleService.class);
     private final WLogicStateService stateService = mock(WLogicStateService.class);
     private final LogicEditService service =
-            new LogicEditService(mock(WLogicRuleService.class), stateService, mock(LogicConditionService.class));
+            new LogicEditService(ruleService, stateService, mock(LogicConditionService.class));
 
     @Test
     void rulesTheMachineCannotExecuteAreRejected() {
@@ -60,9 +62,37 @@ class LogicEditServiceTest {
                 .satisfies(door -> assertThat(door.containsKey("a")).isTrue());
     }
 
+    @Test
+    void aRuleCanWorkInSeveralEpochs() {
+        when(ruleService.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        assertThat(service.saveRule(WORLD, rule(List.of(0, 1, 2)), null).epoches())
+                .containsExactly(0, 1, 2);
+        assertThat(service.saveRule(WORLD, rule(null), 1).epoches()).containsExactly(1);
+    }
+
+    @Test
+    void anOldRuleOnlyMovesToOtherEpochsIfTheyAreGiven() {
+        when(ruleService.save(any())).thenAnswer(call -> call.getArgument(0));
+        when(ruleService.findByWorldIdAndName(WORLD, "rule"))
+                .thenReturn(Optional.of(WLogicRule.builder()
+                        .worldId(WORLD)
+                        .name("rule")
+                        .epoches(List.of(0))
+                        .build()));
+
+        assertThatThrownBy(() -> service.saveRule(WORLD, rule(null), 1)).hasMessageContaining("[0]");
+        assertThat(service.saveRule(WORLD, rule(List.of(0, 1)), null).epoches()).containsExactly(0, 1);
+    }
+
+    private static Rule rule(List<Integer> epoches) {
+        LogicEffect effect = new LogicEffect("state_update", Map.of("solved", "true"));
+        return new Rule("rule", null, null, "state.a == 1", List.of(effect), null, null, null, epoches);
+    }
+
     private void assertInvalid(String condition, LogicEffect effect, String message) {
         assertThatThrownBy(() -> service.saveRule(
-                        WORLD, new Rule("rule", null, null, condition, List.of(effect), null, null, null), null))
+                        WORLD, new Rule("rule", null, null, condition, List.of(effect), null, null, null, null), null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining(message);
     }

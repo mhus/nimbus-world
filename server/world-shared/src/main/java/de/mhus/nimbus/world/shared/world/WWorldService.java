@@ -111,7 +111,9 @@ public class WWorldService {
             log.debug("Loading instance world: instanceId={}, mainWorldId={}", fullInstanceId, mainWorldId);
 
             // Load main world (this will handle zone enrichment automatically)
-            Optional<WWorld> mainWorldOpt = getByWorldId(mainWorldId);
+            // The instance belongs to the main world, but this can be the address of one of its zones
+            Optional<WWorld> mainWorldOpt =
+                    getByWorldId(parsedId.toBaseWorldId().getId());
 
             if (mainWorldOpt.isEmpty()) {
                 log.warn("Main world not found for instance {}: {}", fullInstanceId, mainWorldId);
@@ -198,8 +200,7 @@ public class WWorldService {
     }
 
     /**
-     * Enriches a zone world with time system and season data from the main world.
-     * Copies: Time System (worldTime), seasonStatus, seasonProgress
+     * Enriches a zone world with what it has in common with the main world: epochs, instances, time and season.
      *
      * @param zoneWorldId The parsed zone worldId
      * @param zoneWorld The loaded zone world
@@ -219,6 +220,10 @@ public class WWorldService {
             }
 
             WWorld mainWorld = mainWorldOpt.get();
+
+            zoneWorld.setEpoches(mainWorld.getEpoches());
+            zoneWorld.setInstanceType(mainWorld.getInstanceType());
+            zoneWorld.setMaxPlayersPerInstance(mainWorld.getMaxPlayersPerInstance());
 
             // Check if both worlds have publicData
             if (zoneWorld.getPublicData() == null || mainWorld.getPublicData() == null) {
@@ -636,6 +641,7 @@ public class WWorldService {
         // Copy world data
         // Copy publicData and update worldId to match zone worldId
         de.mhus.nimbus.generated.types.WorldInfo zonePublicData = sourceWorld.getPublicData();
+        zonePublicData.setWorldId(zoneWorldId.getId());
 
         WWorld zoneWorld = WWorld.builder()
                 .worldId(zoneWorldId.getId())
@@ -1044,9 +1050,9 @@ public class WWorldService {
      */
     @Transactional(readOnly = true)
     public List<WEpochMeta> getEpochOrder(String worldId, int epochId) {
-        // Resolve to base worldId (strip instance/zone) since WWorld is stored by base worldId
+        // Epochs belong to the main world, zones and instances have none of their own
         String baseWorldId =
-                WorldId.of(worldId).map(wid -> wid.toBaseWorldId().getId()).orElse(worldId);
+                WorldId.of(worldId).map(wid -> wid.toMainWorld().getId()).orElse(worldId);
         Optional<WWorld> worldOpt = repository.findByWorldId(baseWorldId);
         if (worldOpt.isEmpty()) {
             log.warn("getEpochOrder: world not found: {}", worldId);

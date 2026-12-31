@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.life.service;
 
 import de.mhus.nimbus.shared.types.WorldId;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -28,7 +29,9 @@ public class WorldDiscoveryService {
         void onWorldActivated(WorldId worldId);
     }
 
-    private final Set<WorldId> activeWorldIds = ConcurrentHashMap.newKeySet();
+    /** Active worlds with the time in ms a player last entered them. */
+    private final Map<WorldId, Long> activeWorldIds = new ConcurrentHashMap<>();
+
     private final List<WorldActivationListener> activationListeners = new CopyOnWriteArrayList<>();
 
     /**
@@ -50,7 +53,7 @@ public class WorldDiscoveryService {
      */
     public boolean registerDynamicWorld(String worldId) {
         WorldId wid = WorldId.unchecked(worldId);
-        if (activeWorldIds.add(wid)) {
+        if (activeWorldIds.put(wid, System.currentTimeMillis()) == null) {
             log.info("World registered: {}", worldId);
             notifyActivationListeners(wid);
             return true;
@@ -75,9 +78,21 @@ public class WorldDiscoveryService {
      */
     public void removeDynamicWorld(String worldId) {
         WorldId wid = WorldId.unchecked(worldId);
-        if (activeWorldIds.remove(wid)) {
+        if (activeWorldIds.remove(wid) != null) {
             log.info("World removed: {}", worldId);
         }
+    }
+
+    /**
+     * Check if a player entered a world a short time ago. The client registers its first chunks a few seconds later, or
+     * even more if it loads slowly.
+     *
+     * @param worldId  World ID
+     * @param periodMs what counts as a short time
+     */
+    public boolean isRecentlyActivated(String worldId, long periodMs) {
+        Long activated = activeWorldIds.get(WorldId.unchecked(worldId));
+        return activated != null && System.currentTimeMillis() - activated < periodMs;
     }
 
     /**
@@ -86,7 +101,7 @@ public class WorldDiscoveryService {
      * @return Set of world IDs
      */
     public Set<WorldId> getKnownWorldIds() {
-        return Set.copyOf(activeWorldIds);
+        return Set.copyOf(activeWorldIds.keySet());
     }
 
     /**
@@ -96,6 +111,6 @@ public class WorldDiscoveryService {
      * @return True if world is active
      */
     public boolean isWorldKnown(String worldId) {
-        return activeWorldIds.contains(WorldId.unchecked(worldId));
+        return activeWorldIds.containsKey(WorldId.unchecked(worldId));
     }
 }

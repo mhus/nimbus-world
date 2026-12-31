@@ -284,6 +284,21 @@ public class WorldId implements Comparable<WorldId> {
         return new WorldId(regionId + ":" + worldName + "::" + instance);
     }
 
+    /**
+     * The same world or instance in one of the zones, e.g. "ymir:Mist:cave:abc" for "ymir:Mist::abc" and "cave".
+     *
+     * @param zone name of the zone, blank for the main world
+     */
+    public WorldId inZone(String zone) {
+        parseId();
+        return new WorldId(regionId + ":" + worldName + ":" + (zone == null ? "" : zone) + ":" + instance);
+    }
+
+    /** True if both are the same world, zones and instances of it included. */
+    public boolean isSameMainWorld(WorldId other) {
+        return other != null && toMainWorld().equals(other.toMainWorld());
+    }
+
     public String getCollectionRegion() {
         parseId();
         if (isRegionCollection() || isPublicRegion()) return worldName;

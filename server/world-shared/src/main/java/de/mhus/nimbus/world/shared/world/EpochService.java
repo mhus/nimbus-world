@@ -20,6 +20,9 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class EpochService {
 
+    /** Job that takes the content of an epoch over into a new one, for a main world with all its zones */
+    public static final String CREATE_JOB = "epoch-create";
+
     private final WWorldService worldService;
     private final WWorldInstanceService instanceService;
 
@@ -124,18 +127,19 @@ public class EpochService {
     }
 
     private void store(String worldId, List<WEpochMeta> epochs) {
-        worldService.updateWorld(baseWorld(worldId), world -> world.setEpoches(new ArrayList<>(epochs)));
+        worldService.updateWorld(mainWorld(worldId), world -> world.setEpoches(new ArrayList<>(epochs)));
     }
 
     private WWorld requireWorld(String worldId) {
         return worldService
-                .getByWorldId(baseWorld(worldId))
+                .getByWorldId(mainWorld(worldId))
                 .orElseThrow(() -> new IllegalArgumentException("World not found: " + worldId));
     }
 
-    private static WorldId baseWorld(String worldId) {
+    /** Epochs belong to the main world, its zones go on together with it. */
+    private static WorldId mainWorld(String worldId) {
         return WorldId.of(worldId)
                 .orElseThrow(() -> new IllegalArgumentException("Invalid worldId: " + worldId))
-                .toBaseWorldId();
+                .toMainWorld();
     }
 }

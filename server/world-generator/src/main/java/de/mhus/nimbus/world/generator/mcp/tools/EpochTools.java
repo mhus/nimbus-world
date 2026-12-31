@@ -24,7 +24,7 @@ public class EpochTools implements McpToolBean {
     private static final String WORLD_ID = "World, e.g. 'ymir:Mist'";
     private static final String TITLE =
             "Shown big to the players when their instance goes to this epoch, empty for none";
-    private static final String CREATE_JOB = "epoch-create";
+    private static final String CREATE_JOB = EpochService.CREATE_JOB;
 
     private final EpochService epochService;
     private final McpWorkspaceService workspaceService;
@@ -36,7 +36,7 @@ public class EpochTools implements McpToolBean {
     @Tool(
             name = "epoch_list",
             description =
-                    "Epochs of a world in their order. An epoch is a step of the story that changes the world: other buildings, people, monsters. Every player instance is in one of them.")
+                    "Epochs of a world in their order. An epoch is a step of the story that changes the world: other buildings, people, monsters. Every player instance is in one of them, zones of the world have the epoch of the main world.")
     public List<WEpochMeta> list(@ToolParam(description = WORLD_ID) String worldId) {
         return call(() -> epochService.list(world(worldId)));
     }
@@ -113,7 +113,7 @@ public class EpochTools implements McpToolBean {
 
     private String world(String worldId) {
         WorldId world = workspaceService.requireWorld(worldId);
-        return world.toBaseWorldId().getId();
+        return world.toMainWorld().getId();
     }
 
     private static <T> T call(Supplier<T> action) {

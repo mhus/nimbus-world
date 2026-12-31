@@ -174,7 +174,7 @@ class BlockServerInfoServiceTest {
 
     private void store(WLayer layer, WLayerTerrain terrain, WLayerModel model, LayerBlock block) {
         lenient()
-                .when(layerService.findBlockOrigin(WORLD, 4, 70, 5))
+                .when(layerService.findBlockOrigin(eq(WORLD), eq(4), eq(70), eq(5), any()))
                 .thenReturn(new WLayerService.BlockOrigin(layer, terrain, model, block));
     }
 

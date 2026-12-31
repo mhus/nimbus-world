@@ -172,6 +172,13 @@ public class AccessService {
                 .toList();
     }
 
+    /** Whether the player may play in the instance of the given world. */
+    public boolean mayEnter(WWorldInstance instance, String playerId, WWorld world) {
+        WorldInstanceType instanceType =
+                world.getInstanceType() != null ? world.getInstanceType() : WorldInstanceType.PRIVATE;
+        return isInstanceAccessible(instance, playerId, instanceType, world.getMaxPlayersPerInstance());
+    }
+
     /**
      * Check if a player can access a specific instance based on the instance's own accessType
      * (if set) or the world's instance type as fallback.
@@ -386,7 +393,7 @@ public class AccessService {
         String effectiveWorldId = worldId.getId();
 
         // Remove player from all other instances of this world (player can only be in one instance)
-        removePlayerFromAllInstances(worldId.getId(), playerId.getId());
+        removePlayerFromAllInstances(mainWorldId.getId(), playerId.getId());
 
         // Handle instance selection based on actor
         if (request.getInstanceId() != null && !request.getInstanceId().isBlank()) {
@@ -403,16 +410,13 @@ public class AccessService {
 
             // PLAYER: must pass instance access check; SUPPORT: can join any instance
             if (request.getActor() == ActorRoles.PLAYER) {
-                WorldInstanceType worldInstanceType =
-                        world.getInstanceType() != null ? world.getInstanceType() : WorldInstanceType.PRIVATE;
-                int maxPlayers = world.getMaxPlayersPerInstance();
-                if (!isInstanceAccessible(existingInstance, playerId.getId(), worldInstanceType, maxPlayers)) {
+                if (!mayEnter(existingInstance, playerId.getId(), world)) {
                     throw new IllegalArgumentException("Player not allowed in instance: " + request.getInstanceId());
                 }
             }
 
             worldInstanceService.addActivePlayerAtomic(existingInstance.getInstanceId(), playerId.getId());
-            effectiveWorldId = existingInstance.getWorldWithInstanceId();
+            effectiveWorldId = existingInstance.addressIn(worldId).getId();
             log.info(
                     "{} joining instance: instanceId={}, playerId={}",
                     request.getActor(),
@@ -426,7 +430,7 @@ public class AccessService {
                     world.getPublicData().getTitle(),
                     playerId.getId(),
                     character.getPublicData().getTitle());
-            effectiveWorldId = instance.getWorldWithInstanceId();
+            effectiveWorldId = instance.addressIn(worldId).getId();
             log.info(
                     "Auto-created world instance for player: instanceId={}, worldId={}, playerId={}",
                     instance.getInstanceId(),
@@ -473,7 +477,7 @@ public class AccessService {
      * Notify all services (e.g. world-life) that a world is active.
      * Published on global Redis channel so world-life can dynamically subscribe.
      */
-    private void notifyWorldActive(String worldId) {
+    public void notifyWorldActive(String worldId) {
         try {
             redisMessagingService.publishGlobal("active", worldId);
             log.debug("Published world active notification: {}", worldId);

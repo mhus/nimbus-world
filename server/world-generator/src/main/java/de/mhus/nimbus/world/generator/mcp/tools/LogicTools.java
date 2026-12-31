@@ -72,7 +72,12 @@ public class LogicTools implements McpToolBean {
             @ToolParam(description = "Description", required = false) String description,
             @ToolParam(description = "Lower ones first, default 100", required = false) Integer priority,
             @ToolParam(description = "Default true", required = false) Boolean enabled,
-            @ToolParam(description = EPOCH, required = false) Integer epoch) {
+            @ToolParam(description = EPOCH, required = false) Integer epoch,
+            @ToolParam(
+                            description =
+                                    "All epochs the rule works in instead of epoch, e.g. [0,1,2]. Replaces those of an existing rule",
+                            required = false)
+                    List<Integer> epoches) {
         return logicEditService.saveRule(
                 worldId,
                 new LogicEditService.Rule(
@@ -85,7 +90,8 @@ public class LogicTools implements McpToolBean {
                                 .toList(),
                         enabled,
                         priority,
-                        null),
+                        null,
+                        epoches),
                 epoch);
     }
 

@@ -288,6 +288,16 @@ public class WWorldInstance implements Identifiable {
     }
 
     /**
+     * Address of this instance in the main world or in one of its zones, e.g. "ymir:Mist:cave:abc" for the zone "cave".
+     *
+     * @param world the main world of the instance or a zone of it
+     */
+    public WorldId addressIn(WorldId world) {
+        return world.toBaseWorldId()
+                .toWorldWithInstance(WorldId.unchecked(getWorldWithInstanceId()).getInstance());
+    }
+
+    /**
      * Get the full worldId including instance part.
      * Combines worldId and instanceId into format: worldId::instance
      *

@@ -143,7 +143,7 @@ public class SwitchService {
     private Rule saveRule(
             WorldId world, String name, String suffix, String condition, List<LogicEffect> effects, Integer epoch) {
         return logicService.saveRule(
-                world.getId(), new Rule(name + suffix, name, null, condition, effects, true, null, null), epoch);
+                world.getId(), new Rule(name + suffix, name, null, condition, effects, true, null, null, null), epoch);
     }
 
     private static String conditionOf(String name, int switches, boolean any) {

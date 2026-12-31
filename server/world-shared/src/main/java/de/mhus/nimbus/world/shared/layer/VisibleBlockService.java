@@ -100,7 +100,7 @@ class VisibleBlockService {
 
     private Place findStored(String worldId, Vector3Int position, Integer epoch) {
         WLayerService.BlockOrigin origin =
-                layerService.findBlockOrigin(worldId, position.getX(), position.getY(), position.getZ());
+                layerService.findBlockOrigin(worldId, position.getX(), position.getY(), position.getZ(), epoch);
         if (origin == null) {
             return null;
         }

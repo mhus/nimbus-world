@@ -91,9 +91,10 @@ public class LogicMachineService {
      * @return states the event itself has changed, without those of the rules that followed
      */
     public Set<String> applyEvent(LogicEvent event) {
-        String worldId = event.getWorldId();
+        String worldId = logicWorldId(event.getWorldId());
         Set<String> changedFlags = new HashSet<>();
-        scheduleDelayedEffects(worldId, event.getSource(), inLock(worldId, () -> doProcessEvent(event, changedFlags)));
+        scheduleDelayedEffects(
+                worldId, event.getSource(), inLock(worldId, () -> doProcessEvent(worldId, event, changedFlags)));
         return changedFlags;
     }
 
@@ -103,7 +104,7 @@ public class LogicMachineService {
      */
     public void executeRuleDirectly(String worldId, WLogicRule rule) {
         executeEffects(
-                worldId,
+                logicWorldId(worldId),
                 "execute:" + rule.getName(),
                 LogicStateExpression.packageOf(rule),
                 context -> rule.getEffects().stream()
@@ -158,8 +159,8 @@ public class LogicMachineService {
     /**
      * Process event inside lock. Returns delayed effects to be scheduled after lock release.
      */
-    private List<LogicContext.DelayedEffect> doProcessEvent(LogicEvent event, Set<String> changedFlags) {
-        String worldId = event.getWorldId();
+    private List<LogicContext.DelayedEffect> doProcessEvent(
+            String worldId, LogicEvent event, Set<String> changedFlags) {
         LogicStateMap flags = loadFlags(worldId);
 
         log.debug(
@@ -224,7 +225,7 @@ public class LogicMachineService {
 
         // Find rules affected by the changed flags, filtered by epoch
         List<WLogicRule> affectedRules =
-                ruleService.findAffectedRules(baseWorldId(worldId), List.copyOf(changedFlags), epoch);
+                ruleService.findAffectedRules(mainWorldId(worldId), List.copyOf(changedFlags), epoch);
 
         // Sort by priority (lower = first)
         affectedRules.sort((a, b) -> Integer.compare(a.getPriority(), b.getPriority()));
@@ -355,9 +356,14 @@ public class LogicMachineService {
         return new LogicStateMap(conditionService.loadState(worldId));
     }
 
-    /** Rules and definitions belong to the base world, all instances use them. */
-    private static String baseWorldId(String worldId) {
-        return WorldId.unchecked(worldId).toBaseWorldId().getId();
+    /** An event in a zone is an event of the whole instance, the zones have no states of their own. */
+    private static String logicWorldId(String worldId) {
+        return LogicConditionService.logicWorldId(WorldId.unchecked(worldId));
+    }
+
+    /** Rules and definitions belong to the main world, all instances use them. */
+    private static String mainWorldId(String worldId) {
+        return WorldId.unchecked(worldId).toMainWorld().getId();
     }
 
     /**
@@ -373,7 +379,7 @@ public class LogicMachineService {
      * Auto-create WLogicStateDef definitions for flags that don't exist yet.
      */
     private void autoCreateFlagDefinitions(String worldId, Set<String> names) {
-        String definitionWorldId = baseWorldId(worldId);
+        String definitionWorldId = mainWorldId(worldId);
         for (String name : names) {
             if (logicStateService.findByWorldIdAndName(definitionWorldId, name).isEmpty()) {
                 WLogicStateDef flag = WLogicStateDef.builder()
