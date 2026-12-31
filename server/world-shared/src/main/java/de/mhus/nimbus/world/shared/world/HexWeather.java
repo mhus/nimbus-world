@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.world;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonValue;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -32,6 +33,7 @@ public record HexWeather(
     public static final int MAX_DURATION = 1800;
 
     private static final double DEFAULT_BASE_WEIGHT = 0.3;
+    public static final List<Integer> DEFAULT_MIX_DURATION = List.of(120, 600);
 
     public HexWeather {
         if (StringUtils.isBlank(base)) {
@@ -119,6 +121,36 @@ public record HexWeather(
         private static boolean isWhole(double value) {
             return value == Math.rint(value);
         }
+    }
+
+    /**
+     * Weather that changes at random between scenarios, each may follow each. In the long run a scenario takes its
+     * share of the time, so one that lasts longer is chosen less often.
+     *
+     * @param shares  scenario to its share, e.g. 90 and 10, the sum does not matter
+     * @param details durations and parameters of the scenarios, weight and next ones are ignored
+     */
+    public static HexWeather ofMix(Map<String, Double> shares, Map<String, Scenario> details) {
+        if (shares.isEmpty() || shares.values().stream().anyMatch(share -> share == null || share <= 0)) {
+            throw new IllegalArgumentException("The mix needs scenarios with a share greater than 0: " + shares);
+        }
+        double total = shares.values().stream().mapToDouble(Double::doubleValue).sum();
+        double defaultMean = (DEFAULT_MIX_DURATION.get(0) + DEFAULT_MIX_DURATION.get(1)) / 2.0;
+        List<String> names = List.copyOf(shares.keySet());
+
+        Map<String, Scenario> scenarios = new LinkedHashMap<>();
+        shares.forEach((name, share) -> {
+            Scenario detail = details.get(name);
+            List<Integer> duration = detail == null ? DEFAULT_MIX_DURATION : detail.duration();
+            Scenario scenario = new Scenario(null, duration, names, detail == null ? null : detail.params());
+            double mean = (scenario.minDuration() + scenario.maxDuration()) / 2.0;
+            scenarios.put(name, new Scenario(share / total * defaultMean / mean, duration, names, scenario.params()));
+        });
+        String base = shares.entrySet().stream()
+                .max(Map.Entry.comparingByValue())
+                .orElseThrow()
+                .getKey();
+        return new HexWeather(base, 0.0, scenarios, null, null, null);
     }
 
     /** Every scenario that is named somewhere. */

@@ -9,6 +9,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -200,6 +201,27 @@ class WeatherSimulationServiceTest {
 
         verify(runningWeatherService).remove(FULL_ID, HEX);
         verify(sessionCommandService, never()).sendToHexGrid(any(), anyInt(), anyInt(), any(), anyList());
+    }
+
+    @Test
+    void choosesTheScenariosOfAMixByTheirShare() {
+        int runs = 1000;
+        HexWeather mix = HexWeather.ofMix(Map.of("thunderstorm", 90.0, "cloudy", 10.0), Map.of());
+
+        for (int i = 0; i < runs; i++) {
+            when(chunkService.getActiveChunks(any())).thenReturn(CHUNKS);
+            start(mix);
+            // Without players the weather is forgotten and chosen again
+            when(chunkService.getActiveChunks(any())).thenReturn(Set.of());
+            service.weatherSimulationLoop();
+        }
+
+        verify(sessionCommandService, times(runs))
+                .sendToHexGrid(eq(FULL_ID), eq(0), eq(0), eq("startWeather"), args.capture());
+        long storms = args.getAllValues().stream()
+                .filter(sent -> sent.getFirst().equals("thunderstorm"))
+                .count();
+        assertThat(storms).isBetween(850L, 950L);
     }
 
     private void start(HexWeather weather) {

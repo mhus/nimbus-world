@@ -88,11 +88,16 @@ public class HexSettingsTools implements McpToolBean {
     @Tool(
             name = "hex_weather_set",
             description =
-                    "Change the weather of a hex. Starts from the weather of the hex, or from the default of its biome if it has none. Given scenarios are added or changed, all others stay. Common scenarios: clear, cloudy, overcast, rain, snow, fog, wind, thunderstorm, blizzard, sandstorm, heatwave. Players see it at once.")
+                    "Change the weather of a hex. Starts from the weather of the hex, or from the default of its biome if it has none. Given scenarios are added or changed, all others stay. With mix the weather changes at random between some scenarios. Common scenarios: clear, cloudy, overcast, rain, snow, fog, wind, thunderstorm, blizzard, sandstorm, heatwave. Players see it at once.")
     public Settings setWeather(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Hex q") int q,
             @ToolParam(description = "Hex r") int r,
+            @ToolParam(
+                            description =
+                                    "Share of the time per scenario, e.g. {\"thunderstorm\": 90, \"cloudy\": 10}. Replaces the scenarios, each may follow each. Combine it with scenarios for durations (default 120 to 600 seconds) and params, not with base, baseWeight, permanent or remove",
+                            required = false)
+                    Map<String, Double> mix,
             @ToolParam(description = "Scenario it starts with and falls back to", required = false) String base,
             @ToolParam(description = "true if the base scenario never changes, false to end that", required = false)
                     Boolean permanent,
@@ -126,6 +131,16 @@ public class HexSettingsTools implements McpToolBean {
         Optional<HexWeather> start = Boolean.TRUE.equals(fromBiome)
                 ? ambienceService.findWeather(hex)
                 : settingsService.findWeather(hex, epoch(epoch)).or(() -> ambienceService.findWeather(hex));
+        if (mix != null) {
+            if (StringUtils.isNotBlank(base) || baseWeight != null || permanent != null || remove != null) {
+                throw new McpToolException("mix cannot be combined with base, baseWeight, permanent or remove");
+            }
+            HexWeather mixed = mix(mix, start.map(HexWeather::scenarios).orElse(Map.of()), scenarios);
+            HexWeather weather = new HexWeather(
+                    mixed.base(), mixed.baseWeight(), mixed.scenarios(), seasonModifier, daytimeModifier, null);
+            validate(worldId, weather);
+            return settings(settingsService.setWeather(hex, epoch(epoch), weather), epoch(epoch));
+        }
         if (start.isEmpty() && StringUtils.isBlank(base)) {
             throw new McpToolException("The hex has no weather and its biome has no default, base is required");
         }
@@ -241,6 +256,36 @@ public class HexSettingsTools implements McpToolBean {
                 ? ambienceService.findHexes(world(worldId), epoch(epoch))
                 : List.of(hex(worldId, q, r, epoch));
         return generator.apply(hexes, epoch(epoch));
+    }
+
+    /** Parameters stay as they are, durations only if they are given. */
+    private static HexWeather mix(
+            Map<String, Double> shares,
+            Map<String, HexWeather.Scenario> current,
+            Map<String, WeatherScenarioRequest> requests) {
+        Map<String, WeatherScenarioRequest> given = requests == null ? Map.of() : requests;
+        if (!shares.keySet().containsAll(given.keySet())) {
+            throw new McpToolException("Scenarios without a share in mix: " + given.keySet());
+        }
+        Map<String, HexWeather.Scenario> details = new LinkedHashMap<>();
+        shares.keySet().forEach(name -> {
+            HexWeather.Scenario scenario = current.get(name);
+            WeatherScenarioRequest request = given.get(name);
+            Map<String, HexWeather.Range> params = scenario == null ? null : scenario.params();
+            if (request != null) {
+                params = merge(scenario, request).params();
+            }
+            details.put(
+                    name,
+                    new HexWeather.Scenario(
+                            null,
+                            request == null || request.duration() == null
+                                    ? HexWeather.DEFAULT_MIX_DURATION
+                                    : request.duration(),
+                            null,
+                            params));
+        });
+        return HexWeather.ofMix(shares, details);
     }
 
     private static HexWeather.Scenario merge(HexWeather.Scenario current, WeatherScenarioRequest request) {
