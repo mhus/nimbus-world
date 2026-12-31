@@ -16,6 +16,8 @@ import {
 } from '@babylonjs/core';
 import { getLogger, ExceptionHandler, SeasonStatus } from '@nimbus/shared';
 import type { AppContext } from '../AppContext';
+import { LightCascade, LightLayer } from './LightCascade';
+import { StackName } from './ModifierService';
 import type { ScriptActionDefinition } from '@nimbus/shared';
 
 const logger = getLogger('EnvironmentService');
@@ -201,6 +203,7 @@ export class EnvironmentService {
   private scene: Scene;
   private appContext: AppContext;
 
+  private readonly lightCascade: LightCascade;
   private ambientLight?: HemisphericLight;
   private sunLight?: DirectionalLight;
 
@@ -225,6 +228,8 @@ export class EnvironmentService {
   private runningScripts: Map<string, RunningEnvironmentScript> = new Map();
   private scriptParameters: Record<string, any> = {};
   private scriptHistory: EnvironmentScriptHistoryEntry[] = [];
+  private currentWeather: string | null = null;
+  private weatherStart: Promise<string | null> = Promise.resolve(null);
   private static readonly MAX_SCRIPT_HISTORY = 10;
 
   // World Time management
@@ -244,6 +249,12 @@ export class EnvironmentService {
   constructor(scene: Scene, appContext: AppContext) {
     this.scene = scene;
     this.appContext = appContext;
+
+    const modifierService = appContext.services.modifier;
+    if (!modifierService) {
+      throw new Error('ModifierService is required for the light');
+    }
+    this.lightCascade = new LightCascade(modifierService);
 
     // Initialize wind parameters with defaults
     this.windParameters = {
@@ -308,9 +319,7 @@ export class EnvironmentService {
       // Create ambient hemispheric light
       this.ambientLight = new HemisphericLight('ambientLight', new Vector3(0, 1, 0), this.scene);
 
-      // Set ambient light properties - MEDIUM INTENSITY for shadow visibility
-      this.ambientLight.intensity = 0.85; // Balanced for shadows + visibility
-      this.ambientLight.diffuse = new Color3(1, 1, 1); // White light
+      // Set ambient light properties, intensity and color come from the light stacks
       this.ambientLight.specular = new Color3(0, 0, 0); // No specular
       this.ambientLight.groundColor = new Color3(0.3, 0.3, 0.3); // Dim ground light
 
@@ -318,9 +327,9 @@ export class EnvironmentService {
       this.sunLight = new DirectionalLight('sunLight', new Vector3(-1, -2, -1), this.scene);
 
       // Set sun light properties
-      this.sunLight.intensity = 0.8;
-      this.sunLight.diffuse = new Color3(1, 0.95, 0.9); // Warm sunlight
       this.sunLight.specular = new Color3(1, 1, 1); // White specular highlights
+
+      this.updateLight();
 
       logger.debug('Environment initialized', {
         ambientLightIntensity: this.ambientLight.intensity,
@@ -347,6 +356,72 @@ export class EnvironmentService {
   }
 
   // ============================================
+  // Light Cascade
+  // ============================================
+
+  /**
+   * Apply the light of all layers to the scene, called when a light stack changes
+   */
+  updateLight(): void {
+    if (!this.ambientLight || !this.sunLight) {
+      return;
+    }
+
+    const minAmbientIntensity = this.appContext.worldInfo?.settings?.nightBrightness ?? 0.15;
+    const light = this.lightCascade.calculate(minAmbientIntensity);
+    this.ambientLight.intensity = light.ambientIntensity;
+    this.ambientLight.diffuse = new Color3(...light.ambientColor);
+    this.sunLight.intensity = light.sunIntensity;
+    this.sunLight.diffuse = new Color3(...light.sunColor);
+  }
+
+  /**
+   * Set the light of the sun position
+   * A moving sun replaces the light of the daytime scripts, a sun that stands still is below them.
+   *
+   * @param ambientIntensity Intensity of the ambient light
+   * @param sunIntensity Intensity of the sun light
+   */
+  setSunPositionLight(ambientIntensity: number, sunIntensity: number): void {
+    const moving = this.celestialBodiesConfig?.enabled ?? false;
+    const layer = moving ? LightLayer.SUN : LightLayer.STATIC_SUN;
+    const unused = moving ? LightLayer.STATIC_SUN : LightLayer.SUN;
+
+    this.lightCascade.setLayer(StackName.AMBIENT_LIGHT_INTENSITY, layer, ambientIntensity);
+    this.lightCascade.setLayer(StackName.SUN_LIGHT_INTENSITY, layer, sunIntensity);
+    this.lightCascade.removeLayer(StackName.AMBIENT_LIGHT_INTENSITY, unused);
+    this.lightCascade.removeLayer(StackName.SUN_LIGHT_INTENSITY, unused);
+  }
+
+  /**
+   * Set what is left of the ambient light, e.g. under clouds
+   */
+  setAmbientLightIntensityMultiplier(multiplier: number): void {
+    this.lightCascade.setLayer(StackName.AMBIENT_LIGHT_INTENSITY_MULTIPLIER, LightLayer.COMMAND, multiplier);
+  }
+
+  /**
+   * Get ambient light intensity multiplier
+   */
+  getAmbientLightIntensityMultiplier(): number {
+    return this.lightCascade.getValue<number>(StackName.AMBIENT_LIGHT_INTENSITY_MULTIPLIER);
+  }
+
+  /**
+   * Set what is left of the sun light, e.g. under clouds
+   */
+  setSunLightIntensityMultiplier(multiplier: number): void {
+    this.lightCascade.setLayer(StackName.SUN_LIGHT_INTENSITY_MULTIPLIER, LightLayer.COMMAND, multiplier);
+  }
+
+  /**
+   * Get sun light intensity multiplier
+   */
+  getSunLightIntensityMultiplier(): number {
+    return this.lightCascade.getValue<number>(StackName.SUN_LIGHT_INTENSITY_MULTIPLIER);
+  }
+
+  // ============================================
   // Ambient Light Management
   // ============================================
 
@@ -356,13 +431,7 @@ export class EnvironmentService {
    * @param intensity Light intensity (0-1 for normal, can go higher)
    */
   setAmbientLightIntensity(intensity: number): void {
-    if (!this.ambientLight) {
-      logger.warn('Cannot set ambient light intensity: light not initialized');
-      return;
-    }
-
-    this.ambientLight.intensity = intensity;
-    logger.debug('Ambient light intensity set', { intensity });
+    this.lightCascade.setLayer(StackName.AMBIENT_LIGHT_INTENSITY, LightLayer.COMMAND, intensity);
   }
 
   /**
@@ -393,13 +462,7 @@ export class EnvironmentService {
    * @param color Diffuse color
    */
   setAmbientLightDiffuse(color: Color3): void {
-    if (!this.ambientLight) {
-      logger.warn('Cannot set ambient light diffuse color: light not initialized');
-      return;
-    }
-
-    this.ambientLight.diffuse = color;
-    logger.debug('Ambient light diffuse color set', { color });
+    this.lightCascade.setLayer(StackName.AMBIENT_LIGHT_COLOR, LightLayer.COMMAND, color.toHexString());
   }
 
   /**
@@ -427,13 +490,7 @@ export class EnvironmentService {
    * @param intensity Light intensity (0-1 for normal, can go higher)
    */
   setSunLightIntensity(intensity: number): void {
-    if (!this.sunLight) {
-      logger.warn('Cannot set sun light intensity: light not initialized');
-      return;
-    }
-
-    this.sunLight.intensity = intensity;
-    logger.debug('Sun light intensity set', { intensity });
+    this.lightCascade.setLayer(StackName.SUN_LIGHT_INTENSITY, LightLayer.COMMAND, intensity);
   }
 
   /**
@@ -474,13 +531,7 @@ export class EnvironmentService {
    * @param color Diffuse color
    */
   setSunLightDiffuse(color: Color3): void {
-    if (!this.sunLight) {
-      logger.warn('Cannot set sun light diffuse color: light not initialized');
-      return;
-    }
-
-    this.sunLight.diffuse = color;
-    logger.debug('Sun light diffuse color set', { color });
+    this.lightCascade.setLayer(StackName.SUN_LIGHT_COLOR, LightLayer.COMMAND, color.toHexString());
   }
 
   /**
@@ -1253,6 +1304,26 @@ export class EnvironmentService {
       });
       return null;
     }
+  }
+
+  /**
+   * Start the script of a weather
+   * There is only one weather: the script of the last one is stopped, also if it is a different one.
+   *
+   * @param name Name of the weather, e.g. rain
+   * @param inlineParameters Optional parameters of the script
+   * @returns Executor ID or null if the script could not be started
+   */
+  startWeather(name: string, inlineParameters?: Record<string, any>): Promise<string | null> {
+    // One after the other, loading a script takes time
+    this.weatherStart = this.weatherStart.then(async () => {
+      if (this.currentWeather) {
+        await this.stopEnvironmentScript(this.currentWeather);
+      }
+      this.currentWeather = name;
+      return this.startEnvironmentScript(name, inlineParameters);
+    });
+    return this.weatherStart;
   }
 
   /**

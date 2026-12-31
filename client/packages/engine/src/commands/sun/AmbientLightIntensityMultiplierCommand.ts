@@ -26,15 +26,15 @@ export class AmbientLightIntensityMultiplierCommand extends CommandHandler {
   }
 
   async execute(parameters: any[]): Promise<string> {
-    const sunService = this.appContext.services.sun;
+    const environmentService = this.appContext.services.environment;
 
-    if (!sunService) {
-      return 'SunService not available';
+    if (!environmentService) {
+      return 'EnvironmentService not available';
     }
 
     // Show current value if no parameters
     if (parameters.length === 0) {
-      const multiplier = sunService.getAmbientLightIntensityMultiplier();
+      const multiplier = environmentService.getAmbientLightIntensityMultiplier();
       return `Ambient light intensity multiplier is currently ${multiplier.toFixed(2)}`;
     }
 
@@ -50,7 +50,7 @@ export class AmbientLightIntensityMultiplierCommand extends CommandHandler {
     }
 
     // Set multiplier
-    sunService.setAmbientLightIntensityMultiplier(multiplier);
+    environmentService.setAmbientLightIntensityMultiplier(multiplier);
 
     logger.debug('Ambient light intensity multiplier changed', { multiplier });
 

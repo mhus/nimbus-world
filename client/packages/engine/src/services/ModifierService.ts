@@ -67,8 +67,23 @@ export enum StackName {
   /** Ambient audio: string path to ambient music file (empty = no music) */
   AMBIENT_AUDIO = 'ambientAudio',
 
-  /** Ambient light intensity: number (0-10, default: 1.0) */
+  /** Ambient light intensity before the multiplier: number (0-10, default: 0.85) */
   AMBIENT_LIGHT_INTENSITY = 'ambientLightIntensity',
+
+  /** Ambient light color before the tint: string '#rrggbb' */
+  AMBIENT_LIGHT_COLOR = 'ambientLightColor',
+
+  /** Tint of the ambient light, multiplied with the color: string '#rrggbb' (default: white) */
+  AMBIENT_LIGHT_TINT = 'ambientLightTint',
+
+  /** Sun light intensity before the multiplier: number (0-10, default: 0.8) */
+  SUN_LIGHT_INTENSITY = 'sunLightIntensity',
+
+  /** Sun light color before the tint: string '#rrggbb' */
+  SUN_LIGHT_COLOR = 'sunLightColor',
+
+  /** Tint of the sun light, multiplied with the color: string '#rrggbb' (default: white) */
+  SUN_LIGHT_TINT = 'sunLightTint',
 
   /** Sun position: number angle in degrees (0-360, 0=North, 90=East, 180=South, 270=West) */
   SUN_POSITION = 'sunPosition',
@@ -91,7 +106,7 @@ export enum StackName {
   /** Sun light intensity multiplier: number (0-10, default: 1.0) */
   SUN_LIGHT_INTENSITY_MULTIPLIER = 'sunLightIntensityMultiplier',
 
-  /** Ambient light intensity multiplier: number (0-10, default: 0.5) */
+  /** Ambient light intensity multiplier: number (0-10, default: 1.0) */
   AMBIENT_LIGHT_INTENSITY_MULTIPLIER = 'ambientLightIntensityMultiplier',
 
   // Weitere Stacks hier hinzufügen

@@ -26,6 +26,18 @@ import { RENDERING_GROUPS } from '../config/renderingGroups';
 
 const logger = getLogger('PrecipitationService');
 
+/** Thunder is heard far beyond the flashes, they are up to 110 blocks away */
+const THUNDER_DISTANCE = 250;
+
+/** Particles start in this distance around the camera */
+const EMIT_RADIUS = 40;
+
+/** They start 30 blocks above the camera and end below it */
+const FALL_DISTANCE = 60;
+
+/** Living particles with intensity 100 */
+const MAX_PARTICLES = 2500;
+
 /**
  * Precipitation type
  */
@@ -320,9 +332,8 @@ export class PrecipitationService {
    * Play thunder sound at flash position
    * Called directly when a flash is created (no event system needed)
    * @param position Flash position in world coordinates
-   * @param intensity Flash intensity (affects sound emission range)
    */
-  private playThunder(position: Vector3, intensity: number): void {
+  private playThunder(position: Vector3): void {
     // Check if sounds are registered
     if (this.thunderSoundPaths.length === 0) {
       return; // No sounds to play
@@ -340,9 +351,6 @@ export class PrecipitationService {
     const randomIndex = Math.floor(Math.random() * this.thunderSoundPaths.length);
     const soundPath = this.thunderSoundPaths[randomIndex];
 
-    // Calculate emission range: 20 + intensity * 2 (max 64)
-    const emissionRange = Math.min(64, 20 + intensity * 2);
-
     // Get audio service
     const audioService = this.appContext.services.audio;
     if (!audioService) {
@@ -351,13 +359,11 @@ export class PrecipitationService {
     }
 
     // Play sound at position
-    audioService.playSoundAtPosition(soundPath, position.x, position.y, position.z, 1.0);
+    audioService.playSoundAtPosition(soundPath, position.x, position.y, position.z, 1.0, THUNDER_DISTANCE);
 
     logger.debug('Thunder sound played', {
       soundPath,
       position: { x: position.x, y: position.y, z: position.z },
-      intensity,
-      emissionRange,
     });
   }
 
@@ -396,7 +402,7 @@ export class PrecipitationService {
     );
 
     // Play thunder sound at flash position
-    this.playThunder(thunderPosition, intensity);
+    this.playThunder(thunderPosition);
 
     // First flash is brightest
     this.createLightningFlash(path, 0.2, 1.0, 0);
@@ -542,8 +548,7 @@ export class PrecipitationService {
     this.createParticleTexture();
 
     // Create particle system with large capacity
-    // At 500 particles/sec with 6 sec lifetime = 3000 particles
-    // Allow up to 20000 for heavy precipitation
+    // Intensity 100 has 2500 living particles, allow up to 20000 for heavy precipitation
     this.particleSystem = new ParticleSystem('precipitation', 20000, this.scene);
 
     // Set emitter ABOVE camera
@@ -551,9 +556,9 @@ export class PrecipitationService {
     emitterPos.y += 30; // 30 blocks above camera
     this.particleSystem.emitter = emitterPos;
 
-    // LARGE emitter area - min 5x5 chunks, camera in center
-    this.particleSystem.minEmitBox = new Vector3(-80, -5, -80);
-    this.particleSystem.maxEmitBox = new Vector3(80, 5, 80);
+    // Emitter area around the camera, small enough that the particles stay dense
+    this.particleSystem.minEmitBox = new Vector3(-EMIT_RADIUS, -5, -EMIT_RADIUS);
+    this.particleSystem.maxEmitBox = new Vector3(EMIT_RADIUS, 5, EMIT_RADIUS);
 
     // USE the texture we created
     this.particleSystem.particleTexture = this.particleTexture!;
@@ -573,22 +578,22 @@ export class PrecipitationService {
     this.particleSystem.addColorGradient(0.0, this.particleColor);
     this.particleSystem.addColorGradient(1.0, this.particleColor);
 
-    // Particle lifetime
-    this.particleSystem.minLifeTime = 4;
-    this.particleSystem.maxLifeTime = 6;
-
-    // Size gradients - constant size
-    this.particleSystem.addSizeGradient(0.0, 1.0);
-    this.particleSystem.addSizeGradient(1.0, 1.0);
-
-    // Emission rate based on intensity (direct mapping: intensity = particles/sec)
-    this.particleSystem.emitRate = this.intensity;
+    // Particles end shortly after they passed the camera, below they are in the ground
+    const fallTime = this.getFallTime();
+    this.particleSystem.minLifeTime = fallTime * 0.9;
+    this.particleSystem.maxLifeTime = fallTime * 1.1;
 
     // Emission rate (based on intensity)
     this.updateParticleIntensity();
 
-    // Billboard mode
+    // Billboard mode, rain drops are upright streaks
     this.particleSystem.isBillboardBased = true;
+    if (this.precipitationType === PrecipitationType.RAIN) {
+      this.particleSystem.billboardMode = ParticleSystem.BILLBOARDMODE_Y;
+      this.particleSystem.minScaleX = this.particleSystem.maxScaleX = 0.25;
+      this.particleSystem.minScaleY = 4;
+      this.particleSystem.maxScaleY = 7;
+    }
 
     // Blending - use ADD for better visibility
     this.particleSystem.blendMode = ParticleSystem.BLENDMODE_ADD;
@@ -636,13 +641,25 @@ export class PrecipitationService {
   }
 
   /**
+   * Time a particle needs for the distance it is visible
+   */
+  private getFallTime(): number {
+    const speed = Math.max(this.particleSpeed, 0.1);
+    const gravity = this.particleGravity;
+    if (gravity === 0) {
+      return FALL_DISTANCE / speed;
+    }
+    return (Math.sqrt(speed * speed + 2 * gravity * FALL_DISTANCE) - speed) / gravity;
+  }
+
+  /**
    * Update particle emission rate based on intensity
    */
   private updateParticleIntensity(): void {
     if (!this.particleSystem) return;
 
-    // Map intensity (0-100) to emission rate (0-500 particles/sec)
-    const emissionRate = (this.intensity / 100) * 500;
+    // Map intensity (0-100) to the number of living particles, fast ones have to be emitted more often
+    const emissionRate = ((this.intensity / 100) * MAX_PARTICLES) / this.getFallTime();
     this.particleSystem.emitRate = emissionRate;
 
     logger.debug('💧 Particle intensity updated', {

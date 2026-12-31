@@ -15,7 +15,7 @@ import tools.jackson.databind.ObjectMapper;
 public class RunningWeatherService {
 
     /** Client command that starts a scenario. */
-    public static final String COMMAND = "startEnvironmentScript";
+    public static final String COMMAND = "startWeather";
 
     /** Scenario that ends every other weather. */
     public static final String CLEAR = "clear";

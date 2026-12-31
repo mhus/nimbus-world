@@ -212,10 +212,7 @@ describe('ScrawlExecutor', () => {
       expect(TestEffectHandler.calls.every((c) => c.value === 'repeat')).toBe(true);
     });
 
-    it.skip('should repeat until event is emitted (timing-sensitive)', async () => {
-      // Note: This test is skipped due to timing sensitivity
-      // The implementation checks for the event before executing each iteration
-      // which makes it difficult to test reliably in unit tests
+    it('should repeat until event is emitted', async () => {
       const script: ScrawlScript = {
         id: 'test-script',
         root: {
@@ -224,7 +221,6 @@ describe('ScrawlExecutor', () => {
           step: { kind: 'Play', effectId: 'test', ctx: { value: 'loop' } },
         },
       };
-
       const executor = new ScrawlExecutor(
         effectFactory,
         mockScriptLibrary,
@@ -233,16 +229,35 @@ describe('ScrawlExecutor', () => {
         {}
       );
 
-      // Start executor (non-blocking)
       const promise = executor.start();
-
-      // Wait a bit to allow some iterations, then emit stop event
       await new Promise((resolve) => setTimeout(resolve, 30));
       executor.emit('stop');
-
       await promise;
 
-      // Should have executed at least once before event stopped it
+      expect(TestEffectHandler.calls.length).toBeGreaterThan(1);
+    });
+
+    it('should end a repetition without event when it is cancelled', async () => {
+      const executor = new ScrawlExecutor(
+        effectFactory,
+        mockScriptLibrary,
+        mockAppContext,
+        {
+          id: 'test-script',
+          root: {
+            kind: 'Repeat',
+            untilEvent: 'never',
+            step: { kind: 'Play', effectId: 'test', ctx: { value: 'loop' } },
+          },
+        },
+        {}
+      );
+
+      const promise = executor.start();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      executor.cancel();
+      await promise;
+
       expect(TestEffectHandler.calls.length).toBeGreaterThan(0);
     });
   });

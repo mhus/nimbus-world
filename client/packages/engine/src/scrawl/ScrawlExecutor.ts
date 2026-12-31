@@ -415,11 +415,20 @@ export class ScrawlExecutor {
         await this.execStep(ctx, step.step);
       }
     } else if (step.untilEvent) {
-      // Repeat until event
-      while (!this.cancelled) {
-        const done = await this.waitEvent(step.untilEvent, 0);
-        if (done) break;
-        await this.execStep(ctx, step.step);
+      // Repeat until event, it is also seen while the step is running
+      let done = false;
+      const onEvent = () => {
+        done = true;
+      };
+      this.eventEmitter.addEventListener(step.untilEvent, onEvent, { once: true });
+      try {
+        while (!this.cancelled && !done) {
+          await this.execStep(ctx, step.step);
+          // A step without a wait must not block the browser
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      } finally {
+        this.eventEmitter.removeEventListener(step.untilEvent, onEvent);
       }
     }
   }

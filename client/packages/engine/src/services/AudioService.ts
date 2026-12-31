@@ -1453,7 +1453,8 @@ export class AudioService implements IDisposable {
     x: number,
     y: number,
     z: number,
-    volume: number = 1.0
+    volume: number = 1.0,
+    maxDistance: number = DEFAULT_MAX_DISTANCE
   ): Promise<void> {
     // Validate volume
     if (volume < 0 || volume > 1) {
@@ -1474,7 +1475,7 @@ export class AudioService implements IDisposable {
     const item = await this.getBlockedSoundFromPool(
       soundPath,
       position,
-      DEFAULT_MAX_DISTANCE
+      maxDistance
     );
 
     if (!item) {

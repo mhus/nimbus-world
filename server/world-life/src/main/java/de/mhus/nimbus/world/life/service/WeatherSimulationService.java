@@ -254,7 +254,7 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
         state.currentScenario = scenario;
         state.phaseEndTime = currentTime + (durationSeconds * 1000L);
 
-        // Build command args: startEnvironmentScript("rain", "intensity", "70", ...)
+        // Build command args: startWeather("rain", "intensity", "70", ...)
         List<String> args = new ArrayList<>();
         args.add(scenario);
         resolveParams(state.weather, scenario).forEach((name, value) -> {

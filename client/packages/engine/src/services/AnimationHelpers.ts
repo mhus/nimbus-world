@@ -50,6 +50,31 @@ export function createExponentialNumberAnimation(factor: number = 0.1): Animatio
 }
 
 /**
+ * Create a linear interpolation step function for colors like '#ff8800'
+ * @param speed The speed of animation (change of a channel per step, 0-255)
+ * @returns Animation step function for hex colors
+ */
+export function createHexColorAnimation(speed: number = 8): AnimationStepFunction<string> {
+  const isColor = (text: string) => /^#[0-9a-f]{6}$/i.test(text);
+
+  return (current: string, target: string): [string, boolean] => {
+    if (!isColor(current) || !isColor(target)) {
+      return [target, false];
+    }
+
+    let result = '#';
+    for (let i = 1; i < 7; i += 2) {
+      const from = parseInt(current.substring(i, i + 2), 16);
+      const diff = parseInt(target.substring(i, i + 2), 16) - from;
+      const next = from + Math.sign(diff) * Math.min(speed, Math.abs(diff));
+      result += next.toString(16).padStart(2, '0');
+    }
+
+    return result === target.toLowerCase() ? [target, false] : [result, true];
+  };
+}
+
+/**
  * Create a stepped interpolation function for numbers (discrete steps)
  * @param stepSize The size of each step
  * @returns Animation step function for numbers with discrete steps

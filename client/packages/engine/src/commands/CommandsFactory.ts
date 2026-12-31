@@ -143,6 +143,7 @@ import {GetStackModifierCurrentValueCommand, ListStacksCommand, SetStackModifier
 import {CreateEnvironmentScriptCommand} from "./CreateEnvironmentScriptCommand";
 import {DeleteEnvironmentScriptCommand} from "./DeleteEnvironmentScriptCommand";
 import {StartEnvironmentScriptCommand} from "./StartEnvironmentScriptCommand";
+import {StartWeatherCommand} from "./StartWeatherCommand";
 import {StopEnvironmentScriptCommand} from "./StopEnvironmentScriptCommand";
 import {GetCurrentEnvironmentScriptCommand} from "./GetCurrentEnvironmentScriptCommand";
 import {EnvironmentScriptParamCommand} from "./EnvironmentScriptParamCommand";
@@ -361,6 +362,7 @@ export class CommandsFactory {
         commandService.registerHandler(new CreateEnvironmentScriptCommand(appContext));
         commandService.registerHandler(new DeleteEnvironmentScriptCommand(appContext));
         commandService.registerHandler(new StartEnvironmentScriptCommand(appContext));
+        commandService.registerHandler(new StartWeatherCommand(appContext));
         commandService.registerHandler(new StopEnvironmentScriptCommand(appContext));
         commandService.registerHandler(new EnvironmentScriptParamCommand(appContext));
         commandService.registerHandler(new GetCurrentEnvironmentScriptCommand(appContext));

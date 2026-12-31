@@ -13,7 +13,7 @@
 
 import { getLogger, PlayerMovementState } from '@nimbus/shared';
 import type { AppContext } from '../AppContext';
-import { StackName, createLinearNumberAnimation } from './ModifierService';
+import { StackName, createHexColorAnimation, createLinearNumberAnimation } from './ModifierService';
 
 const logger = getLogger('StackModifierCreator');
 
@@ -115,19 +115,38 @@ export function createAllStackModifiers(appContext: AppContext): void {
   // Animation Stacks for Environment
   // ========================================
 
-  // Ambient Light Intensity Animation Stack
-  modifierService.createAnimationStack<number>(
-    StackName.AMBIENT_LIGHT_INTENSITY,
-    1.0, // Default: normal intensity
-    (intensity: number) => {
-      const environmentService = appContext.services.environment;
-      if (environmentService) {
-        environmentService.setAmbientLightIntensity(intensity);
-      }
-    },
-    createLinearNumberAnimation(0.01), // Linear animation, 0.01 per step
-    100 // Default wait time: 100ms
-  );
+  // Light Stacks, see LightCascade: a light and what covers it (multiplier, tint)
+  const updateLight = () => appContext.services.environment?.updateLight();
+  const lightIntensities: [StackName, number][] = [
+    [StackName.AMBIENT_LIGHT_INTENSITY, 0.85], // Balanced for shadows + visibility
+    [StackName.AMBIENT_LIGHT_INTENSITY_MULTIPLIER, 1.0],
+    [StackName.SUN_LIGHT_INTENSITY, 0.8],
+    [StackName.SUN_LIGHT_INTENSITY_MULTIPLIER, 1.0],
+  ];
+  for (const [stackName, intensity] of lightIntensities) {
+    modifierService.createAnimationStack<number>(
+      stackName,
+      intensity,
+      updateLight,
+      createLinearNumberAnimation(0.05), // Linear animation, 0.05 per step
+      100 // Default wait time: 100ms
+    );
+  }
+  const lightColors: [StackName, string][] = [
+    [StackName.AMBIENT_LIGHT_COLOR, '#ffffff'],
+    [StackName.AMBIENT_LIGHT_TINT, '#ffffff'],
+    [StackName.SUN_LIGHT_COLOR, '#fff2e6'], // Warm sunlight
+    [StackName.SUN_LIGHT_TINT, '#ffffff'],
+  ];
+  for (const [stackName, color] of lightColors) {
+    modifierService.createAnimationStack<string>(
+      stackName,
+      color,
+      updateLight,
+      createHexColorAnimation(8), // Linear animation, 8 of 255 per step
+      100 // Default wait time: 100ms
+    );
+  }
 
   // Sun Position Animation Stack
   modifierService.createAnimationStack<number>(
@@ -210,34 +229,6 @@ export function createAllStackModifiers(appContext: AppContext): void {
       }
     },
     createLinearNumberAnimation(1.0), // Linear animation, 1 degree per step
-    100 // Default wait time: 100ms
-  );
-
-  // Sun Light Intensity Multiplier Animation Stack
-  modifierService.createAnimationStack<number>(
-    StackName.SUN_LIGHT_INTENSITY_MULTIPLIER,
-    1.0, // Default: normal intensity
-    (multiplier: number) => {
-      const sunService = appContext.services.sun;
-      if (sunService) {
-        sunService.setSunLightIntensityMultiplier(multiplier);
-      }
-    },
-    createLinearNumberAnimation(0.05), // Linear animation, 0.05 per step
-    100 // Default wait time: 100ms
-  );
-
-  // Ambient Light Intensity Multiplier Animation Stack
-  modifierService.createAnimationStack<number>(
-    StackName.AMBIENT_LIGHT_INTENSITY_MULTIPLIER,
-    0.5, // Default: 0.5 intensity
-    (multiplier: number) => {
-      const sunService = appContext.services.sun;
-      if (sunService) {
-        sunService.setAmbientLightIntensityMultiplier(multiplier);
-      }
-    },
-    createLinearNumberAnimation(0.05), // Linear animation, 0.05 per step
     100 // Default wait time: 100ms
   );
 

@@ -91,7 +91,7 @@ class HexAmbienceServiceTest {
 
         verify(clientService).sendCommand(session, "notification", List.of("20", "null", "Stoneveil"));
         verify(clientService).sendCommand(session, "hexAmbientAudio", List.of("r:song.mp3?volume=0.5"));
-        verify(clientService).sendCommand(session, "startEnvironmentScript", List.of("rain", "intensity", "40"));
+        verify(clientService).sendCommand(session, "startWeather", List.of("rain", "intensity", "40"));
         verifyNoMoreInteractions(clientService);
     }
 
@@ -107,7 +107,7 @@ class HexAmbienceServiceTest {
         moveTo(346);
 
         verify(clientService).sendCommand(session, "hexAmbientAudio", List.of(""));
-        verify(clientService).sendCommand(session, "startEnvironmentScript", List.of("clear"));
+        verify(clientService).sendCommand(session, "startWeather", List.of("clear"));
         verifyNoMoreInteractions(clientService);
     }
 

@@ -57,8 +57,6 @@ export class SunService {
 
   // Automatic sun adjustment
   private automaticSunAdjustment: boolean = true;
-  private sunLightIntensityMultiplier: number = 1.0;
-  private ambientLightIntensityMultiplier: number = 0.5;
 
   constructor(scene: Scene, appContext: AppContext) {
     this.scene = scene;
@@ -566,17 +564,14 @@ export class SunService {
     // Use squared value for softer sunrise/sunset
     const intensityFactor = Math.pow(elevationNormalized, 0.5);
 
-    // Calculate sun light intensity with multiplier
-    const sunLightIntensity = intensityFactor * this.sunLightIntensityMultiplier;
-    environmentService.setSunLightIntensity(sunLightIntensity);
+    const sunLightIntensity = intensityFactor;
 
-    // Calculate ambient light intensity with multiplier
     // Ambient light should be softer and always present
-    const ambientBaseIntensity = 0.3 + (intensityFactor * 0.7); // Range: 0.3-1.0
-    const ambientLightIntensityRaw = ambientBaseIntensity * this.ambientLightIntensityMultiplier;
     const nightBrightness = this.appContext.worldInfo?.settings?.nightBrightness ?? 0.15;
-    const ambientLightIntensity = Math.max(nightBrightness, ambientLightIntensityRaw);
-    environmentService.setAmbientLightIntensity(ambientLightIntensity);
+    const ambientLightIntensity = Math.max(nightBrightness, 0.15 + intensityFactor * 0.35); // Range: 0.15-0.5
+
+    // Weather and other layers are applied on top
+    environmentService.setSunPositionLight(ambientLightIntensity, sunLightIntensity);
 
     logger.debug('Automatic lighting updated', {
       elevation: this.currentElevation,
@@ -756,50 +751,6 @@ export class SunService {
    */
   getAutomaticSunAdjustment(): boolean {
     return this.automaticSunAdjustment;
-  }
-
-  /**
-   * Set sun light intensity multiplier
-   * @param multiplier Multiplier for sun light intensity (default: 1.0)
-   */
-  setSunLightIntensityMultiplier(multiplier: number): void {
-    this.sunLightIntensityMultiplier = multiplier;
-
-    // Re-apply lighting if automatic adjustment is enabled
-    if (this.automaticSunAdjustment) {
-      this.updateAutomaticLighting();
-    }
-
-    logger.debug('Sun light intensity multiplier set', { multiplier });
-  }
-
-  /**
-   * Get sun light intensity multiplier
-   */
-  getSunLightIntensityMultiplier(): number {
-    return this.sunLightIntensityMultiplier;
-  }
-
-  /**
-   * Set ambient light intensity multiplier
-   * @param multiplier Multiplier for ambient light intensity (default: 0.5)
-   */
-  setAmbientLightIntensityMultiplier(multiplier: number): void {
-    this.ambientLightIntensityMultiplier = multiplier;
-
-    // Re-apply lighting if automatic adjustment is enabled
-    if (this.automaticSunAdjustment) {
-      this.updateAutomaticLighting();
-    }
-
-    logger.debug('Ambient light intensity multiplier set', { multiplier });
-  }
-
-  /**
-   * Get ambient light intensity multiplier
-   */
-  getAmbientLightIntensityMultiplier(): number {
-    return this.ambientLightIntensityMultiplier;
   }
 
   /**

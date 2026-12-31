@@ -220,8 +220,7 @@ class WeatherSimulationServiceTest {
     }
 
     private void verifySent(String... expected) {
-        verify(sessionCommandService)
-                .sendToHexGrid(eq(FULL_ID), eq(0), eq(0), eq("startEnvironmentScript"), args.capture());
+        verify(sessionCommandService).sendToHexGrid(eq(FULL_ID), eq(0), eq(0), eq("startWeather"), args.capture());
         assertThat(args.getValue()).startsWith(expected);
     }
 
