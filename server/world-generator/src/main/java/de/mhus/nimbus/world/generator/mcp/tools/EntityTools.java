@@ -5,6 +5,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
+import de.mhus.nimbus.world.shared.world.EntityChangePublisher;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
 import de.mhus.nimbus.world.shared.world.WEntityType;
@@ -24,6 +25,7 @@ import org.springframework.stereotype.Component;
 public class EntityTools implements McpToolBean {
 
     private final WEntityService entityService;
+    private final EntityChangePublisher changePublisher;
 
     @Tool(
             name = "list_entities",
@@ -248,6 +250,7 @@ public class EntityTools implements McpToolBean {
                 if (Strings.isNotBlank(source)) entity.setSource(source);
             });
 
+            changePublisher.publish(worldId, List.of(entityId));
             return Map.of("entityId", saved.getName(), "worldId", worldId, "modelId", modelId, "status", "created");
         } catch (Exception e) {
             throw new McpToolException("Failed to create entity: " + e.getMessage(), e);
@@ -358,6 +361,7 @@ public class EntityTools implements McpToolBean {
             throw new McpToolException("Entity not found: " + entityId);
         }
 
+        changePublisher.publish(worldId, List.of(entityId));
         return Map.of(
                 "entityId", entityId,
                 "worldId", worldId,
@@ -382,6 +386,7 @@ public class EntityTools implements McpToolBean {
             throw new McpToolException("Entity not found: " + entityId);
         }
 
+        changePublisher.publish(worldId, List.of(entityId));
         return Map.of("deleted", true, "entityId", entityId);
     }
 }

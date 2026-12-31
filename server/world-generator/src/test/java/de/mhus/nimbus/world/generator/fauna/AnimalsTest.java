@@ -24,6 +24,7 @@ import de.mhus.nimbus.world.shared.layer.LayerChunkData;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
+import de.mhus.nimbus.world.shared.world.EntityChangePublisher;
 import de.mhus.nimbus.world.shared.world.WAnything;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WEntity;
@@ -98,7 +99,8 @@ class AnimalsTest {
         FaunaNameService names = new FaunaNameService();
         names.init();
         AnimalFactory factory = new AnimalFactory(names);
-        AnimalStore store = new AnimalStore(entityService, messagingService, new ObjectMapper());
+        AnimalStore store =
+                new AnimalStore(entityService, new EntityChangePublisher(messagingService, new ObjectMapper()));
         generator = new FaunaGeneratorService(worldService, hexGridService, layerService, catalog, factory, store);
         placement = new AnimalPlacementService(catalog, factory, store, groundService, layerService, worldService);
 

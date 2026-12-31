@@ -1,8 +1,7 @@
 package de.mhus.nimbus.world.generator.fauna;
 
 import de.mhus.nimbus.shared.types.WorldId;
-import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
-import de.mhus.nimbus.world.shared.world.EntitiesChangedMessage;
+import de.mhus.nimbus.world.shared.world.EntityChangePublisher;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
 import java.util.Collection;
@@ -10,7 +9,6 @@ import java.util.List;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
-import tools.jackson.databind.ObjectMapper;
 
 /** Animals of the generator and those that were placed. Players see changes at once. */
 @Component
@@ -24,8 +22,7 @@ class AnimalStore {
     static final String PLACED = "fauna-placed";
 
     private final WEntityService entityService;
-    private final WorldRedisMessagingService messagingService;
-    private final ObjectMapper objectMapper;
+    private final EntityChangePublisher changePublisher;
 
     /** Generated animals of a hex, wherever they are now. */
     List<WEntity> findGenerated(String worldId, int hexQ, int hexR) {
@@ -76,12 +73,6 @@ class AnimalStore {
     }
 
     private void publish(String worldId, Stream<WEntity> animals) {
-        List<String> names = animals.map(WEntity::getName).toList();
-        if (!names.isEmpty()) {
-            messagingService.publish(
-                    worldId,
-                    EntitiesChangedMessage.CHANNEL,
-                    objectMapper.writeValueAsString(new EntitiesChangedMessage(names)));
-        }
+        changePublisher.publish(worldId, animals.map(WEntity::getName).toList());
     }
 }

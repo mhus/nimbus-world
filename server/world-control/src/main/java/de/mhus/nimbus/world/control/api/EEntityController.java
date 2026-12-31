@@ -5,6 +5,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.user.WorldRoles;
 import de.mhus.nimbus.world.shared.access.RequireWorldRole;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
+import de.mhus.nimbus.world.shared.world.EntityChangePublisher;
 import de.mhus.nimbus.world.shared.world.EntitySchedulePhase;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
@@ -41,6 +42,7 @@ import org.springframework.web.bind.annotation.*;
 public class EEntityController extends BaseEditorController {
 
     private final WEntityService entityService;
+    private final EntityChangePublisher changePublisher;
 
     // DTOs
     public record EntityDto(
@@ -218,6 +220,7 @@ public class EEntityController extends BaseEditorController {
                 });
             }
 
+            changePublisher.publish(worldId, List.of(request.entityId()));
             log.info("Created entity: entityId={}", request.entityId());
             return ResponseEntity.status(HttpStatus.CREATED).body(toDto(saved));
         } catch (IllegalArgumentException e) {
@@ -292,6 +295,7 @@ public class EEntityController extends BaseEditorController {
             return notFound("entity not found");
         }
 
+        changePublisher.publish(worldId, List.of(entityId));
         log.info("Updated entity: entityId={}", entityId);
         return ResponseEntity.ok(toDto(updated.get()));
     }
@@ -323,6 +327,7 @@ public class EEntityController extends BaseEditorController {
             return notFound("entity not found");
         }
 
+        changePublisher.publish(worldId, List.of(entityId));
         log.info("Deleted entity: entityId={}", entityId);
         return ResponseEntity.noContent().build();
     }
