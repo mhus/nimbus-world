@@ -12,10 +12,14 @@ import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
+import de.mhus.nimbus.world.shared.redis.EffectTriggerPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.session.WSessionPosition;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import de.mhus.nimbus.world.shared.world.WEntity;
+import de.mhus.nimbus.world.shared.world.WItem;
+import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -40,9 +44,14 @@ public class CombatBehaviorHandler {
     private static final double DEFAULT_ATTACK_RANGE = 0.5;
     private static final double FLEE_SPEED_MULTIPLIER = 1.5;
 
+    /** Nobody releases a key, effects like a beam end after this time */
+    private static final double EFFECT_HOLD_SECONDS = 0.8;
+
     private final BlockBasedMovement blockMovement;
     private final WSessionService sessionService;
     private final VitalDeltaPublisher vitalDeltaPublisher;
+    private final EffectTriggerPublisher effectTriggerPublisher;
+    private final WWorldService worldService;
 
     /**
      * Generate a combat pathway based on entity strategy and attacker positions.
@@ -124,12 +133,12 @@ public class CombatBehaviorHandler {
             long currentTime,
             WorldId worldId,
             int epoch) {
-        double attackRange = EntityServerData.getDouble(entity, "combat_attackRange", DEFAULT_ATTACK_RANGE);
+        double attackRange = getAttackRange(entity, state);
         if (state.getCombatAttackCount() == 0) {
             // First phase: move towards attacker and attack
             double distance = distance(entityPos, attackerPos);
             if (distance <= attackRange) {
-                performAttack(entity, state, worldId);
+                performAttack(entity, state, entityPos, attackerPos, worldId);
                 state.setCombatAttackCount(1);
                 return generateAttackInPlacePathway(entity, entityPos, attackerPos, currentTime);
             }
@@ -153,7 +162,7 @@ public class CombatBehaviorHandler {
             long currentTime,
             WorldId worldId,
             int epoch) {
-        double attackRange = EntityServerData.getDouble(entity, "combat_attackRange", DEFAULT_ATTACK_RANGE);
+        double attackRange = getAttackRange(entity, state);
         double distance = distance(entityPos, attackerPos);
 
         if (distance > attackRange) {
@@ -162,7 +171,7 @@ public class CombatBehaviorHandler {
         } else {
             // In range: attack and stay close
             state.setCombatAttackCount(state.getCombatAttackCount() + 1);
-            performAttack(entity, state, worldId);
+            performAttack(entity, state, entityPos, attackerPos, worldId);
             return generateAttackInPlacePathway(entity, entityPos, attackerPos, currentTime);
         }
     }
@@ -241,13 +250,16 @@ public class CombatBehaviorHandler {
      * Perform an attack against the nearest attacker player.
      * Publishes attack via VitalDeltaPublisher to the player channel.
      */
-    private void performAttack(WEntity entity, SimulationState state, WorldId worldId) {
+    private void performAttack(
+            WEntity entity, SimulationState state, Vector3 entityPos, Vector3 attackerPos, WorldId worldId) {
         EntityCombatData combatData = state.getCombatData();
         if (combatData == null) return;
 
         // Find nearest attacker entityId
         String targetEntityId = findNearestAttackerEntityId(state);
         if (targetEntityId == null) return;
+
+        publishWeaponEffect(entity, state, entityPos, targetEntityId, attackerPos, worldId);
 
         double physDmg = getEffective(combatData, "physical.damage");
         double physAcc = getEffective(combatData, "physical.accuracy");
@@ -279,6 +291,41 @@ public class CombatBehaviorHandler {
                 physAcc,
                 magDmg,
                 magAcc);
+    }
+
+    /**
+     * Show the effect of the weapon to all players nearby, whether the attack hits or not.
+     */
+    private void publishWeaponEffect(
+            WEntity entity,
+            SimulationState state,
+            Vector3 entityPos,
+            String targetEntityId,
+            Vector3 targetPos,
+            WorldId worldId) {
+        WItem weapon = state.getWeapon();
+        if (weapon == null
+                || weapon.getPublicData() == null
+                || weapon.getPublicData().getOnUseEffect() == null) return;
+
+        worldService
+                .getByWorldId(worldId)
+                .ifPresent(world -> effectTriggerPublisher.publishEffect(
+                        worldId.getId(),
+                        world.getPublicData().getChunkSize(),
+                        weapon.getPublicData().getOnUseEffect(),
+                        new EffectTriggerPublisher.Subject(entity.getName(), entityPos),
+                        new EffectTriggerPublisher.Subject(targetEntityId, targetPos),
+                        Map.of("hold", EFFECT_HOLD_SECONDS)));
+    }
+
+    /**
+     * Distance to attack from. A ranged weapon is used from its own range, the entity does not come closer.
+     */
+    private double getAttackRange(WEntity entity, SimulationState state) {
+        return WeaponUtil.isRanged(state.getWeapon())
+                ? WeaponUtil.getRange(state.getWeapon())
+                : EntityServerData.getDouble(entity, "combat_attackRange", DEFAULT_ATTACK_RANGE);
     }
 
     private double getEffective(EntityCombatData data, String statName) {

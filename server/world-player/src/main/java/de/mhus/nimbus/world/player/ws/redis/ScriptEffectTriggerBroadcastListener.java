@@ -54,15 +54,11 @@ public class ScriptEffectTriggerBroadcastListener {
             }
 
             // Extract metadata
+            // Without a session the effect comes from the server, e.g. from an NPC, and all sessions get it
             String originatingSessionId =
                     data.has("sessionId") ? data.get("sessionId").asText() : null;
             ArrayNode chunks =
                     data.has("chunks") && data.get("chunks").isArray() ? (ArrayNode) data.get("chunks") : null;
-
-            if (originatingSessionId == null) {
-                log.warn("Effect trigger without sessionId, ignoring");
-                return;
-            }
 
             // Build client message (without internal metadata)
             ObjectNode clientData = objectMapper.createObjectNode();

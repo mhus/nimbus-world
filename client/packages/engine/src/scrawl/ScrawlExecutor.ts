@@ -1210,7 +1210,7 @@ export class ScrawlExecutor {
    * Supports parameter updates via updateParameter()
    */
   private async execStepUntil(ctx: ScrawlExecContext, step: any): Promise<void> {
-    const timeout = step.timeout ?? 60;
+    const timeout = Number(this.resolveParam(step.timeout ?? 60));
     const startTime = performance.now() / 1000;
 
     // Check if inner step needs player direction (ONLY for local Play steps)

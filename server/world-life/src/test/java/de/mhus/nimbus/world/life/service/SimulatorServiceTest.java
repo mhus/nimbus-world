@@ -11,6 +11,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.mhus.nimbus.generated.types.Entity;
+import de.mhus.nimbus.generated.types.EntityModel;
 import de.mhus.nimbus.generated.types.EntityPathway;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.generated.types.Waypoint;
@@ -25,11 +27,16 @@ import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WEntity;
+import de.mhus.nimbus.world.shared.world.WEntityModel;
+import de.mhus.nimbus.world.shared.world.WEntityModelService;
 import de.mhus.nimbus.world.shared.world.WEntityService;
+import de.mhus.nimbus.world.shared.world.WItem;
+import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -96,6 +103,12 @@ class SimulatorServiceTest {
 
     @Mock
     private DefeatTriggerService defeatTriggerService;
+
+    @Mock
+    private WEntityModelService entityModelService;
+
+    @Mock
+    private WItemService itemService;
 
     @InjectMocks
     private SimulatorService service;
@@ -238,5 +251,31 @@ class SimulatorServiceTest {
                 .position(Vector3.builder().x(x).y(1).z(1).build())
                 .affectedChunks(List.of("0:0"))
                 .build();
+    }
+
+    @Test
+    void onlyAnimalsFightWithoutTheirWeapon() {
+        lenient().when(itemService.findByItemId(any(), eq("wand"))).thenReturn(Optional.of(new WItem()));
+        when(entityModelService.findByModelId(any(), any())).thenAnswer(call -> {
+            WEntityModel model = new WEntityModel();
+            model.setPublicData(EntityModel.builder()
+                    .type("bear".equals(call.getArgument(1)) ? "animal" : "avatar")
+                    .build());
+            return Optional.of(model);
+        });
+        stored.add(armed("bear"));
+        stored.add(armed("mage"));
+
+        changed("bear", "mage");
+
+        assertThat(service.findSimulationState(WORLD, "bear").getWeapon()).isNull();
+        assertThat(service.findSimulationState(WORLD, "mage").getWeapon()).isNotNull();
+    }
+
+    private static WEntity armed(String name) {
+        WEntity entity = animal(name, 1);
+        entity.setPublicData(Entity.builder().name(name).model(name).build());
+        entity.setServer(new HashMap<>(Map.of("combat_weapon", "wand")));
+        return entity;
     }
 }

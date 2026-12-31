@@ -5,6 +5,7 @@ import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.world.WEntity;
+import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.Data;
@@ -63,6 +64,9 @@ public class SimulationState {
      * Null if the entity has no combat capabilities.
      */
     private EntityCombatData combatData;
+
+    /** Weapon of this entity, null if it fights with bare hands. Animals never have one. */
+    private WItem weapon;
 
     /** Current lifecycle state. */
     private LifecycleState lifecycleState = LifecycleState.ALIVE;

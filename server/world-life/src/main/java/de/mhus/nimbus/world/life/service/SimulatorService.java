@@ -28,6 +28,7 @@ import de.mhus.nimbus.world.shared.world.EntitiesChangedMessage;
 import de.mhus.nimbus.world.shared.world.EntitySchedulePhase;
 import de.mhus.nimbus.world.shared.world.EpochSwitchMessage;
 import de.mhus.nimbus.world.shared.world.WEntity;
+import de.mhus.nimbus.world.shared.world.WEntityModelService;
 import de.mhus.nimbus.world.shared.world.WEntityService;
 import de.mhus.nimbus.world.shared.world.WEntityType;
 import de.mhus.nimbus.world.shared.world.WWorld;
@@ -73,6 +74,8 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class SimulatorService implements MultiWorldChunkService.WorldChunkChangeListener {
 
+    private static final String MODEL_TYPE_ANIMAL = "animal";
+
     private final WEntityService entityService;
     private final BehaviorRegistry behaviorRegistry;
     private final MultiWorldChunkService multiWorldChunkService;
@@ -93,6 +96,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
     private final RemoteCombatFeedbackPublisher remoteCombatFeedbackPublisher;
     private final WorldTimeService worldTimeService;
     private final DefeatTriggerService defeatTriggerService;
+    private final WEntityModelService entityModelService;
 
     private final BaseEffectProcessor baseEffectProcessor = new BaseEffectProcessor();
 
@@ -1068,7 +1072,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                 state.setCombatData(combatData);
                 state.setCombatStrategy(combatData.getCombatStrategy());
                 // Load weapon and apply its effects to combat stats
-                applyEntityWeapon(combatData, entity);
+                applyEntityWeapon(state, entity);
 
                 // Publish initial health so clients show correct values
                 VitalValue health = combatData.getVital("health");
@@ -1091,8 +1095,10 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
      * Load the entity's weapon and apply its effects to combat stats.
      * If combat_weapon is set in server properties, load the WItem and apply effects.
      * If no weapon is configured (fist), apply synthetic fist stats based on entity base values.
+     * Animals have no hands, a weapon is ignored.
      */
-    private void applyEntityWeapon(EntityCombatData combatData, WEntity entity) {
+    private void applyEntityWeapon(SimulationState state, WEntity entity) {
+        EntityCombatData combatData = state.getCombatData();
         String weaponId = combatData.getWeaponItemId();
         if (CombatConstants.FIST_ITEM_ID.equals(weaponId)) {
             // Fist: synthetic base values already set via initBaseDefaults / fromEntityProperties
@@ -1101,6 +1107,11 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         // Load real weapon from DB
         var worldId = WorldId.of(entity.getWorldId()).orElse(null);
         if (worldId == null) return;
+        if (isAnimal(worldId, entity)) {
+            log.warn("Weapon '{}' of entity {} is ignored, animals use no weapons", weaponId, entity.getName());
+            combatData.setWeaponItemId(CombatConstants.FIST_ITEM_ID);
+            return;
+        }
         var weaponOpt = itemService.findByItemId(worldId, weaponId);
         if (weaponOpt.isEmpty()) {
             log.warn("Weapon item '{}' not found for entity {} — falling back to fist", weaponId, entity.getName());
@@ -1108,9 +1119,21 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             return;
         }
         var weapon = weaponOpt.get();
+        state.setWeapon(weapon);
         if (weapon.getServer() == null) return;
         String effectsDef = weapon.getServer().get("effects");
         combatData.applyWeaponEffects(effectsDef);
+    }
+
+    private boolean isAnimal(WorldId worldId, WEntity entity) {
+        String modelId = entity.getPublicData() != null ? entity.getPublicData().getModel() : null;
+        return modelId != null
+                && entityModelService
+                        .findByModelId(worldId, modelId)
+                        .map(model -> model.getPublicData() != null
+                                && MODEL_TYPE_ANIMAL.equals(
+                                        model.getPublicData().getType()))
+                        .orElse(false);
     }
 
     /**
