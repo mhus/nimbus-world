@@ -132,8 +132,10 @@ import { ApiService } from '@/services/ApiService';
 import { type VoiceInfo } from '@/utils/VoiceSpeaker';
 import SpeechPlayer from '@/components/SpeechPlayer.vue';
 import SpeechInput from '@/components/SpeechInput.vue';
+import { useModal } from '@/composables/useModal';
 
 const apiService = new ApiService();
+const { isInIFrame, closeModal } = useModal();
 
 // State
 type WidgetState = 'LOADING' | 'ERROR' | 'ACTIVE' | 'FINISHED';
@@ -309,7 +311,11 @@ async function sendFreeText() {
 function closeWidget() {
   speechPlayerRef.value?.stop();
   notifyDialogClose();
-  window.close();
+  if (isInIFrame()) {
+    closeModal('dialog_closed');
+  } else {
+    window.close();
+  }
 }
 
 /** Notify server that dialog is closed so NPC can resume movement. */

@@ -304,7 +304,12 @@ public class BasicGameplay implements Gameplay {
         }
         String blockAction = serverInfo.get("action");
         if (blockAction == null || blockAction.isBlank()) {
-            log.warn("No action entry in server metadata for block at {} ({}, {}, {})", worldId, x, y, z);
+            if (Strings.isBlank(serverInfo.get("logic"))) {
+                log.warn("No action entry in server metadata for block at {} ({}, {}, {})", worldId, x, y, z);
+            } else if (checkLogicCondition(session, serverInfo)) {
+                // A block may do nothing but go on with the story
+                fireLogicEffect(session, serverInfo, Map.of());
+            }
             return;
         }
         if (!checkLogicCondition(session, serverInfo)) return;
