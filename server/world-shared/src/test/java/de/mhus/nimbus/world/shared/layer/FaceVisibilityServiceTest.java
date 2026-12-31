@@ -98,6 +98,20 @@ class FaceVisibilityServiceTest {
     }
 
     @Test
+    void blockTypesWithoutTypeAreLeftAlone() {
+        type("w:154", null);
+        Block ground = block("n:ground", 5, 10, 5);
+        Block untyped = block("w:154", 6, 10, 5);
+        Block unknown = block("w:unknown", 5, 10, 6);
+
+        apply(ground, untyped, unknown);
+
+        assertThat(ground.getFaceVisibility()).isEqualTo(ALL);
+        assertThat(untyped.getFaceVisibility()).isNull();
+        assertThat(unknown.getFaceVisibility()).isNull();
+    }
+
+    @Test
     void waterShowsItsSidesOnlyBesideAir() {
         Block upper = block("n:w", 5, 11, 5);
         Block bed = block("n:ground", 5, 10, 5);

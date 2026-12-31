@@ -95,7 +95,11 @@ public class FaceVisibilityService {
             }
             Shape shape = shapes.computeIfAbsent(block.getBlockTypeId(), id -> findShape(wid, id))
                     .orElse(null);
-            BlockTypeType type = shape == null ? null : shape.type();
+            if (shape == null) {
+                // Unknown block type or one without a type, as in old worlds
+                continue;
+            }
+            BlockTypeType type = shape.type();
             if (COVERING_TYPES.contains(type)) {
                 covering.put(Position.of(block), block);
                 if (shape.lower()) {
