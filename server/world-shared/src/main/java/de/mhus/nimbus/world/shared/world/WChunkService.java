@@ -16,6 +16,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -28,6 +29,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -114,6 +116,21 @@ public class WChunkService implements StorageProvider {
         var lookupWorld = worldId.toBaseWorldId();
         return repository.findFirstByWorldIdAndChunkAndEpochesContainingOrderByUpdatedAtDesc(
                 lookupWorld.getId(), chunkKey, epoch);
+    }
+
+    /** Time of the latest change in any of the chunks, empty if none of them is stored. */
+    @Transactional(readOnly = true)
+    public Optional<Instant> findLastUpdate(WorldId worldId, Collection<String> chunkKeys, int epoch) {
+        Query query = new Query(Criteria.where("worldId")
+                        .is(worldId.toBaseWorldId().getId())
+                        .and("chunk")
+                        .in(chunkKeys)
+                        .and("epoches")
+                        .is(epoch))
+                .with(Sort.by(Sort.Direction.DESC, "updatedAt"))
+                .limit(1);
+        query.fields().include("updatedAt");
+        return Optional.ofNullable(mongoTemplate.findOne(query, WChunk.class)).map(WChunk::getUpdatedAt);
     }
 
     /**

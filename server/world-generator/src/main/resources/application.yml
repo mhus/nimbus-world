@@ -14,6 +14,7 @@ spring:
         tool-response-mime-type:
           texture_sheet: image/png
           flat_view: image/png
+          hex_map_view: image/png
         instructions: >-
           Start with workspace_set to select the world, then omit worldId in all other tools.
           Documents are addressed by path 'collection/name'. For long documents use doc_outline or

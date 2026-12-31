@@ -8,14 +8,18 @@ import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
-import de.mhus.nimbus.world.shared.world.SAssetService;
+import de.mhus.nimbus.world.shared.world.HexMapImageService;
+import de.mhus.nimbus.world.shared.world.HexMapImageService.HexMapImage;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WProgressService;
+import de.mhus.nimbus.world.shared.world.WWorldInstance;
+import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
+import java.time.Instant;
 import java.util.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,13 +37,12 @@ import org.springframework.web.bind.annotation.RestController;
 @Tag(name = "Player Map", description = "Player map panel endpoints")
 public class PlayerMapController extends BaseEditorController {
 
-    private static final String EMPTY_MAP_IMAGE = "n:textures/actions/empty_map.png";
-
     private final WPlayerSessionService playerSessionService;
     private final WHexGridService hexGridService;
     private final WWorldService worldService;
     private final WProgressService progressService;
-    private final SAssetService assetService;
+    private final HexMapImageService mapImageService;
+    private final WWorldInstanceService instanceService;
 
     @GetMapping("/home")
     @Operation(summary = "Get player's current hex position, world position, and hex grid info")
@@ -137,7 +140,8 @@ public class PlayerMapController extends BaseEditorController {
 
     private Map<String, Object> buildHexInfo(
             String worldId, String playerId, HexVector2 hexPos, WHexGrid hexGrid, int hexGridSize) {
-        WorldId wid = WorldId.of(worldId).orElse(null);
+        WorldId wid = WorldId.unchecked(worldId);
+        int epoch = epochOf(wid);
 
         // Load the player's explored hexes once, then check membership in-memory,
         // instead of one progress query per neighbor.
@@ -155,11 +159,9 @@ public class PlayerMapController extends BaseEditorController {
             result.put("title", hexGrid.getPublicData().getTitle());
             result.put("description", hexGrid.getPublicData().getDescription());
             result.put("exists", true);
-            // Resolve map image path with epoch fallback
-            result.put("mapImage", resolveMapImage(wid, hexPos, hexGrid));
+            putMapImage(result, wid, hexPos, epoch);
         } else {
             result.put("exists", false);
-            result.put("mapImage", EMPTY_MAP_IMAGE);
         }
 
         // Build neighbor info. Batch-load all 6 neighbor hex grids in a single
@@ -186,9 +188,6 @@ public class PlayerMapController extends BaseEditorController {
             if (neighborGrid != null && neighborGrid.getPublicData() != null) {
                 neighborInfo.put("name", neighborGrid.getPublicData().getName());
                 neighborInfo.put("title", neighborGrid.getPublicData().getTitle());
-                neighborInfo.put("mapImage", resolveMapImage(wid, neighborPos, neighborGrid));
-            } else {
-                neighborInfo.put("mapImage", EMPTY_MAP_IMAGE);
             }
 
             // Check if player has explored this neighbor (in-memory, batched above)
@@ -201,35 +200,23 @@ public class PlayerMapController extends BaseEditorController {
         return result;
     }
 
-    /**
-     * Resolve the map image path for a hex grid.
-     * Checks epoches from highest to lowest, returns the first asset path that exists.
-     * Falls back to the empty map image if no map image is found.
-     *
-     * Path pattern: map/{q}_{r}/{epoch}_level.png
-     */
-    private String resolveMapImage(WorldId wid, HexVector2 hexPos, WHexGrid hexGrid) {
-        if (wid == null
-                || hexGrid == null
-                || hexGrid.getEpoches() == null
-                || hexGrid.getEpoches().isEmpty()) {
-            return EMPTY_MAP_IMAGE;
+    private void putMapImage(Map<String, Object> info, WorldId worldId, HexVector2 position, int epoch) {
+        Optional<HexMapImage> image = mapImageService.find(worldId, position, epoch);
+        info.put("mapImage", image.map(HexMapImage::path).orElse(null));
+        // Browsers keep assets for a day, the version lets them load a new map
+        info.put(
+                "mapVersion",
+                image.map(HexMapImage::createdAt).map(Instant::toEpochMilli).orElse(null));
+    }
+
+    /** Players must not see maps of epochs their instance has not reached. */
+    private int epochOf(WorldId worldId) {
+        if (!worldId.isInstance()) {
+            return 0;
         }
-
-        int q = hexPos.getQ();
-        int r = hexPos.getR();
-
-        // Check epoches from highest to lowest
-        List<Integer> sortedEpoches = new ArrayList<>(hexGrid.getEpoches());
-        sortedEpoches.sort(Collections.reverseOrder());
-
-        for (int epoch : sortedEpoches) {
-            String path = String.format("map/%d_%d/%d_level.png", q, r, epoch);
-            if (assetService.findByPath(wid, path).isPresent()) {
-                return path;
-            }
-        }
-
-        return EMPTY_MAP_IMAGE;
+        return instanceService
+                .findByInstanceIdWithValidation(worldId.getId())
+                .map(WWorldInstance::getEpoch)
+                .orElse(0);
     }
 }

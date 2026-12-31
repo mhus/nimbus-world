@@ -177,6 +177,18 @@ public class ModelTools implements McpToolBean {
         return Map.of("renamed", model, "model", newName, "pendingBlocks", drafted);
     }
 
+    @Tool(
+            name = "model_hide_on_map",
+            description =
+                    "Keep a model off the map that players see, e.g. a cave or the place of a puzzle, or show it again. Counts for the next hex_map_generate of its hex.")
+    public ModelEditService.ModelInfo hideModelOnMap(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = LAYER) String layerName,
+            @ToolParam(description = MODEL) String model,
+            @ToolParam(description = "false to show it again, default true", required = false) Boolean hidden) {
+        return modelService.setHiddenOnMap(world(worldId), layerName, model, !Boolean.FALSE.equals(hidden));
+    }
+
     @Tool(name = "model_remove", description = "Remove a model and its blocks from the world. The prefab is kept.")
     public Map<String, Object> removeModel(
             @ToolParam(description = WORLD_ID) String worldId,

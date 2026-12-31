@@ -1,0 +1,92 @@
+package de.mhus.nimbus.world.shared.world;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+
+import de.mhus.nimbus.generated.types.HexVector2;
+import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.world.HexMapImageService.HexMapImage;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class HexMapImageServiceTest {
+
+    private static final WorldId WORLD = WorldId.unchecked("earth:town");
+    private static final HexVector2 HEX = HexVector2.builder().q(-9).r(1).build();
+    private static final Instant CREATED = Instant.parse("2026-12-31T10:00:00Z");
+
+    @Mock
+    private SAssetService assetService;
+
+    @Mock
+    private WWorldService worldService;
+
+    private HexMapImageService service;
+
+    @BeforeEach
+    void setUp() {
+        service = new HexMapImageService(assetService, worldService);
+        lenient().when(assetService.findByPath(any(), anyString())).thenReturn(Optional.empty());
+        lenient()
+                .when(worldService.getEpochOrder(anyString(), anyInt()))
+                .thenReturn(List.of(
+                        WEpochMeta.builder().epoch(2).parentEpoch(0).build(),
+                        WEpochMeta.builder().epoch(0).build()));
+    }
+
+    @Test
+    void anEpochInheritsTheMapButNotFromLaterOnes() {
+        store("w:map/-9_1/0.png");
+        store("w:map/-9_1/3.png");
+
+        assertThat(service.find(WORLD, HEX, 2)).contains(new HexMapImage("w:map/-9_1/0.png", CREATED));
+        assertThat(service.findGenerated(WORLD, HEX, 2)).isEmpty();
+    }
+
+    @Test
+    void theOwnMapIsFirstAndOldImagesAreLast() {
+        store("w:map/-9_1/level.png");
+        assertThat(service.find(WORLD, HEX, 2)).map(HexMapImage::path).contains("w:map/-9_1/level.png");
+
+        store("w:map/-9_1/0_level.png");
+        assertThat(service.find(WORLD, HEX, 2)).map(HexMapImage::path).contains("w:map/-9_1/0_level.png");
+
+        store("w:map/-9_1/2.png");
+        assertThat(service.find(WORLD, HEX, 2)).map(HexMapImage::path).contains("w:map/-9_1/2.png");
+    }
+
+    @Test
+    void theOldMapIsRemovedAfterTheNewOneIsStored() {
+        SAsset old = store("w:map/-9_1/0.png");
+        SAsset saved = SAsset.builder().createdAt(CREATED.plusSeconds(1)).build();
+        when(assetService.saveAsset(eq(WORLD), eq("w:map/-9_1/0.png"), any(), anyString(), any()))
+                .thenReturn(saved);
+
+        assertThat(service.save(WORLD, HEX, 0, new byte[] {1}).createdAt()).isEqualTo(CREATED.plusSeconds(1));
+
+        InOrder order = inOrder(assetService);
+        order.verify(assetService).saveAsset(any(), anyString(), any(), anyString(), any());
+        order.verify(assetService).delete(old);
+    }
+
+    private SAsset store(String path) {
+        SAsset asset =
+                SAsset.builder().path(path).enabled(true).createdAt(CREATED).build();
+        lenient().when(assetService.findByPath(WORLD, path)).thenReturn(Optional.of(asset));
+        return asset;
+    }
+}

@@ -8,6 +8,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.layer.ModelSitePlanner.Footprint;
 import de.mhus.nimbus.world.shared.layer.WLayerModelChange.Action;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
+import de.mhus.nimbus.world.shared.world.GroundSurveyService.GroundColumn;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -42,6 +43,10 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ModelEditService {
 
+    /** Parameter of a model that must not appear on maps, e.g. the place of a puzzle. */
+    private static final String MAP_PARAMETER = "map";
+
+    private static final String HIDDEN = "hidden";
     private static final int FIRST_ORDER = 100;
     private static final int MAX_ROTATION = 3;
     private static final int MAX_FOUNDATION_DEPTH = 32;
@@ -138,7 +143,8 @@ public class ModelEditService {
             int order,
             Integer sizeX,
             Integer sizeY,
-            Integer sizeZ) {}
+            Integer sizeZ,
+            Boolean hiddenOnMap) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record PrefabInfo(
@@ -421,6 +427,38 @@ public class ModelEditService {
             renamed.setName(newName);
         })));
         return drafted;
+    }
+
+    /** Keep a secret off the map, or show it again. Counts for maps that are generated afterwards. */
+    @Transactional
+    public ModelInfo setHiddenOnMap(String worldId, String layerName, String name, boolean hidden) {
+        WLayerModel summary = requireCommittedModel(requireModelLayer(worldId, layerName), name);
+        return layerService
+                .updateModel(summary.getId(), model -> {
+                    Map<String, String> parameters =
+                            model.getParameters() == null ? new HashMap<>() : new HashMap<>(model.getParameters());
+                    if (hidden) {
+                        parameters.put(MAP_PARAMETER, HIDDEN);
+                    } else {
+                        parameters.remove(MAP_PARAMETER);
+                    }
+                    model.setParameters(parameters);
+                })
+                .map(ModelEditService::toInfo)
+                .orElseThrow(() -> new IllegalArgumentException("Model not found: " + name));
+    }
+
+    /** Columns of all models that are kept off the map. */
+    @Transactional(readOnly = true)
+    public Set<GroundColumn> findColumnsHiddenOnMap(String worldId) {
+        return layerService.findLayersByWorld(worldId).stream()
+                .filter(layer -> layer.getLayerType() == LayerType.MODEL)
+                .flatMap(layer -> layerService.listModelSummaries(layer.getLayerDataId()).stream())
+                .filter(ModelEditService::isHiddenOnMap)
+                .flatMap(summary -> modelResolver.resolveWorldBlocks(load(summary)).stream())
+                .map(block -> block.getBlock().getPosition())
+                .map(position -> new GroundColumn(position.getX(), position.getZ()))
+                .collect(Collectors.toSet());
     }
 
     /** Remove a model and its blocks from the world. */
@@ -841,7 +879,13 @@ public class ModelEditService {
                 model.getOrder(),
                 own ? model.getSizeX() : null,
                 own ? model.getSizeY() : null,
-                own ? model.getSizeZ() : null);
+                own ? model.getSizeZ() : null,
+                isHiddenOnMap(model) ? true : null);
+    }
+
+    private static boolean isHiddenOnMap(WLayerModel model) {
+        return model.getParameters() != null
+                && HIDDEN.equals(model.getParameters().get(MAP_PARAMETER));
     }
 
     static Block toBlock(BlockPlacement placement) {

@@ -221,6 +221,21 @@ class ModelEditServiceTest {
     }
 
     @Test
+    void hidesAModelOnTheMapAndShowsItAgain() {
+        when(layerService.updateModel(eq("id-mill"), any())).thenAnswer(call -> {
+            Consumer<WLayerModel> change = call.getArgument(1);
+            change.accept(mill);
+            return Optional.of(mill);
+        });
+
+        assertThat(service.setHiddenOnMap(WORLD, LAYER, "mill", true).hiddenOnMap())
+                .isTrue();
+        assertThat(service.setHiddenOnMap(WORLD, LAYER, "mill", false).hiddenOnMap())
+                .isNull();
+        assertThat(mill.getParameters()).isEmpty();
+    }
+
+    @Test
     void movesOnlyTheGivenValues() {
         var state = service.move(WORLD, LAYER, "mill", null, 7, null, 0);
 

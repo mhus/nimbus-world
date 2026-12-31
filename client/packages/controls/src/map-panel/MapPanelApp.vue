@@ -9,17 +9,6 @@
             <p class="text-gray-400 text-sm mt-0.5">{{ hexTitle || hexName || 'Unknown Area' }}</p>
           </div>
           <div class="flex items-center gap-2">
-            <!-- Map type toggle -->
-            <button
-              class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
-              :class="mapType === 'level' ? 'bg-amber-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
-              @click="mapType = 'level'"
-            >Terrain</button>
-            <button
-              class="px-3 py-1.5 rounded text-sm font-medium transition-colors"
-              :class="mapType === 'material' ? 'bg-amber-600 text-white' : 'bg-gray-700 text-gray-300 hover:bg-gray-600'"
-              @click="mapType = 'material'"
-            >Schema</button>
             <!-- Home button -->
             <button
               v-if="!isHome"
@@ -64,13 +53,16 @@
         <!-- Map image container -->
         <div class="relative">
           <img
+            v-if="mapImageUrl && !mapImageMissing"
             :src="mapImageUrl"
             alt="Map"
-            class="max-w-full max-h-[70vh] rounded-lg border border-gray-700"
-            style="image-rendering: pixelated;"
-            @error="onMapImageError"
+            class="max-w-full max-h-[80vh]"
+            @error="mapImageMissing = true"
             @load="onMapImageLoad"
           />
+          <div v-else class="w-[70vh] max-w-full h-[60vh] flex items-center justify-center text-gray-500">
+            There is no map of this area
+          </div>
           <!-- Player position overlay (only on home hex) -->
           <div
             v-if="isHome && playerOverlay"
@@ -161,6 +153,9 @@ interface HexData {
   title?: string;
   description?: string;
   exists: boolean;
+  /** Asset with the prefix of its collection, missing without a map */
+  mapImage?: string | null;
+  mapVersion?: number | null;
   neighbors: NeighborInfo[];
   // Only on home response
   playerWorldX?: number;
@@ -173,7 +168,6 @@ interface HexData {
 
 const loading = ref(true);
 const error = ref<string | null>(null);
-const mapType = ref<'level' | 'material'>('level');
 
 const currentQ = ref(0);
 const currentR = ref(0);
@@ -198,12 +192,17 @@ const mapImageHeight = ref(0);
 
 const isHome = computed(() => currentQ.value === homeQ.value && currentR.value === homeR.value);
 
-const mapImageUrl = computed(() => {
-  const q = currentQ.value;
-  const r = currentR.value;
-  const type = mapType.value;
-  return `${apiService.getBaseUrl()}/control/player/assets/w:map/${q}_${r}/${type}.png`;
-});
+const mapImageUrl = ref<string | null>(null);
+const mapImageMissing = ref(false);
+
+const showMapImage = (data: HexData) => {
+  mapImageMissing.value = false;
+  mapImageWidth.value = 0;
+  mapImageHeight.value = 0;
+  mapImageUrl.value = data.mapImage
+    ? `${apiService.getBaseUrl()}/control/player/assets/${data.mapImage}?v=${data.mapVersion ?? 0}`
+    : null;
+};
 
 const playerOverlayStyle = computed(() => {
   if (!playerOverlay.value || mapImageWidth.value === 0 || mapImageHeight.value === 0) {
@@ -240,10 +239,6 @@ const goHome = async () => {
   await loadHome();
 };
 
-const onMapImageError = () => {
-  // Image not found - not critical, just show broken image
-};
-
 const onMapImageLoad = (event: Event) => {
   const img = event.target as HTMLImageElement;
   mapImageWidth.value = img.naturalWidth;
@@ -263,6 +258,7 @@ const loadHome = async () => {
     currentR.value = data.r;
     hexName.value = data.name || '';
     hexTitle.value = data.title || '';
+    showMapImage(data);
     neighbors.value = (data.neighbors || []).map(n => ({
       ...n,
       canNavigate: n.exists && n.explored,
@@ -297,6 +293,7 @@ const loadHex = async (q: number, r: number) => {
     currentR.value = data.r;
     hexName.value = data.name || '';
     hexTitle.value = data.title || '';
+    showMapImage(data);
     neighbors.value = (data.neighbors || []).map(n => ({
       ...n,
       canNavigate: n.exists && n.explored,
