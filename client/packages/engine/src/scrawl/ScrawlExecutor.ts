@@ -9,6 +9,9 @@ import type {
 import type { ScrawlExecContext } from './ScrawlExecContext';
 import type { ScrawlEffectFactory } from './ScrawlEffectFactory';
 import type { AppContext } from '../AppContext';
+import { getGroundPosition, getHandPosition, getHitPosition } from './EffectPositions';
+import { describeOptions } from './ScrawlDebugger';
+import type { ScrawlDebugger, ScrawlDebugEntry } from './ScrawlDebugger';
 
 const logger = getLogger('ScrawlExecutor');
 
@@ -48,6 +51,8 @@ export class ScrawlExecutor {
   private effectId?: string; // Unique effect ID for this execution
   private affectedChunks?: Array<ChunkCoordinate>; // Chunks affected by this effect
   private sendToServer: boolean = true; // Whether to send updates to server
+
+  private scrawlDebugger?: ScrawlDebugger;
 
   constructor(
     private readonly effectFactory: ScrawlEffectFactory,
@@ -186,6 +191,13 @@ export class ScrawlExecutor {
   }
 
   /**
+   * Report the steps to a debugger (called by ScrawlService)
+   */
+  setDebugger(scrawlDebugger: ScrawlDebugger): void {
+    this.scrawlDebugger = scrawlDebugger;
+  }
+
+  /**
    * Get executor ID
    */
   getExecutorId(): string {
@@ -245,6 +257,11 @@ export class ScrawlExecutor {
       await this.sleep(0.1);
     }
 
+    const debugEntry = await this.debugStep(ctx, step);
+    if (this.cancelled) {
+      return;
+    }
+
     try {
       switch (step.kind) {
         case 'Play':
@@ -296,12 +313,36 @@ export class ScrawlExecutor {
           logger.warn(`Unknown step kind: ${(step as any).kind}`);
       }
     } catch (error) {
+      if (debugEntry) {
+        debugEntry.error = (error as Error).message;
+      }
       throw ExceptionHandler.handleAndRethrow(
         error,
         'ScrawlExecutor.execStep',
         { scriptId: this.script.id, stepKind: step.kind }
       );
     }
+  }
+
+  /**
+   * Report a step to the debugger, waits if the script runs step by step
+   */
+  private async debugStep(ctx: ScrawlExecContext, step: ScrawlStep): Promise<ScrawlDebugEntry | undefined> {
+    if (!this.scrawlDebugger?.isActiveFor(this.script.id)) {
+      return undefined;
+    }
+    const { kind, ...fields } = step;
+    const options =
+      step.kind === 'Play'
+        ? this.resolveStepCtxSubjects(ctx, step.ctx)
+        : Object.fromEntries(Object.entries(fields).filter(([, value]) => typeof value !== 'object'));
+    return this.scrawlDebugger.beforeStep({
+      executorId: this.executorId,
+      scriptId: this.script.id,
+      kind,
+      effectId: step.kind === 'Play' ? step.effectId : undefined,
+      options: describeOptions(options),
+    });
   }
 
   private async execStepPlay(ctx: ScrawlExecContext, step: any): Promise<void> {
@@ -486,6 +527,11 @@ export class ScrawlExecutor {
       }
     );
 
+    subExecutor.setExecutorId(this.executorId);
+    if (this.scrawlDebugger) {
+      subExecutor.setDebugger(this.scrawlDebugger);
+    }
+
     await subExecutor.start();
   }
 
@@ -537,11 +583,31 @@ export class ScrawlExecutor {
       varName = expr;
     }
 
-    const resolved = this.vars.get(varName);
+    const resolved = this.getVar(varName) ?? this.getDerivedPosition(varName);
     if (resolved !== undefined) {
       return resolved;
     }
     return defaultValue !== undefined ? defaultValue : value;
+  }
+
+  /**
+   * Positions that every script can use: $sourcePos is the hand of the source, $targetPos the point that is hit,
+   * $sourceGround and $targetGround are the places where they stand.
+   */
+  private getDerivedPosition(varName: string): any {
+    const { source, target } = this.initialContext.vars ?? {};
+    switch (varName) {
+      case 'sourcePos':
+        return getHandPosition(source, target);
+      case 'targetPos':
+        return getHitPosition(target);
+      case 'sourceGround':
+        return getGroundPosition(source);
+      case 'targetGround':
+        return getGroundPosition(target);
+      default:
+        return undefined;
+    }
   }
 
   private async execStepCmd(ctx: ScrawlExecContext, step: any): Promise<void> {
@@ -663,11 +729,12 @@ export class ScrawlExecutor {
   }
 
   /**
-   * Resolve subject references inside a step context.
+   * Resolve references inside a step context.
    *
-   * Only the 'source' and 'target' entries carry subject references; string values are
-   * replaced by the resolved subject(s), everything else is passed through untouched.
-   * Unresolvable references are left as-is so effects can log a meaningful value.
+   * The 'source' and 'target' entries carry subject references, string values are replaced by the
+   * resolved subject(s). Unresolvable ones are left as-is so effects can log a meaningful value.
+   * All other options may be "$name" or "$name:default", without a value the option is left out
+   * and the effect uses its own default.
    */
   private resolveStepCtxSubjects(
     ctx: ScrawlExecContext,
@@ -684,6 +751,19 @@ export class ScrawlExecutor {
         resolved[key] = subject;
       } else {
         logger.warn('Unresolved subject reference in Play step', { key, ref });
+      }
+    }
+
+    for (const [key, value] of Object.entries(resolved)) {
+      if (key === 'source' || key === 'target') continue;
+      if (typeof value !== 'string' || !value.startsWith('$')) continue;
+      const loopVar = value.substring(1);
+      const option = loopVar in ctx ? ctx[loopVar] : this.resolveParam(value);
+      if (typeof option === 'string' && option.startsWith('$')) {
+        // Without a value the effect uses its own default
+        delete resolved[key];
+      } else {
+        resolved[key] = option;
       }
     }
 
@@ -730,7 +810,7 @@ export class ScrawlExecutor {
       }
 
       // Check vars map
-      return this.vars.get(varName);
+      return this.vars.get(varName) ?? this.getDerivedPosition(varName);
     }
 
     // Literal value
@@ -845,6 +925,7 @@ export class ScrawlExecutor {
 
   cancel(): void {
     this.cancelled = true;
+    this.scrawlDebugger?.releaseExecutor(this.executorId);
     this.cleanupShortcutEndListener();
     this.cleanupPlayerDirectionListener();
     logger.debug(`Script cancelled: ${this.script.id}`);
@@ -966,60 +1047,13 @@ export class ScrawlExecutor {
 
     // Map InputService parameter names to script variable names
     if (paramName === 'targetPos') {
-      // targeting is legacy for setting target position, should be freely provided. targeting is for the backend to reconstruct full target if needed
-      // if (targeting) {
-      //   // Use targeting context to reconstruct full target
-      //   switch (targeting.targetType) {
-      //     case 'entity':
-      //       ctx.vars.target = {
-      //         id: targeting.entityId,
-      //         currentPosition: value,
-      //         position: value,
-      //       };
-      //       logger.debug('Target updated from targeting context (entity)', {
-      //         entityId: targeting.entityId,
-      //         position: value,
-      //         executorId: this.executorId,
-      //       });
-      //       break;
-      //     case 'block':
-      //       ctx.vars.target = {
-      //         block: {
-      //           position: targeting.blockPosition,
-      //         },
-      //         position: value,
-      //         currentPosition: value,
-      //       };
-      //       logger.debug('Target updated from targeting context (block)', {
-      //         blockPosition: targeting.blockPosition,
-      //         position: value,
-      //         executorId: this.executorId,
-      //       });
-      //       break;
-      //     case 'ground':
-      //       ctx.vars.target = {
-      //         position: value,
-      //         currentPosition: value,
-      //       };
-      //       logger.debug('Target updated from targeting context (ground)', {
-      //         position: value,
-      //         executorId: this.executorId,
-      //       });
-      //       break;
-      //     case 'none':
-      //       ctx.vars.target = undefined;
-      //       logger.debug('Target cleared (none)', { executorId: this.executorId });
-      //       break;
-      //   }
-      // } else {
-        // InputService sends 'targetPos' as Vector3 without targeting context
-        // Convert to 'target' with both currentPosition (for entities) and position (for compatibility)
-        ctx.vars.target = {
-          currentPosition: value,
-          position: value,
-        };
-        logger.debug('Target position updated (legacy)', { position: value, executorId: this.executorId });
-//      }
+      // InputService sends the position, the targeting context tells if it is the one of an entity
+      ctx.vars.target = {
+        currentPosition: value,
+        position: value,
+        entityId: targeting?.targetType === 'entity' ? targeting.entityId : undefined,
+      };
+      logger.debug('Target position updated', { position: value, executorId: this.executorId });
     } else if (paramName === 'sourcePos') {
       // InputService sends 'sourcePos' (maybe player pos) as Vector3
       // Convert to 'source' with both currentPosition and position
@@ -1038,7 +1072,13 @@ export class ScrawlExecutor {
     for (const [effectId, effect] of this.runningEffects) {
       if (effect.onParameterChanged) {
         try {
-          effect.onParameterChanged(paramName, value, ctx);
+          if (paramName === 'sourcePos') {
+            effect.onParameterChanged('source', getHandPosition(ctx.vars.source, ctx.vars.target), ctx);
+          } else if (paramName === 'targetPos') {
+            effect.onParameterChanged('target', getHitPosition(ctx.vars.target), ctx);
+          } else {
+            effect.onParameterChanged(paramName, value, ctx);
+          }
         } catch (error) {
           logger.error('onParameterChanged failed', { effectId, paramName, error });
         }
@@ -1296,6 +1336,8 @@ export class ScrawlExecutor {
    * Executes a Play step and tracks the handler
    */
   private async executeAndTrackEffect(ctx: ScrawlExecContext, step: any): Promise<any> {
+    const debugEntry = await this.debugStep(ctx, step);
+
     // Resolve source and target (like in execStepPlay).
     // Previously read from step.source/step.target — fields that no longer exist on
     // StepPlay, so this never resolved anything. They now live in step.ctx.
@@ -1321,6 +1363,9 @@ export class ScrawlExecutor {
         await result;
       }
     } catch (error) {
+      if (debugEntry) {
+        debugEntry.error = (error as Error).message;
+      }
       // Remove on error
       this.runningEffects.delete(effectId);
       throw error;

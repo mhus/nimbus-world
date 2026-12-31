@@ -7,6 +7,7 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -479,6 +480,7 @@ export class ParticleFireEffect extends ScrawlEffectHandler<ParticleFireOptions>
     if (!this.scene) return;
 
     const ps = new ParticleSystem('fireCore', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 
@@ -537,6 +539,7 @@ export class ParticleFireEffect extends ScrawlEffectHandler<ParticleFireOptions>
     const alphaMultiplier = layer === 'inner' ? 1.0 : layer === 'mid' ? 0.8 : 0.6;
 
     const ps = new ParticleSystem(`flame_${layer}`, particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 
@@ -592,6 +595,7 @@ export class ParticleFireEffect extends ScrawlEffectHandler<ParticleFireOptions>
     if (!this.scene) return;
 
     const ps = new ParticleSystem('smoke', Math.floor(particleCount * smokeAmount), this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone().add(new Vector3(0, size * 0.5, 0));
 
@@ -646,6 +650,7 @@ export class ParticleFireEffect extends ScrawlEffectHandler<ParticleFireOptions>
     if (!this.scene) return;
 
     const ps = new ParticleSystem('sparks', sparkCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 

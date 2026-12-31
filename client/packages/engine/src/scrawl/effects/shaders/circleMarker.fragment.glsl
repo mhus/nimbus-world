@@ -25,6 +25,10 @@ void main(void) {
         float dist = length(centered) * 2.0; // 0 at center, 1 at edge
         float circle = 1.0 - smoothstep(0.9, 1.0, dist);
         texColor.a *= circle;
+        // The edge shows the range, the ground inside stays visible
+        if (!useTexture) {
+            texColor.a *= mix(0.4, 1.0, smoothstep(0.75, 0.9, dist));
+        }
     }
 
     // Combine color with texture (multiply tint)
@@ -34,7 +38,7 @@ void main(void) {
     float finalAlpha = alpha * fadeProgress * texColor.a;
 
     // Alpha test - discard fully transparent pixels
-    if (finalAlpha < 0.1) {
+    if (finalAlpha < 0.01) {
         discard;
     }
 

@@ -1,5 +1,6 @@
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -183,6 +184,7 @@ export class BeamFollowEffect extends ScrawlEffectHandler<BeamFollowOptions> {
       },
       this.scene
     );
+    this.mesh.renderingGroupId = RENDERING_GROUPS.WORLD;
 
     // Glowing material
     this.material = new StandardMaterial('beamMat', this.scene);

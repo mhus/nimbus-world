@@ -99,7 +99,7 @@ export class ShortcutInputHandler extends InputHandler {
       this.playerService.highlightShortcut(shortcutKey);
 
       // Track active shortcut for continuous updates
-      this.activeShortcutNr = shortcutNr;
+      this.activeShortcutNr = actualShortcutNr;
       this.activeShortcutKey = shortcutKey;
     } catch (error) {
       ExceptionHandler.handle(error, 'ShortcutInputHandler.onActivate', { shortcutNr });
@@ -111,7 +111,7 @@ export class ShortcutInputHandler extends InputHandler {
    * Called when key is released.
    */
   protected onDeactivate(): void {
-    if (!this.activeShortcutNr || !this.activeShortcutKey) {
+    if (this.activeShortcutNr === undefined || !this.activeShortcutKey) {
       return;
     }
 

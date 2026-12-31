@@ -7,6 +7,8 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
+import { getBeamAlpha, pointOnPath, setBeamColor } from './BeamParticles';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -169,6 +171,7 @@ export interface ParticleWandFlashSteadyOptions {
  */
 export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleWandFlashSteadyOptions> {
   private particleSystems: ParticleSystem[] = [];
+  private impactSystem: ParticleSystem | null = null;
   private startTime: number = 0;
   private animationHandle: number | null = null;
   private scene: Scene | null = null;
@@ -473,6 +476,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandCoreSteady', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -517,6 +521,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandOuterSteady', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -561,6 +566,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandGlowSteady', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -602,6 +608,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandSparksSteady', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -643,6 +650,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     if (!this.scene) return;
 
     const ps = new ParticleSystem('wandImpactSteady', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 
@@ -675,6 +683,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     this.applyFadeInOnly(ps, fadeInDuration);
 
     ps.start();
+    this.impactSystem = ps;
     this.particleSystems.push(ps);
   }
 
@@ -687,11 +696,13 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
     intensity: number,
     fadeInDuration: number
   ): void {
-    const path = this.beamPath;
     const startTime = this.now();
 
     ps.updateFunction = (particles: any) => {
       const elapsed = this.now() - startTime;
+      const path = this.beamPath;
+      if (path.length === 0) return;
+      const beamAlpha = getBeamAlpha(ps, path, particles.length);
 
       // Calculate fade (only fade-in for steady)
       let fadeMultiplier = 1.0;
@@ -747,19 +758,15 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
           pathProgress = cycle > 1.0 ? 2.0 - cycle : cycle;
         }
 
-        const segmentIndex = Math.floor(pathProgress * (path.length - 1));
+        particle.position = pointOnPath(path, pathProgress);
 
-        if (segmentIndex >= 0 && segmentIndex < path.length) {
-          particle.position = path[segmentIndex].clone();
-
-          // Small random offset for thickness variation
-          const offset = (Math.random() - 0.5) * this.options.thickness! * 0.3;
-          particle.position.x += offset;
-          particle.position.z += offset;
-        }
+        // Small random offset for thickness variation
+        const offset = (Math.random() - 0.5) * this.options.thickness! * 0.3;
+        particle.position.x += offset;
+        particle.position.z += offset;
 
         // Apply fade and animation
-        particle.color.a = color.a * intensity * fadeMultiplier * animMultiplier;
+        setBeamColor(particle.color, color, intensity * fadeMultiplier * animMultiplier * beamAlpha);
 
         if (!particle._pathProgress && animationMode === 'continuous') {
           particle._pathProgress = pathProgress;
@@ -839,6 +846,7 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
       ps.dispose();
     }
     this.particleSystems = [];
+    this.impactSystem = null;
 
     if (this.particleTexture) {
       this.particleTexture.dispose();
@@ -891,6 +899,9 @@ export class ParticleWandFlashSteadyEffect extends ScrawlEffectHandler<ParticleW
       const zigzag = this.options.zigzag ?? 0.3;
       const curvature = this.options.curvature ?? 0.0;
       this.calculateBeamPath(pathStyle, zigzag, curvature);
+      if (this.impactSystem) {
+        this.impactSystem.emitter = this.targetPos.clone();
+      }
     }
   }
 

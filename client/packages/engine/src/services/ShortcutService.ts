@@ -1,4 +1,5 @@
 import { getLogger, type TargetingMode } from '@nimbus/shared';
+import { DEFAULT_RANGE, getItemRange } from './TargetingService';
 import type { AppContext } from '../AppContext';
 import type { Vector3 } from '@babylonjs/core';
 import { SelectMode } from './SelectService';
@@ -30,6 +31,9 @@ export interface ActiveShortcut {
   /** Targeting mode for this shortcut (from item's actionTargeting) */
   targetingMode: TargetingMode;
 
+  /** Range of the item in blocks */
+  range: number;
+
   /** Last hit interactive entity ID (for continuous interaction sending) */
   lastHitEntityId?: string;
 
@@ -55,6 +59,9 @@ export interface ActiveShortcut {
  */
 export class ShortcutService {
   private activeShortcuts = new Map<number, ActiveShortcut>();
+
+  /** Shortcuts whose key is pressed, the effect of the item may still be loading */
+  private readonly pressedShortcuts = new Set<number>();
   private lastServerUpdateTime: number = 0;
   private serverUpdateInterval: number = 100; // Send updates every 100ms
   private serverUpdateTimerId: number | null = null;
@@ -80,6 +87,7 @@ export class ShortcutService {
    */
   async fireShortcut(shortcutNr: number, shortcutKey: string): Promise<void> {
     logger.debug('Firing shortcut', { shortcutNr, shortcutKey });
+    this.pressedShortcuts.add(shortcutNr);
     try {
       // Check if blocked
       if (this.isShortcutBlocked(shortcutNr)) {
@@ -234,26 +242,32 @@ export class ShortcutService {
 
       // --- DUAL TARGETING RESOLUTION ---
 
-      // 1. SERVER INTERACTION: Always use BOTH mode (entity OR block required)
-      const interactionTarget = targetingService.resolveTarget('BOTH');
-      const shouldSendInteraction = targetingService.shouldSendInteraction('BOTH', interactionTarget);
-
-      // 2. VISUAL EFFECTS: Use item's actionTargeting mode
       let visualTargetMode: TargetingMode = 'ALL'; // Default
+      let range = DEFAULT_RANGE;
       if (shortcutDef.itemId && itemService) {
         const item = await itemService.getItem(shortcutDef.itemId);
         if (item) {
           visualTargetMode = item.actionTargeting ?? 'ALL';
+          range = getItemRange(item);
         }
       }
-      const visualTarget = targetingService.resolveTarget(visualTargetMode);
+
+      // 1. SERVER INTERACTION: Always use BOTH mode (entity OR block required).
+      // A ranged item reaches entities, blocks are only used by hand.
+      const rangedTarget = targetingService.resolveTarget('BOTH', range);
+      const interactionTarget =
+        rangedTarget.type === 'entity' ? rangedTarget : targetingService.resolveTarget('BOTH');
+      const shouldSendInteraction = targetingService.shouldSendInteraction('BOTH', interactionTarget);
+
+      // 2. VISUAL EFFECTS: Use item's actionTargeting mode
+      const visualTarget = targetingService.resolveTarget(visualTargetMode, range);
 
       // Build interaction params
       const params: any = {
         shortcutNr,
         playerPosition: { x: playerPosition.x, y: playerPosition.y, z: playerPosition.z },
         playerRotation: { yaw: rotation.y, pitch: rotation.x },
-        selectionRadius: 5,
+        selectionRadius: range,
         movementStatus,
         shortcutType: shortcutDef.type,
       };
@@ -329,6 +343,7 @@ export class ShortcutService {
    * @param exclusive Whether this shortcut blocks all others
    * @param itemId Optional item ID
    * @param targetingMode Targeting mode from item's actionTargeting (default: 'ALL')
+   * @param range Range of the item in blocks
    */
   startShortcut(
     shortcutNr: number,
@@ -336,7 +351,8 @@ export class ShortcutService {
     executorId: string,
     exclusive: boolean,
     itemId?: string,
-    targetingMode: TargetingMode = 'ALL'
+    targetingMode: TargetingMode = 'ALL',
+    range: number = DEFAULT_RANGE
   ): void {
     const shortcut: ActiveShortcut = {
       shortcutNr,
@@ -346,6 +362,7 @@ export class ShortcutService {
       startTime: Date.now(),
       exclusive,
       targetingMode,
+      range,
     };
 
     this.activeShortcuts.set(shortcutNr, shortcut);
@@ -374,6 +391,11 @@ export class ShortcutService {
     shortcut.lastTargetPos = targetPos;
   }
 
+  /** Whether the key of a shortcut is still pressed */
+  isShortcutPressed(shortcutNr: number): boolean {
+    return this.pressedShortcuts.has(shortcutNr);
+  }
+
   /**
    * Ends shortcut tracking and returns its data.
    * Called when key is released from ShortcutInputHandler.onDeactivate()
@@ -382,6 +404,8 @@ export class ShortcutService {
    * @returns Shortcut data if it was active, undefined otherwise
    */
   endShortcut(shortcutNr: number): ActiveShortcut | undefined {
+    this.pressedShortcuts.delete(shortcutNr);
+
     const shortcut = this.activeShortcuts.get(shortcutNr);
     if (!shortcut) {
       logger.debug(`Cannot end inactive shortcut: ${shortcutNr}`);
@@ -551,7 +575,7 @@ export class ShortcutService {
       const chunks = executor.getAffectedChunks();
 
       // Resolve current target using TargetingService with item's targeting mode
-      const currentTarget = targetingService.resolveTarget(shortcut.targetingMode);
+      const currentTarget = targetingService.resolveTarget(shortcut.targetingMode, shortcut.range);
 
       if (currentTarget.type === 'none') {
         skippedCount++;
@@ -587,7 +611,7 @@ export class ShortcutService {
         }
 
         // Get interactive element via fresh raycast (not from auto-selection)
-        const selectedEntity = selectService.getSelectedEntityFromPlayer(5.0);
+        const selectedEntity = selectService.getSelectedEntityFromPlayer(shortcut.range);
         const selectedBlock = selectService.getSelectedBlockFromPlayer(
           SelectMode.INTERACTIVE,
           5.0

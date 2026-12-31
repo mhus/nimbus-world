@@ -9,6 +9,7 @@
 
 import {Item, FullItem} from '@nimbus/shared';
 import { getLogger, ExceptionHandler, ENTITY_POSES } from '@nimbus/shared';
+import { getItemRange } from './TargetingService';
 import type { AppContext } from '../AppContext';
 import { StackName } from './ModifierService';
 
@@ -291,7 +292,19 @@ export class ItemService {
           const isExclusive = item.exclusive ?? false;
           const targetingMode = item.actionTargeting ?? 'ALL';
 
-          shortcutService.startShortcut(shortcutNr, shortcutKey, executorId, isExclusive, itemId, targetingMode);
+          // The key was pressed again before the first effect was started
+          const isPressed = shortcutService.isShortcutPressed(shortcutNr);
+          this.endShortcut(shortcutNr, shortcutKey);
+
+          shortcutService.startShortcut(
+            shortcutNr,
+            shortcutKey,
+            executorId,
+            isExclusive,
+            itemId,
+            targetingMode,
+            getItemRange(item)
+          );
 
           // Emit started event
           playerService.emitShortcutStarted({
@@ -301,6 +314,11 @@ export class ItemService {
             itemId,
             exclusive: isExclusive,
           });
+
+          // The key was released while the effect was loading, a held effect would not end
+          if (!isPressed) {
+            this.endShortcut(shortcutNr, shortcutKey);
+          }
 
           logger.debug('Shortcut registered in ShortcutService', {
             shortcutNr,
@@ -328,6 +346,21 @@ export class ItemService {
       }
     } catch (error) {
       ExceptionHandler.handle(error, 'ItemService.handleShortcutActivation', { shortcutKey, itemId });
+    }
+  }
+
+  /**
+   * End a running shortcut and tell its effect to stop
+   */
+  private endShortcut(shortcutNr: number, shortcutKey: string): void {
+    const shortcut = this.appContext.services.shortcut?.endShortcut(shortcutNr);
+    if (shortcut) {
+      this.appContext.services.player?.emitShortcutEnded({
+        shortcutNr,
+        shortcutKey,
+        executorId: shortcut.executorId,
+        duration: (Date.now() - shortcut.startTime) / 1000,
+      });
     }
   }
 

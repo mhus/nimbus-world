@@ -7,6 +7,7 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -337,6 +338,7 @@ export class ParticleExplosionEffect extends ScrawlEffectHandler<ParticleExplosi
         particleCount,
         this.scene
       );
+      particleSystem.renderingGroupId = RENDERING_GROUPS.WORLD;
 
       // Use the procedural circular texture
       particleSystem.particleTexture = this.particleTexture;

@@ -11,6 +11,7 @@
 import { getLogger, isAirBlockTypeId } from '@nimbus/shared';
 import type { AppContext } from '../AppContext';
 import type {
+  Item,
   TargetingMode,
   ResolvedTarget,
   ClientEntity,
@@ -20,6 +21,18 @@ import { Vector3 } from '@babylonjs/core';
 import { SelectMode } from './SelectService';
 
 const logger = getLogger('TargetingService');
+
+/** Reach of a hand in blocks, also of items without a range */
+export const DEFAULT_RANGE = 5.0;
+
+/** Longest range of an item in blocks */
+const MAX_RANGE = 64;
+
+/** Range of an item in blocks, set by its parameter 'range' */
+export function getItemRange(item?: Pick<Item, 'parameters'> | null): number {
+  const range = Number(item?.parameters?.range);
+  return range > 0 ? Math.min(range, MAX_RANGE) : DEFAULT_RANGE;
+}
 
 /**
  * Client-side block type (matches SelectService's getCurrentSelectedBlock return type)
@@ -50,13 +63,18 @@ export class TargetingService {
    * Resolve target based on targeting mode
    *
    * @param mode Targeting mode
+   * @param range Range in blocks, a range above the default does not use the current selection
    * @returns Resolved target or none
    */
-  resolveTarget(mode: TargetingMode): ResolvedTarget {
+  resolveTarget(mode: TargetingMode, range: number = DEFAULT_RANGE): ResolvedTarget {
     const selectService = this.appContext.services.select;
     if (!selectService) {
       logger.warn('SelectService not available');
       return { type: 'none' };
+    }
+
+    if (range > DEFAULT_RANGE) {
+      return this.resolveInRange(mode, range);
     }
 
     // For GROUND and ALL modes, we need to perform fresh raycasts
@@ -74,6 +92,38 @@ export class TargetingService {
     const selectedBlock = selectService.getCurrentSelectedBlock();
 
     return this.resolveTargetFromSelections(mode, selectedEntity, selectedBlock);
+  }
+
+  /**
+   * Resolve target of a ranged item: what is hit first in the line of sight
+   */
+  private resolveInRange(mode: TargetingMode, range: number): ResolvedTarget {
+    const selectService = this.appContext.services.select!;
+    const aimed = selectService.getSelectedBlockFromPlayer(SelectMode.ALL, range);
+    const place = aimed ? this.resolvePlace(aimed) : ({ type: 'none' } as ResolvedTarget);
+
+    if (mode === 'ENTITY' || mode === 'BOTH' || mode === 'ALL') {
+      const entity = selectService.getSelectedEntityFromPlayer(range);
+      if (entity && !(place.type === 'block' && this.isNearer(place.position, entity.currentPosition))) {
+        return this.resolveEntity(entity);
+      }
+    }
+    switch (mode) {
+      case 'ENTITY':
+        return { type: 'none' };
+      case 'ALL':
+        return place;
+      default:
+        return place.type === 'block' ? place : { type: 'none' };
+    }
+  }
+
+  /** Whether a block is clearly in front of an entity, seen from the player */
+  private isNearer(block: ClientPosition, entity: ClientPosition): boolean {
+    const player = this.appContext.services.player?.getPosition();
+    if (!player) return false;
+    const distance = (p: ClientPosition) => Math.hypot(p.x - player.x, p.y - player.y, p.z - player.z);
+    return distance(block) + 1 < distance(entity);
   }
 
   /**
@@ -183,7 +233,7 @@ export class TargetingService {
     }
 
     // Use SelectService with BLOCK mode to find ground block
-    const selectedBlock = selectService.getSelectedBlockFromPlayer(SelectMode.BLOCK, 5.0);
+    const selectedBlock = selectService.getSelectedBlockFromPlayer(SelectMode.BLOCK, DEFAULT_RANGE);
 
     if (selectedBlock) {
       return this.resolveBlock(selectedBlock);
@@ -234,31 +284,22 @@ export class TargetingService {
     }
 
     // Use SelectService with ALL mode - can return block or AIR position
-    const selectedBlock = selectService.getSelectedBlockFromPlayer(SelectMode.ALL, 5.0);
+    const selectedBlock = selectService.getSelectedBlockFromPlayer(SelectMode.ALL, DEFAULT_RANGE);
 
-    if (selectedBlock) {
-      // Check if it's an AIR block by checking the block type ID (0 = AIR)
-      const isAir = selectedBlock.blockType?.name && isAirBlockTypeId(selectedBlock.blockType.name);
+    return selectedBlock ? this.resolvePlace(selectedBlock) : { type: 'none' };
+  }
 
-      if (isAir) {
-        // AIR block - treat as ground position
-        const pos = selectedBlock.block.position;
-        const position: ClientPosition = {
-          x: pos.x + 0.5,
-          y: pos.y + 0.5,
-          z: pos.z + 0.5,
-        };
-        return {
-          type: 'ground',
-          position,
-        };
-      } else {
-        // Solid block
-        return this.resolveBlock(selectedBlock);
-      }
+  /** A block of a raycast with mode ALL: a solid block, or the air at the end of the ray */
+  private resolvePlace(block: ClientBlock): ResolvedTarget {
+    const isAir = block.blockType?.name && isAirBlockTypeId(block.blockType.name);
+    if (!isAir) {
+      return this.resolveBlock(block);
     }
-
-    return { type: 'none' };
+    const pos = block.block.position;
+    return {
+      type: 'ground',
+      position: { x: pos.x + 0.5, y: pos.y + 0.5, z: pos.z + 0.5 },
+    };
   }
 
   /**

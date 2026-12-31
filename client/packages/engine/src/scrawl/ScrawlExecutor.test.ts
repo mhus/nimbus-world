@@ -30,11 +30,12 @@ describe('ScrawlExecutor', () => {
 
   // Mock effect handler for testing
   class TestEffectHandler extends ScrawlEffectHandler<{ value: string }> {
-    static calls: Array<{ value: string; ctx: ScrawlExecContext }> = [];
+    static calls: Array<{ value: string; options: any; ctx: ScrawlExecContext }> = [];
 
     execute(ctx: ScrawlExecContext): void {
       TestEffectHandler.calls.push({
         value: this.options.value,
+        options: this.options,
         ctx,
       });
     }
@@ -702,6 +703,41 @@ describe('ScrawlExecutor', () => {
       expect(TestEffectHandler.calls).toHaveLength(1);
       expect(TestEffectHandler.calls[0].ctx.patients).toHaveLength(1);
       expect(TestEffectHandler.calls[0].ctx.patients![0]).toBe(patients[1]);
+    });
+  });
+
+  describe('Options of a Play step', () => {
+    const play = async (ctx: Record<string, any>, vars: Record<string, any>) => {
+      const script: ScrawlScript = { id: 'options', root: { kind: 'Play', effectId: 'test', ctx } };
+      await new ScrawlExecutor(effectFactory, mockScriptLibrary, mockAppContext, script, { vars }).start();
+      return TestEffectHandler.calls[0].options;
+    };
+
+    it('takes parameters, otherwise the default, otherwise leaves the option out', async () => {
+      const options = await play(
+        { color: '$color:#ffffff', radius: '$radius:3', alpha: '$alpha' },
+        { color: '#ff0000' }
+      );
+
+      expect(options).toEqual({ color: '#ff0000', radius: 3 });
+    });
+
+    it('gives the hand of the source and the body of the entity it hits', async () => {
+      const options = await play(
+        { source: '$sourcePos', target: '$targetPos' },
+        {
+          source: { position: { x: 0, y: 60, z: 0 }, entityId: '@player' },
+          target: { currentPosition: { x: 0, y: 60, z: 5 }, id: 'grauer' },
+        }
+      );
+
+      expect(options.source).toEqual({ x: 0.3, y: 61.2, z: 0.6 });
+      expect(options.target).toEqual({ x: 0, y: 61, z: 5 });
+    });
+
+    it('hits a block in its middle, the server sends that as position', async () => {
+      const block = { block: { position: { x: 3, y: 60, z: 4 } } };
+      expect((await play({ position: '$targetPos' }, { target: block })).position).toEqual({ x: 3.5, y: 60.5, z: 4.5 });
     });
   });
 

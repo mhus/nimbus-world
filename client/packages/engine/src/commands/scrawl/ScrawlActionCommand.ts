@@ -26,12 +26,12 @@ export class ScrawlActionCommand extends CommandHandler {
     return 'Execute a complete ScriptActionDefinition (synchronized to server)';
   }
 
-  async execute(args: any[]): Promise<void> {
+  async execute(args: any[]): Promise<string | undefined> {
     const { appContext } = this;
 
     if (!appContext.services.scrawl) {
       logger.error('ScrawlService not available');
-      return;
+      return undefined;
     }
 
     if (args.length === 0) {
@@ -40,7 +40,7 @@ export class ScrawlActionCommand extends CommandHandler {
       logger.debug('  scrawlAction({script:{id:"test",root:{kind:"Play",effectId:"log"}}})');
       logger.debug('  scrawlAction({script:{...},parameters:{source:{...},target:{...}}})');
       logger.debug('  scrawlAction({sendToServer:false,script:{...}}) // Local only');
-      return;
+      return undefined;
     }
 
     const scrawlService = appContext.services.scrawl;
@@ -71,8 +71,10 @@ export class ScrawlActionCommand extends CommandHandler {
       const executorId = await scrawlService.executeAction(action);
 
       logger.debug(`Scrawl action started with executor ID: ${executorId}`);
+      return executorId;
     } catch (error: any) {
       logger.error('Failed to execute scrawl action', { error: error.message });
+      throw error;
     }
   }
 }

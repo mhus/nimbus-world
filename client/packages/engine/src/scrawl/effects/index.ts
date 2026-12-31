@@ -47,5 +47,8 @@ export type { PlaySoundLoopOptions } from './PlaySoundLoopEffect';
 export { PlaySoundEffect } from './PlaySoundEffect';
 export type { PlaySoundOptions } from './PlaySoundEffect';
 
+export { SlashEffect } from './SlashEffect';
+export type { SlashOptions } from './SlashEffect';
+
 export { PositionFlashEffect } from './PositionFlashEffect';
 export type { PositionFlashOptions } from './PositionFlashEffect';

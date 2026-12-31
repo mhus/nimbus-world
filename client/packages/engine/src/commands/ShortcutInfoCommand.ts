@@ -135,7 +135,7 @@ export class ShortcutInfoCommand extends CommandHandler {
 
       // Add current target
       if (targetingService && activeShortcut) {
-        const currentTarget = targetingService.resolveTarget(activeShortcut.targetingMode);
+        const currentTarget = targetingService.resolveTarget(activeShortcut.targetingMode, activeShortcut.range);
         result.currentTarget = currentTarget;
       }
 
@@ -269,7 +269,7 @@ export class ShortcutInfoCommand extends CommandHandler {
 
     // Show current target resolution
     if (targetingService) {
-      const currentTarget = targetingService.resolveTarget(activeShortcut.targetingMode);
+      const currentTarget = targetingService.resolveTarget(activeShortcut.targetingMode, activeShortcut.range);
       lines.push('Current Target:');
       lines.push(`  Type           : ${currentTarget.type}`);
 

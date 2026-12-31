@@ -8,6 +8,7 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -140,6 +141,7 @@ export class PositionFlashEffect extends ScrawlEffectHandler<PositionFlashOption
         },
         scene
       );
+      this.flashMesh.renderingGroupId = RENDERING_GROUPS.WORLD;
 
       // Position mesh at midpoint between start and target
       const midPoint = Vector3.Lerp(startPos, targetPos, 0.5);

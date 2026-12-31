@@ -7,8 +7,10 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
+  Material,
   ShaderMaterial,
   Mesh,
   PlaneBuilder,
@@ -101,6 +103,7 @@ export class CircleMarkerEffect extends ScrawlEffectHandler<CircleMarkerOptions>
         { size: 2, sideOrientation: Mesh.DOUBLESIDE },
         scene
       );
+      this.mesh.renderingGroupId = RENDERING_GROUPS.WORLD;
 
       // Position the mesh (slightly above ground)
       this.mesh.position = new Vector3(position.x, position.y + 0.05, position.z);
@@ -165,9 +168,9 @@ export class CircleMarkerEffect extends ScrawlEffectHandler<CircleMarkerOptions>
 
       // Configure material for transparency
       this.material.backFaceCulling = false;
-      this.material.transparencyMode = 1; // ALPHATEST
-      this.material.needAlphaBlending = () => false;
-      this.material.needAlphaTesting = () => true;
+      this.material.transparencyMode = Material.MATERIAL_ALPHABLEND;
+      this.material.needAlphaBlending = () => true;
+      this.material.disableDepthWrite = true;
 
       this.mesh.material = this.material;
 

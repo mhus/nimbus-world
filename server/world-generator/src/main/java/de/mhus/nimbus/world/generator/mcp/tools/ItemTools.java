@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.generator.mcp.tools;
 
+import de.mhus.nimbus.generated.scrawl.ScriptActionDefinition;
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
@@ -21,6 +22,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 @Slf4j
 public class ItemTools implements McpToolBean {
+
+    private static final Set<String> TARGETING_MODES = Set.of("ENTITY", "BLOCK", "BOTH", "GROUND", "ALL");
+
+    /** The client does not look further */
+    private static final double MAX_RANGE = 64;
 
     private final WItemService itemService;
 
@@ -350,6 +356,88 @@ public class ItemTools implements McpToolBean {
                 "itemId", item.getName(),
                 "worldId", item.getWorldId(),
                 "status", "updated");
+    }
+
+    @Tool(
+            name = "set_item_effect",
+            description =
+                    "Set the effect that all players nearby see when an item is used. Replaces an existing effect. Scripts of weapons: n:scrawl/weapon_beam.scrawl.json, weapon_slash, weapon_arrow, weapon_fireball, weapon_lightning, weapon_ground_circle, weapon_shockwave, weapon_heal.")
+    public Map<String, Object> setItemEffect(
+            @ToolParam(description = "World ID or region (e.g. '@region:earth616')") String worldId,
+            @ToolParam(description = "Item ID to change") String itemId,
+            @ToolParam(
+                            description =
+                                    "Asset path of the scrawl script, e.g. 'n:scrawl/weapon_beam.scrawl.json'. Blank removes the effect.",
+                            required = false)
+                    String scriptId,
+            @ToolParam(
+                            description = "Parameters of the script, e.g. {\"color\":\"#ff7a1a\",\"radius\":3}",
+                            required = false)
+                    Map<String, Object> scriptParameters,
+            @ToolParam(
+                            description = "What the item aims at: ENTITY, BLOCK, BOTH, GROUND or ALL (default)",
+                            required = false)
+                    String actionTargeting,
+            @ToolParam(
+                            description = "Range in blocks, also for the attack. Items without a range reach 5 blocks.",
+                            required = false)
+                    Double range,
+            @ToolParam(description = "No other shortcut can be used while the effect runs", required = false)
+                    Boolean exclusive) {
+        log.debug("MCP: Set item effect: worldId={}, itemId={}, scriptId={}", worldId, itemId, scriptId);
+
+        if (Strings.isBlank(worldId) || Strings.isBlank(itemId)) {
+            throw new McpToolException("worldId and itemId are required");
+        }
+        if (!Strings.isBlank(actionTargeting) && !TARGETING_MODES.contains(actionTargeting)) {
+            throw new McpToolException(
+                    "Invalid actionTargeting: " + actionTargeting + ", use one of " + TARGETING_MODES);
+        }
+        if (range != null && (range <= 0 || range > MAX_RANGE)) {
+            throw new McpToolException("range must be between 0 and " + MAX_RANGE);
+        }
+
+        var wid = WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
+        WItem item = itemService
+                .findByItemId(wid, itemId)
+                .orElseThrow(() -> new McpToolException("Item not found: " + itemId));
+        Item publicData = item.getPublicData();
+        if (publicData == null) {
+            throw new McpToolException("Item has no public data: " + itemId);
+        }
+
+        publicData.setOnUseEffect(
+                Strings.isBlank(scriptId)
+                        ? null
+                        : ScriptActionDefinition.builder()
+                                .scriptId(scriptId)
+                                .parameters(scriptParameters)
+                                .build());
+        if (!Strings.isBlank(actionTargeting)) {
+            publicData.setActionTargeting(actionTargeting);
+        }
+        if (exclusive != null) {
+            publicData.setExclusive(exclusive);
+        }
+        if (range != null) {
+            Map<String, String> parameters = new LinkedHashMap<>();
+            if (publicData.getParameters() != null) {
+                parameters.putAll(publicData.getParameters());
+            }
+            parameters.put("range", String.valueOf(range));
+            publicData.setParameters(parameters);
+        }
+        itemService.saveEntity(item);
+
+        return Map.of(
+                "itemId",
+                item.getName(),
+                "worldId",
+                item.getWorldId(),
+                "scriptId",
+                Strings.isBlank(scriptId) ? "" : scriptId,
+                "status",
+                "updated");
     }
 
     @Tool(

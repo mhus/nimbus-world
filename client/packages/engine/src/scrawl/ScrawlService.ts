@@ -1,7 +1,9 @@
 import { getLogger, ExceptionHandler, MessageType } from '@nimbus/shared';
 import type { ScrawlScript, ScrawlScriptLibrary, ScriptActionDefinition } from '@nimbus/shared';
 import type { AppContext } from '../AppContext';
+import { getSubjectEntityId, getSubjectPosition } from './EffectPositions';
 import { ScrawlEffectRegistry, ScrawlEffectFactory } from './ScrawlEffectFactory';
+import { ScrawlDebugger } from './ScrawlDebugger';
 import { ScrawlExecutor } from './ScrawlExecutor';
 import type { EffectDeps } from './ScrawlEffectHandler';
 import type { ScrawlExecContext } from './ScrawlExecContext';
@@ -21,6 +23,7 @@ import { ParticleWandFlashSteadyEffect } from './effects/ParticleWandFlashSteady
 import { PlaySoundLoopEffect } from './effects/PlaySoundLoopEffect';
 import { PlaySoundEffect } from './effects/PlaySoundEffect';
 import { PositionFlashEffect } from './effects/PositionFlashEffect';
+import { SlashEffect } from './effects/SlashEffect';
 
 const logger = getLogger('ScrawlService');
 
@@ -32,6 +35,10 @@ export class ScrawlService {
   private effectRegistry: ScrawlEffectRegistry;
   private effectFactory: ScrawlEffectFactory;
   private scriptLibrary: ScrawlScriptLibrary;
+  private readonly scripts = new Map<string, ScrawlScript>();
+  /** Set after a script was changed, the copy of the browser may be outdated */
+  private bypassBrowserCache = false;
+  private readonly scrawlDebugger = new ScrawlDebugger();
   private runningExecutors = new Map<string, ScrawlExecutor>();
   private executorIdCounter = 0;
 
@@ -126,6 +133,9 @@ export class ScrawlService {
     // Register PositionFlashEffect for texture-based lightning strikes
     this.effectRegistry.register('positionFlash', PositionFlashEffect);
 
+    // Register SlashEffect for the trail of a blade
+    this.effectRegistry.register('slash', SlashEffect);
+
     logger.debug('Built-in effects registered', {
       effects: [
         'log',
@@ -144,6 +154,7 @@ export class ScrawlService {
         'playSoundLoop',
         'playSound',
         'positionFlash',
+        'slash',
       ],
     });
   }
@@ -333,6 +344,7 @@ export class ScrawlService {
       // Generate executor ID
       const executorId = `executor_${this.executorIdCounter++}`;
       executor.setExecutorId(executorId); // Set executor ID for shortcut tracking
+      executor.setDebugger(this.scrawlDebugger);
       this.runningExecutors.set(executorId, executor);
 
       logger.debug(`Starting script execution: ${script.id}`, { executorId });
@@ -458,7 +470,7 @@ export class ScrawlService {
    * Create script library (simple in-memory implementation)
    */
   private createScriptLibrary(): ScrawlScriptLibrary {
-    const scripts = new Map<string, ScrawlScript>();
+    const scripts = this.scripts;
 
     return {
       get: (id: string) => scripts.get(id),
@@ -489,6 +501,7 @@ export class ScrawlService {
           // Fetch script from server
           const response = await fetch(scriptUrl, {
             credentials: 'include',
+            cache: this.bypassBrowserCache ? 'reload' : 'default',
           });
           if (!response.ok) {
             logger.error('Failed to load script from server', {
@@ -528,11 +541,27 @@ export class ScrawlService {
    * Register a script in the library (for testing/development)
    */
   registerScript(script: ScrawlScript): void {
-    const library = this.scriptLibrary as any;
-    if (library.scripts) {
-      library.scripts.set(script.id, script);
-    }
+    this.scripts.set(script.id, script);
     logger.debug(`Script registered: ${script.id}`);
+  }
+
+  /**
+   * Remove all scripts from the cache, the next start loads them from the server again
+   *
+   * @returns Number of removed scripts
+   */
+  clearScripts(): number {
+    const count = this.scripts.size;
+    this.scripts.clear();
+    this.bypassBrowserCache = true;
+    return count;
+  }
+
+  /**
+   * Get the debugger that records scripts and runs them step by step
+   */
+  getDebugger(): ScrawlDebugger {
+    return this.scrawlDebugger;
   }
 
   /**
@@ -632,13 +661,15 @@ export class ScrawlService {
       const chunkSize = this.appContext.worldInfo?.chunkSize || 16;
 
       // Get source and targets from vars
-      const vars = (context as any)?.vars || {};
+      // The parameters of the action win, as in executeAction()
+      const vars = { ...(context as any)?.vars, ...(action.parameters || {}) };
       const source = vars.source;
       const targets = vars.targets;
 
       // Add chunk for source position
-      if (source?.position) {
-        const pos = source.position;
+      const sourcePosition = getSubjectPosition(source);
+      if (sourcePosition) {
+        const pos = sourcePosition;
         const cx = Math.floor(pos.x / chunkSize);
         const cz = Math.floor(pos.z / chunkSize);
         chunks.push({ cx, cz });
@@ -647,8 +678,8 @@ export class ScrawlService {
       // Add chunks for target(s)
       if (targets) {
         for (const target of targets) {
-          if (target?.position) {
-            const pos = target.position;
+          const pos = getSubjectPosition(target);
+          if (pos) {
             const cx = Math.floor(pos.x / chunkSize);
             const cz = Math.floor(pos.z / chunkSize);
             // Avoid duplicates
@@ -676,7 +707,7 @@ export class ScrawlService {
         if (!obj) return obj;
 
         // Extract position from various possible properties
-        const pos = obj.currentPosition || obj.position || obj.block?.position;
+        const pos = getSubjectPosition(obj);
         if (pos) {
           return {
             position: {
@@ -684,7 +715,7 @@ export class ScrawlService {
               y: pos.y,
               z: pos.z,
             },
-            entityId: obj.entityId || obj.entity?.entityId || obj.id,
+            entityId: getSubjectEntityId(obj),
             blockTypeId: obj.blockTypeId || obj.block?.blockTypeId,
           };
         }

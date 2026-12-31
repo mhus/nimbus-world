@@ -22,12 +22,12 @@ export class ScrawlStartCommand extends CommandHandler {
     return 'Start a scrawl script by ID or inline JSON definition (scrawlStart <scriptId|json>)';
   }
 
-  async execute(args: any[]): Promise<void> {
+  async execute(args: any[]): Promise<string | undefined> {
     const { appContext } = this;
 
     if (!appContext.services.scrawl) {
       logger.error('ScrawlService not available');
-      return;
+      return undefined;
     }
 
     if (args.length === 0) {
@@ -36,7 +36,7 @@ export class ScrawlStartCommand extends CommandHandler {
       logger.debug('  scrawlStart my-script');
       logger.debug('  scrawlStart \'{"id":"test","root":{"kind":"Play","effectId":"test"}}\'');
       logger.debug('  scrawlStart({id:"test",root:{kind:"Play",effectId:"log",ctx:{message:"Hi"}}})');
-      return;
+      return undefined;
     }
 
     const scrawlService = appContext.services.scrawl;
@@ -68,8 +68,10 @@ export class ScrawlStartCommand extends CommandHandler {
       }
 
       logger.debug(`Script started with executor ID: ${executorId}`);
+      return executorId;
     } catch (error: any) {
       logger.error('Failed to start script', { error: error.message });
+      throw error;
     }
   }
 }

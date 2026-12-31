@@ -7,6 +7,8 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
+import { getBeamAlpha, pointOnPath, setBeamColor } from './BeamParticles';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -569,6 +571,7 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandCore', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -627,6 +630,7 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandOuter', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -681,6 +685,7 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandGlow', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -727,6 +732,7 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     if (!this.scene || this.beamPath.length === 0) return;
 
     const ps = new ParticleSystem('wandSparks', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.sourcePos!.clone();
 
@@ -769,6 +775,7 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     if (!this.scene) return;
 
     const ps = new ParticleSystem('wandImpact', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 
@@ -815,11 +822,13 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     fadeOutDuration: number,
     alpha: number
   ): void {
-    const path = this.beamPath;
     const startTime = this.now();
 
     ps.updateFunction = (particles: any) => {
       const elapsed = this.now() - startTime;
+      const path = this.beamPath;
+      if (path.length === 0) return;
+      const beamAlpha = getBeamAlpha(ps, path, particles.length);
       const duration = this.options.duration ?? 1.0;
 
       // Calculate fade
@@ -878,19 +887,15 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
           pathProgress = cycle > 1.0 ? 2.0 - cycle : cycle;
         }
 
-        const segmentIndex = Math.floor(pathProgress * (path.length - 1));
+        particle.position = pointOnPath(path, pathProgress);
 
-        if (segmentIndex >= 0 && segmentIndex < path.length) {
-          particle.position = path[segmentIndex].clone();
-
-          // Small random offset for thickness variation
-          const offset = (Math.random() - 0.5) * this.options.thickness! * 0.3;
-          particle.position.x += offset;
-          particle.position.z += offset;
-        }
+        // Small random offset for thickness variation
+        const offset = (Math.random() - 0.5) * this.options.thickness! * 0.3;
+        particle.position.x += offset;
+        particle.position.z += offset;
 
         // Apply fade, animation, and alpha
-        particle.color.a = color.a * intensity * alpha * fadeMultiplier * animMultiplier;
+        setBeamColor(particle.color, color, intensity * alpha * fadeMultiplier * animMultiplier * beamAlpha);
 
         if (!particle._pathProgress && animationMode === 'continuous') {
           particle._pathProgress = pathProgress;
@@ -923,6 +928,7 @@ export class ParticleWandFlashEffect extends ScrawlEffectHandler<ParticleWandFla
     if (!this.scene) return;
 
     const ps = new ParticleSystem('wandSourceGlow', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 

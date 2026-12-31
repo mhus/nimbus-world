@@ -3,6 +3,7 @@
  * Commands for managing and controlling scrawl scripts
  */
 
+export { ScrawlDebugCommand } from './ScrawlDebugCommand';
 export { ScrawlListCommand } from './ScrawlListCommand';
 export { ScrawlStartCommand } from './ScrawlStartCommand';
 export { ScrawlActionCommand } from './ScrawlActionCommand';

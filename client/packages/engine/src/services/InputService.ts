@@ -233,7 +233,7 @@ export class InputService {
       );
 
       // Resolve current target using shortcut's targeting mode
-      const currentTarget = targetingService.resolveTarget(shortcut.targetingMode);
+      const currentTarget = targetingService.resolveTarget(shortcut.targetingMode, shortcut.range);
 
       if (currentTarget.type !== 'none') {
         // Create serializable targeting context

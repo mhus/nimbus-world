@@ -7,6 +7,7 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Mesh,
@@ -39,7 +40,7 @@ export interface ProjectileOptions {
   projectileRadius: number;
 
   /** Texture path for the projectile */
-  projectileTexture: string;
+  projectileTexture?: string;
 
   /** Flight speed in units per second */
   speed: number;
@@ -49,6 +50,9 @@ export interface ProjectileOptions {
 
   /** Color tint (optional, default white) */
   color?: string;
+
+  /** The projectile glows in its color, light has no influence (default: false) */
+  glow?: boolean;
 
   /** Shape: 'projectile' (tapered cylinder, default) or 'bullet' (sphere) */
   shape?: 'projectile' | 'bullet';
@@ -84,6 +88,7 @@ export class ProjectileEffect extends ScrawlEffectHandler<ProjectileOptions> {
   private distance: number = 0;
   private animationHandle: number | null = null;
   private rotationAngle: number = 0;
+  private onArrival: (() => void) | null = null;
 
   async execute(ctx: ScrawlExecContext): Promise<void> {
     const scene = ctx.appContext.services.engine?.getScene();
@@ -136,7 +141,7 @@ export class ProjectileEffect extends ScrawlEffectHandler<ProjectileOptions> {
 
       // Load texture
       const networkService = ctx.appContext.services.network;
-      if (networkService) {
+      if (networkService && this.options.projectileTexture) {
         const textureUrl = networkService.getAssetUrl(this.options.projectileTexture);
         const texture = new Texture(textureUrl, scene);
         texture.hasAlpha = true;
@@ -147,12 +152,21 @@ export class ProjectileEffect extends ScrawlEffectHandler<ProjectileOptions> {
       if (this.options.color) {
         this.material.diffuseColor = this.parseColor(this.options.color);
       }
+      if (this.options.glow) {
+        this.material.emissiveColor = this.parseColor(this.options.color ?? '#ffffff');
+        this.material.disableLighting = true;
+      }
 
       this.mesh.material = this.material;
 
       // Start animation
       this.startTime = this.now();
+      const arrival = new Promise<void>((resolve) => {
+        this.onArrival = resolve;
+      });
       this.animate();
+      // The next step of a sequence starts when the projectile arrives, e.g. an explosion
+      await arrival;
     } catch (error) {
       logger.error('Failed to create projectile', { error });
       this.cleanup();
@@ -177,6 +191,7 @@ export class ProjectileEffect extends ScrawlEffectHandler<ProjectileOptions> {
       },
       scene
     );
+    cylinder.renderingGroupId = RENDERING_GROUPS.WORLD;
 
     // Rotate cylinder to align with forward direction (Y-axis to Z-axis)
     cylinder.rotation.x = Math.PI / 2;
@@ -196,6 +211,7 @@ export class ProjectileEffect extends ScrawlEffectHandler<ProjectileOptions> {
       },
       scene
     );
+    sphere.renderingGroupId = RENDERING_GROUPS.WORLD;
 
     return sphere;
   }
@@ -278,6 +294,9 @@ export class ProjectileEffect extends ScrawlEffectHandler<ProjectileOptions> {
   }
 
   private cleanup() {
+    this.onArrival?.();
+    this.onArrival = null;
+
     if (this.animationHandle !== null) {
       cancelAnimationFrame(this.animationHandle);
       this.animationHandle = null;

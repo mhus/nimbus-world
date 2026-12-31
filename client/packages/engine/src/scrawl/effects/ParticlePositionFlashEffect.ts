@@ -7,6 +7,7 @@
 
 import { getLogger } from '@nimbus/shared';
 import { ScrawlEffectHandler } from '../ScrawlEffectHandler';
+import { RENDERING_GROUPS } from '../../config/renderingGroups';
 import type { ScrawlExecContext } from '../ScrawlExecContext';
 import {
   Vector3,
@@ -417,6 +418,7 @@ export class ParticlePositionFlashEffect extends ScrawlEffectHandler<ParticlePos
     if (!this.scene || this.lightningPath.length === 0) return;
 
     const ps = new ParticleSystem('mainBolt', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
 
     // Emit along path
@@ -505,6 +507,7 @@ export class ParticlePositionFlashEffect extends ScrawlEffectHandler<ParticlePos
     if (!this.scene) return;
 
     const ps = new ParticleSystem('branch', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = startPoint.clone();
 
@@ -544,6 +547,7 @@ export class ParticlePositionFlashEffect extends ScrawlEffectHandler<ParticlePos
     if (!this.scene || this.lightningPath.length === 0) return;
 
     const ps = new ParticleSystem('glow', Math.floor(particleCount * 0.5), this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.lightningPath[0].clone();
 
@@ -615,6 +619,7 @@ export class ParticlePositionFlashEffect extends ScrawlEffectHandler<ParticlePos
     if (!this.scene) return;
 
     const ps = new ParticleSystem('impact', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = position.clone();
 
@@ -661,6 +666,7 @@ export class ParticlePositionFlashEffect extends ScrawlEffectHandler<ParticlePos
     if (!this.scene || this.lightningPath.length === 0) return;
 
     const ps = new ParticleSystem('afterglow', particleCount, this.scene);
+    ps.renderingGroupId = RENDERING_GROUPS.WORLD;
     ps.particleTexture = this.particleTexture;
     ps.emitter = this.lightningPath[0].clone();
 

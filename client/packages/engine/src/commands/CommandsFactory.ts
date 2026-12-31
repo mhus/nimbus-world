@@ -134,7 +134,7 @@ import {
     PrecipitationStopCommand, PrecipitationTypeCommand
 } from "./precipitation";
 import {
-    ScrawlActionCommand,
+    ScrawlActionCommand, ScrawlDebugCommand,
     ScrawlListCommand, ScrawlPauseCommand, ScrawlResumeCommand,
     ScrawlScriptCommand,
     ScrawlSelectedActionCommand,
@@ -351,6 +351,7 @@ export class CommandsFactory {
         commandService.registerHandler(new ScrawlScriptCommand(appContext));
         commandService.registerHandler(new ScrawlSelectedActionCommand(appContext));
         commandService.registerHandler(new ScrawlStopCommand(appContext));
+        commandService.registerHandler(new ScrawlDebugCommand(appContext));
 
         // Register stack modifier commands
         commandService.registerHandler(new SetStackModifierCommand(appContext));
