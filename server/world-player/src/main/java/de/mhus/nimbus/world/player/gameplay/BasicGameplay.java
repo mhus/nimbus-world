@@ -516,6 +516,15 @@ public class BasicGameplay implements Gameplay {
         return item.getServer().get("action");
     }
 
+    @Override
+    public String resolveShortcutItemId(PlayerSession session, String shortcutKey) {
+        var character = session.getPlayer() != null ? session.getPlayer().character() : null;
+        var playerInfo = character != null ? character.getPublicData() : null;
+        if (playerInfo == null || playerInfo.getShortcuts() == null) return null;
+        var shortcutDef = playerInfo.getShortcuts().get(shortcutKey);
+        return shortcutDef != null ? shortcutDef.getItemId() : null;
+    }
+
     /**
      * Resolve item action from backpack interaction params.
      * The itemId is passed in params.itemId instead of via shortcut definition.

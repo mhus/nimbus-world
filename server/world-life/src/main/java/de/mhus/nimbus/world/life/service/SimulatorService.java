@@ -18,6 +18,7 @@ import de.mhus.nimbus.world.shared.gameplay.BaseEffectProcessor;
 import de.mhus.nimbus.world.shared.gameplay.CombatConstants;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
+import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -875,6 +876,16 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         Map<String, SimulationState> worldStates = worldSimulationStates.get(worldId);
         if (worldStates == null) return null;
         return worldStates.get(entityId);
+    }
+
+    /** Living entities that are hit by an attack on the area, at the place where they are now */
+    public List<SimulationState> findSimulationStatesInArea(WorldId worldId, Vector3 center, double radius) {
+        Map<String, SimulationState> worldStates = worldSimulationStates.get(worldId);
+        if (worldStates == null) return List.of();
+        return worldStates.values().stream()
+                .filter(state -> state.getLifecycleState() == SimulationState.LifecycleState.ALIVE)
+                .filter(state -> WeaponUtil.isInArea(center, radius, getCurrentEntityPosition(state)))
+                .toList();
     }
 
     public Map<String, SimulationState> getSimulationStates(WorldId worldId) {

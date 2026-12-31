@@ -432,6 +432,7 @@ public class AdventureGameplay extends BasicGameplay {
      * Resolve the itemId from a shortcut key using cached data.
      * For backpack mode (shortcutKey='backpack'), pass params containing the itemId.
      */
+    @Override
     public String resolveShortcutItemId(PlayerSession session, String shortcutKey) {
         return resolveShortcutItemId(session, shortcutKey, null);
     }

@@ -156,6 +156,38 @@ public class VitalDeltaPublisher {
     }
 
     /**
+     * Publish an attack on everything in an area. The receivers know the positions, they look for the targets.
+     *
+     * @param attack   Attack with center and radius, without a target
+     * @param players  Whether players are attacked
+     * @param entities Whether NPCs are attacked
+     */
+    public void publishAreaAttack(VitalDeltaBroadcastMessage attack, boolean players, boolean entities) {
+        try {
+            String json = objectMapper.writeValueAsString(attack.toBuilder()
+                    .type(VitalDeltaBroadcastMessage.TYPE_AREA_ATTACK)
+                    .targetEntityId(null)
+                    .build());
+            if (players) redisMessaging.publish(attack.getWorldId(), CHANNEL_PLAYER, json);
+            if (entities) redisMessaging.publish(attack.getWorldId(), CHANNEL_ENTITY, json);
+
+            log.debug(
+                    "Published area attack: {} -> {} radius {} [players={}, entities={}]",
+                    attack.getSourceEntityId(),
+                    attack.getCenter(),
+                    attack.getRadius(),
+                    players,
+                    entities);
+        } catch (Exception e) {
+            log.error(
+                    "Failed to publish area attack of {} in world {}",
+                    attack.getSourceEntityId(),
+                    attack.getWorldId(),
+                    e);
+        }
+    }
+
+    /**
      * Publish attack result back to the attacker (hit or miss).
      * Sent to the player channel so world-player can show feedback.
      *

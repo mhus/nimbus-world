@@ -315,7 +315,12 @@ export class ShortcutService {
         }
       } else {
         // No block/entity target - send simple interaction so server can still process
-        networkService.sendSimpleInteraction('click', shortcutKey);
+        // (a ranged weapon with an area hits what is around the aimed block)
+        networkService.sendSimpleInteraction(
+          'click',
+          shortcutKey,
+          rangedTarget.type === 'block' ? { targetPosition: rangedTarget.position } : undefined
+        );
       }
 
       // Emit PlayerService event with VISUAL target (always fires)

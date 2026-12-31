@@ -91,6 +91,11 @@ public class VitalDeltaBroadcastListener {
         try {
             VitalDeltaBroadcastMessage delta = objectMapper.readValue(message, VitalDeltaBroadcastMessage.class);
 
+            if (VitalDeltaBroadcastMessage.TYPE_AREA_ATTACK.equals(delta.getType())) {
+                handleAreaAttack(worldId, delta);
+                return;
+            }
+
             if (delta.getTargetEntityId() == null) {
                 log.warn("Invalid vital delta message for world {}: missing targetEntityId", worldId);
                 return;
@@ -127,6 +132,24 @@ public class VitalDeltaBroadcastListener {
 
         } catch (Exception e) {
             log.error("Failed to handle vital delta for world {}: {}", worldId, e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Handle an attack on an area: every entity in it is attacked, each one defends itself.
+     */
+    private void handleAreaAttack(WorldId worldId, VitalDeltaBroadcastMessage msg) {
+        for (SimulationState state :
+                simulatorService.findSimulationStatesInArea(worldId, msg.getCenter(), msg.getRadius())) {
+            if (state.getCombatData() == null) continue;
+            handleAttack(
+                    worldId,
+                    state,
+                    state.getCombatData(),
+                    msg.toBuilder()
+                            .type(VitalDeltaBroadcastMessage.TYPE_ATTACK)
+                            .targetEntityId(state.getEntity().getName())
+                            .build());
         }
     }
 

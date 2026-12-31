@@ -14,6 +14,7 @@ import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EffectTriggerPublisher;
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.session.WSessionPosition;
 import de.mhus.nimbus.world.shared.session.WSessionService;
@@ -268,6 +269,28 @@ public class CombatBehaviorHandler {
         double critChance = getEffective(combatData, "critChance");
         double critMult = getEffective(combatData, "critMultiplier");
         String weaponItemId = combatData.getWeaponItemId();
+
+        double areaRadius = WeaponUtil.getAreaRadius(state.getWeapon());
+        if (areaRadius > 0) {
+            // NPCs do not hurt each other
+            vitalDeltaPublisher.publishAreaAttack(
+                    VitalDeltaBroadcastMessage.builder()
+                            .worldId(worldId.getId())
+                            .sourceEntityId(entity.getName())
+                            .center(attackerPos)
+                            .radius(areaRadius)
+                            .physicalDamage(physDmg)
+                            .physicalAccuracy(physAcc)
+                            .magicalDamage(magDmg)
+                            .magicalAccuracy(magAcc)
+                            .critChance(critChance)
+                            .critMultiplier(critMult)
+                            .weaponItemId(weaponItemId)
+                            .build(),
+                    true,
+                    false);
+            return;
+        }
 
         vitalDeltaPublisher.publishAttack(
                 worldId.getId(),

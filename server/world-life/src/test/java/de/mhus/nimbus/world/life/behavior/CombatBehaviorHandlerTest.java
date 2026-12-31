@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -114,6 +115,23 @@ class CombatBehaviorHandlerTest {
                                 "mage", state.getEntity().getPosition())),
                         any(),
                         any());
+    }
+
+    @Test
+    void areaWeapon_attacksOnlyPlayersAroundTheTarget() {
+        WItem weapon = weapon("ranged");
+        weapon.setServer(Map.of("rangeType", "ranged", "area_radius", "3"));
+        state.setWeapon(weapon);
+
+        handler.generateCombatPathway(state.getEntity(), state, 1000, WORLD, 0);
+
+        verify(vitalDeltaPublisher)
+                .publishAreaAttack(
+                        argThat(attack -> attack.getRadius() == 3
+                                && attack.getCenter().getX() == 10
+                                && "mage".equals(attack.getSourceEntityId())),
+                        eq(true),
+                        eq(false));
     }
 
     @Test

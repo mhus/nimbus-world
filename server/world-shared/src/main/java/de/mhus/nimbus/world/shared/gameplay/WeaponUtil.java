@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
+import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
 import lombok.experimental.UtilityClass;
@@ -15,6 +16,11 @@ public class WeaponUtil {
     /** Reach of a hand in blocks, the client uses the same value */
     public static final double DEFAULT_RANGE = 5.0;
 
+    private static final double MAX_AREA_RADIUS = 16.0;
+
+    /** An area hits the whole body, not only the feet */
+    private static final double BODY_HEIGHT = 1.8;
+
     /** Whether the weapon is made for a distance (server property rangeType) */
     public static boolean isRanged(WItem weapon) {
         return weapon != null
@@ -28,5 +34,20 @@ public class WeaponUtil {
         Map<String, String> parameters = weapon.getPublicData().getParameters();
         double range = parameters == null ? 0 : NumberUtils.toDouble(parameters.get("range"), 0);
         return range > 0 ? range : DEFAULT_RANGE;
+    }
+
+    /** Radius in blocks around the hit point in which everything is hit (server property area_radius), 0 = one target */
+    public static double getAreaRadius(WItem weapon) {
+        if (weapon == null || weapon.getServer() == null) return 0;
+        return Math.clamp(NumberUtils.toDouble(weapon.getServer().get("area_radius"), 0), 0, MAX_AREA_RADIUS);
+    }
+
+    /** Whether somebody who stands at the position is hit by an attack on the area */
+    public static boolean isInArea(Vector3 center, double radius, Vector3 position) {
+        if (center == null || position == null) return false;
+        double dx = position.getX() - center.getX();
+        double dz = position.getZ() - center.getZ();
+        double dy = Math.clamp(center.getY(), position.getY(), position.getY() + BODY_HEIGHT) - center.getY();
+        return dx * dx + dy * dy + dz * dz <= radius * radius;
     }
 }

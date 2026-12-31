@@ -116,6 +116,13 @@ public interface Gameplay {
     void onItemInteraction(PlayerSession session, String itemId, JsonNode params);
 
     /**
+     * Item that is used by a shortcut, also the one that is worn in a hand.
+     *
+     * @return null if the shortcut does not use an item
+     */
+    String resolveShortcutItemId(PlayerSession session, String shortcutKey);
+
+    /**
      * Session owner performs fall, underwater, ...
      *
      * @param session

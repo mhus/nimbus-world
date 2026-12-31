@@ -159,22 +159,9 @@ public class GameplayService implements SessionAuthenticatedConsumer {
             String itemId = shortcutKey;
             // Resolve shortcut key to actual itemId (unless it's a backpack direct reference)
             if (!"backpack".equals(shortcutKey)) {
-                var character =
-                        session.getPlayer() != null ? session.getPlayer().character() : null;
-                var playerInfo = character != null ? character.getPublicData() : null;
-                if (playerInfo != null && playerInfo.getShortcuts() != null) {
-                    var shortcutDef = playerInfo.getShortcuts().get(shortcutKey);
-                    if (shortcutDef != null && shortcutDef.getItemId() != null) {
-                        itemId = shortcutDef.getItemId();
-                    } else {
-                        log.warn(
-                                "No shortcut definition found for key '{}' in session {}",
-                                shortcutKey,
-                                session.getSessionId());
-                        return;
-                    }
-                } else {
-                    log.warn("No shortcuts available for session {}", session.getSessionId());
+                itemId = gameplay.resolveShortcutItemId(session, shortcutKey);
+                if (itemId == null) {
+                    log.debug("Shortcut '{}' uses no item in session {}", shortcutKey, session.getSessionId());
                     return;
                 }
             }

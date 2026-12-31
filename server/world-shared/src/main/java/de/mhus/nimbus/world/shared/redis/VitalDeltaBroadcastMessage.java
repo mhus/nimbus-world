@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.redis;
 
+import de.mhus.nimbus.generated.types.Vector3;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -18,16 +19,18 @@ import lombok.NoArgsConstructor;
  * Message types:
  * - "DELTA": Direct vital modification (heal, DoT). Uses vitalType + delta.
  * - "ATTACK": Attack broadcast. Receiver calculates damage using own defense stats.
+ * - "AREA_ATTACK": Attack on everything in a sphere. The receiver looks for the targets and resolves an ATTACK for each.
  * - "REVIVE": Revive a dead player. Receiver exits death state.
  */
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class VitalDeltaBroadcastMessage {
 
     public static final String TYPE_DELTA = "DELTA";
     public static final String TYPE_ATTACK = "ATTACK";
+    public static final String TYPE_AREA_ATTACK = "AREA_ATTACK";
     public static final String TYPE_ATTACK_RESULT = "ATTACK_RESULT";
     public static final String TYPE_PROXIMITY = "PROXIMITY";
     public static final String TYPE_REVIVE = "REVIVE";
@@ -76,6 +79,14 @@ public class VitalDeltaBroadcastMessage {
 
     /** Weapon item ID used for the attack (for special weapon checks, e.g. silver, boss-only) */
     private String weaponItemId;
+
+    // --- AREA_ATTACK fields, there is no targetEntityId ---
+
+    /** Center of the attacked area */
+    private Vector3 center;
+
+    /** Radius of the attacked area in blocks */
+    private double radius;
 
     // --- Sound fields (optional, used to relay positional sound via ATTACK_RESULT) ---
 

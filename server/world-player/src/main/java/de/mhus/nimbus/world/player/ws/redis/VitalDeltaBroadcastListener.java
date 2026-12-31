@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.SessionManager;
 import de.mhus.nimbus.world.shared.gameplay.VitalType;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
+import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import jakarta.annotation.PostConstruct;
@@ -43,6 +44,11 @@ public class VitalDeltaBroadcastListener {
     private void handleVitalDelta(String topic, String message) {
         try {
             VitalDeltaBroadcastMessage msg = objectMapper.readValue(message, VitalDeltaBroadcastMessage.class);
+
+            if (VitalDeltaBroadcastMessage.TYPE_AREA_ATTACK.equals(msg.getType())) {
+                handleAreaAttack(msg);
+                return;
+            }
 
             if (msg.getTargetEntityId() == null) {
                 log.warn("Invalid vital delta message: missing targetEntityId");
@@ -84,6 +90,28 @@ public class VitalDeltaBroadcastListener {
 
         } catch (Exception e) {
             log.error("Failed to handle vital delta from topic {}: {}", topic, e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Handle an attack on an area: every player in it is attacked except the attacker.
+     * The game mode is checked for each of them.
+     */
+    private void handleAreaAttack(VitalDeltaBroadcastMessage msg) {
+        for (PlayerSession session : sessionManager.getAllSessions().values()) {
+            if (session.getEntityId() == null || session.getEntityId().equals(msg.getSourceEntityId())) continue;
+            if (session.getWorldId() == null || !session.getWorldId().getId().equals(msg.getWorldId())) continue;
+            if (!WeaponUtil.isInArea(msg.getCenter(), msg.getRadius(), session.getLastPosition())) continue;
+            if (!(session.getGameplayData() instanceof AdventureData data) || data.getDeathTimestamp() > 0) continue;
+            if (!(session.getGameplay() instanceof AdventureGameplay adventureGameplay)) continue;
+
+            adventureGameplay.handleIncomingAttack(
+                    session,
+                    data,
+                    msg.toBuilder()
+                            .type(VitalDeltaBroadcastMessage.TYPE_ATTACK)
+                            .targetEntityId(session.getEntityId())
+                            .build());
         }
     }
 
