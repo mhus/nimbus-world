@@ -25,4 +25,10 @@ public record ModelBlockRequest(
         @ToolParam(description = "Upper side of a slab or trapdoor, 0-1, default 1", required = false)
         Double high,
 
-        @ToolParam(required = false) String group) {}
+        @ToolParam(required = false) String group,
+
+        @ToolParam(
+                description =
+                        "Do not take over the server info, title and other metadata of the block that is replaced, e.g. a teleport or a reward (default false)",
+                required = false)
+        Boolean dropInfo) {}

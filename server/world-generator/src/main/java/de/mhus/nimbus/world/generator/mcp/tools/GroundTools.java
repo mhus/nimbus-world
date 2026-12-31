@@ -70,7 +70,7 @@ public class GroundTools implements McpToolBean {
     @Tool(
             name = "ground_edit_blocks",
             description =
-                    "Draft changes of single blocks of the ground, e.g. to level a site. Holes next to removed blocks are closed, since only the surface of the ground is stored. Editors see it at once, use draft_commit or draft_discard with the returned layer. A commit can be undone with ground_undo.")
+                    "Draft changes of single blocks of the ground, e.g. to level a site. Holes next to removed blocks are closed, since only the surface of the ground is stored. Editors see it at once, use draft_commit or draft_discard with the returned layer. A commit can be undone with ground_undo. A replaced block passes its server info on to the new one, infoKept tells how many did.")
     public GroundEditService.EditResult editBlocks(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Blocks to set or replace", required = false) List<ModelBlockRequest> set,

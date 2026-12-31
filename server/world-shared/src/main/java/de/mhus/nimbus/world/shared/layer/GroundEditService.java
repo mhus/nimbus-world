@@ -45,9 +45,10 @@ public class GroundEditService {
 
     /**
      * @param drafted blocks in the draft, includes those that close holes next to removed ones
-     * @param noBlock positions to remove that had no block
+     * @param noBlock  positions to remove that had no block
+     * @param infoKept replaced blocks whose metadata was taken over, e.g. server info or the title
      */
-    public record EditResult(String layer, int epoch, int drafted, int removed, int noBlock) {}
+    public record EditResult(String layer, int epoch, int drafted, int removed, int noBlock, int infoKept) {}
 
     /**
      * A place the path leads over.
@@ -204,18 +205,23 @@ public class GroundEditService {
         ModelEditService.requireDistinct(set, remove);
 
         GroundTerrain terrain = terrain(layer, draftEpoch);
+        int infoKept = 0;
         for (BlockPlacement placement : set) {
-            terrain.set(
-                    ModelEditService.toVector(placement.position()),
-                    LayerBlock.builder()
-                            .block(ModelEditService.toBlock(placement))
-                            .group(StringUtils.trimToNull(placement.group()))
-                            .build());
+            Vector3Int position = ModelEditService.toVector(placement.position());
+            LayerBlock block = LayerBlock.builder()
+                    .block(ModelEditService.toBlock(placement))
+                    .group(StringUtils.trimToNull(placement.group()))
+                    .build();
+            if (!placement.dropInfo() && ModelEditService.takeOverInfo(terrain.block(position), block)) {
+                infoKept++;
+            }
+            terrain.set(position, block);
         }
         int removed =
                 terrain.remove(remove.stream().map(ModelEditService::toVector).toList());
         draftService.write(layer, draftEpoch, null, terrain.changes());
-        return new EditResult(layer.getName(), draftEpoch, terrain.changes().size(), removed, remove.size() - removed);
+        return new EditResult(
+                layer.getName(), draftEpoch, terrain.changes().size(), removed, remove.size() - removed, infoKept);
     }
 
     /**

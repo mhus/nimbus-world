@@ -201,7 +201,7 @@ public class ModelTools implements McpToolBean {
     @Tool(
             name = "model_edit_blocks",
             description =
-                    "Draft changes of single blocks of a model or draft in world coordinates. Editors see them at once, draft_commit makes them permanent. The prefab itself is not changed.")
+                    "Draft changes of single blocks of a model or draft in world coordinates. Editors see them at once, draft_commit makes them permanent. The prefab itself is not changed. A replaced block passes its server info on to the new one, infoKept tells how many did.")
     public ModelEditService.EditResult editBlocks(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = LAYER) String layerName,
@@ -265,7 +265,8 @@ public class ModelTools implements McpToolBean {
                 block.pitch(),
                 block.yaw(),
                 block.group(),
-                toExtent(block.low(), block.high()));
+                toExtent(block.low(), block.high()),
+                Boolean.TRUE.equals(block.dropInfo()));
     }
 
     private static ModelDrawService.Shape toShape(ShapeRequest request) {

@@ -105,6 +105,11 @@ class GroundTerrain implements PathFinder.Terrain {
         return column(x, z).lastEntry().getValue();
     }
 
+    /** The block of this layer at the position, with drafts, null if there is none. */
+    LayerBlock block(Vector3Int position) {
+        return column(position.getX(), position.getZ()).get(position.getY());
+    }
+
     /** Replace the ground of a column, so that its highest block is at y. */
     void level(int x, int y, int z, LayerBlock surface) {
         NavigableMap<Integer, LayerBlock> column = column(x, z);

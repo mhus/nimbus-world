@@ -677,7 +677,12 @@ public class WSessionService {
             ops.delete(key, "modelName");
         }
 
-        ops.put(key, "selectedGroup", String.valueOf(editState.getSelectedGroup()));
+        if (editState.getSelectedGroup() != null
+                && !editState.getSelectedGroup().isBlank()) {
+            ops.put(key, "selectedGroup", editState.getSelectedGroup());
+        } else {
+            ops.delete(key, "selectedGroup");
+        }
 
         if (editState.getLastUpdated() != null) {
             ops.put(key, "lastUpdated", editState.getLastUpdated().toString());

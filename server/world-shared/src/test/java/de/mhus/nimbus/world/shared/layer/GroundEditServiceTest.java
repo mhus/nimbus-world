@@ -12,6 +12,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
+import de.mhus.nimbus.generated.types.BlockMetadata;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.world.shared.layer.GroundEditService.PathPoint;
@@ -145,6 +146,38 @@ class GroundEditServiceTest {
         verify(draftService, org.mockito.Mockito.times(2)).write(any(), eq(0), isNull(), drafted.capture());
         assertThat(byPosition(drafted.getValue()))
                 .isEqualTo(Map.of(vector(4, 63, 5), "n:0", vector(4, 62, 5), "grass"));
+    }
+
+    @Test
+    void replacedBlockKeepsItsServerInfo() {
+        LayerBlock portal = block(5, 61, 5, "old");
+        portal.getBlock()
+                .setMetadata(BlockMetadata.builder()
+                        .server(Map.of("action", "teleport"))
+                        .client(Map.of("confirm", "Go"))
+                        .build());
+        chunk("ground", List.of(portal, block(6, 61, 5, "grass")));
+
+        var result =
+                service.editBlocks(WORLD, null, null, List.of(placement(5, false), placement(6, false)), List.of());
+
+        assertThat(result.infoKept()).isEqualTo(1);
+        verify(draftService).write(any(), eq(0), isNull(), drafted.capture());
+        LayerBlock changed = drafted.getValue().stream()
+                .filter(block -> block.getBlock().getPosition().equals(vector(5, 61, 5)))
+                .findFirst()
+                .orElseThrow();
+        assertThat(changed.getBlock().getBlockTypeId()).isEqualTo("new");
+        assertThat(changed.getBlock().getMetadata()).isEqualTo(portal.getBlock().getMetadata());
+
+        assertThat(service.editBlocks(WORLD, null, null, List.of(placement(5, true)), List.of())
+                        .infoKept())
+                .isZero();
+    }
+
+    private static ModelEditService.BlockPlacement placement(int x, boolean dropInfo) {
+        return new ModelEditService.BlockPlacement(
+                new BlockPosition(x, 61, 5), "new", null, null, null, null, dropInfo);
     }
 
     @Test

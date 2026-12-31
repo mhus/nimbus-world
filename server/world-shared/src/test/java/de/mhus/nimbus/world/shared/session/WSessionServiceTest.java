@@ -56,6 +56,24 @@ class WSessionServiceTest {
     }
 
     @Test
+    void noSelectedGroupIsNotStoredAsText() {
+        StringRedisTemplate template = Mockito.mock(StringRedisTemplate.class);
+        @SuppressWarnings("unchecked")
+        HashOperations<String, Object, Object> hashOps = Mockito.mock(HashOperations.class);
+        Mockito.doReturn(hashOps).when(template).opsForHash();
+        WSessionService svc = new WSessionService(template, Mockito.mock(WorldSettings.class), new EngineMapper());
+
+        svc.updateEditState("s", EditState.builder().selectedLayer("ground").build());
+
+        Mockito.verify(hashOps).delete(anyString(), Mockito.eq("selectedGroup"));
+        Mockito.verify(hashOps, Mockito.never()).put(anyString(), Mockito.eq("selectedGroup"), Mockito.any());
+
+        svc.updateEditState("s", EditState.builder().selectedGroup("tree").build());
+
+        Mockito.verify(hashOps).put(anyString(), Mockito.eq("selectedGroup"), Mockito.eq("tree"));
+    }
+
+    @Test
     void cleanupExpiredRemovesOnlyExpired() {
         StringRedisTemplate template = Mockito.mock(StringRedisTemplate.class);
         WorldSettings props = Mockito.mock(WorldSettings.class);

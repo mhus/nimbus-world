@@ -137,7 +137,7 @@ public class EditorController extends BaseEditorController {
                 state.setMountZ(request.mountZ);
             }
             if (request.selectedGroup != null) {
-                state.setSelectedGroup(request.selectedGroup);
+                state.setSelectedGroup(request.selectedGroup.isBlank() ? null : request.selectedGroup);
             }
         });
 

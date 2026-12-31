@@ -294,6 +294,37 @@ class ModelEditServiceTest {
     }
 
     @Test
+    void replacedBlockKeepsItsServerInfo() {
+        LayerBlock door = block(1, 1, 1, "wall");
+        door.getBlock()
+                .setMetadata(de.mhus.nimbus.generated.types.BlockMetadata.builder()
+                        .server(Map.of("action", "door"))
+                        .build());
+        draft("hut", door, block(2, 1, 1, "wall"));
+        var position = new BlockPosition(1, 1, 1);
+
+        var kept = service.editBlocks(
+                WORLD,
+                LAYER,
+                "hut",
+                false,
+                List.of(new BlockPlacement(position, "n:stairs", null, null, null)),
+                List.of(),
+                0);
+        var dropped = service.editBlocks(
+                WORLD,
+                LAYER,
+                "hut",
+                false,
+                List.of(new BlockPlacement(position, "n:stairs", null, null, null, null, true)),
+                List.of(),
+                0);
+
+        assertThat(kept.infoKept()).isEqualTo(1);
+        assertThat(dropped.infoKept()).isZero();
+    }
+
+    @Test
     void draftsANewModelFromSingleBlocks() {
         var state = service.editBlocks(
                         WORLD,
@@ -444,7 +475,13 @@ class ModelEditServiceTest {
     @Test
     void anExtentMovesTheCornersOfASlab() {
         Block slab = ModelEditService.toBlock(new BlockPlacement(
-                new BlockPosition(1, 2, 3), "n:slab", null, null, null, new ModelEditService.VerticalExtent(0.5, 1)));
+                new BlockPosition(1, 2, 3),
+                "n:slab",
+                null,
+                null,
+                null,
+                new ModelEditService.VerticalExtent(0.5, 1),
+                false));
 
         assertThat(slab.getOffsets()).hasSize(24);
         assertThat(slab.getOffsets().subList(0, 6)).containsExactly(0f, 0.5f, 0f, 0f, 0.5f, 0f);

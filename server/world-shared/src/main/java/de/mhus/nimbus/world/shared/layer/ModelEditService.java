@@ -165,13 +165,20 @@ public class ModelEditService {
     /**
      * Block to set, facing the given direction in the world.
      *
-     * @param extent null for the shape of the block type
+     * @param extent   null for the shape of the block type
+     * @param dropInfo do not take over the metadata of the block that is replaced, e.g. its server info
      */
     public record BlockPlacement(
-            BlockPosition position, String blockId, Double pitch, Double yaw, String group, VerticalExtent extent) {
+            BlockPosition position,
+            String blockId,
+            Double pitch,
+            Double yaw,
+            String group,
+            VerticalExtent extent,
+            boolean dropInfo) {
 
         public BlockPlacement(BlockPosition position, String blockId, Double pitch, Double yaw, String group) {
-            this(position, blockId, pitch, yaw, group, null);
+            this(position, blockId, pitch, yaw, group, null, false);
         }
     }
 
@@ -205,8 +212,9 @@ public class ModelEditService {
 
     /**
      * @param notInModel number of positions to remove at which the model has no block
+     * @param infoKept   replaced blocks whose metadata was taken over, e.g. server info or the title
      */
-    public record EditResult(ModelState model, int set, int removed, int notInModel) {}
+    public record EditResult(ModelState model, int set, int removed, int notInModel, int infoKept) {}
 
     /** A change that can be undone. */
     public record ChangeInfo(String model, WLayerModelChange.Action action, Instant changedAt) {}
@@ -558,7 +566,11 @@ public class ModelEditService {
         set.forEach(placement -> blocks.put(toVector(placement.position()), toLayerBlock(placement)));
         Set<Vector3Int> removed = new LinkedHashSet<>();
         remove.forEach(position -> removed.add(toVector(position)));
-        return editBlocks(worldId, layerName, name, create, blocks, removed, epoch);
+        Set<Vector3Int> keepInfo = set.stream()
+                .filter(placement -> !placement.dropInfo())
+                .map(placement -> toVector(placement.position()))
+                .collect(Collectors.toSet());
+        return editBlocks(worldId, layerName, name, create, blocks, removed, keepInfo, epoch);
     }
 
     /**
@@ -578,6 +590,21 @@ public class ModelEditService {
             boolean create,
             Map<Vector3Int, LayerBlock> set,
             Set<Vector3Int> remove,
+            Integer epoch) {
+        return editBlocks(worldId, layerName, name, create, set, remove, Set.of(), epoch);
+    }
+
+    /**
+     * @param keepInfo positions at which the metadata of the replaced block is taken over
+     */
+    private EditResult editBlocks(
+            String worldId,
+            String layerName,
+            String name,
+            boolean create,
+            Map<Vector3Int, LayerBlock> set,
+            Set<Vector3Int> remove,
+            Set<Vector3Int> keepInfo,
             Integer epoch) {
         if (set.isEmpty() && (create || remove.isEmpty())) {
             throw new IllegalArgumentException(
@@ -600,6 +627,12 @@ public class ModelEditService {
         WLayerModel model =
                 create || !draft.isEmpty() ? findModel(layer, name).orElse(null) : requireModel(layer, name);
         Map<Vector3Int, LayerBlock> visible = visibleBlocks(model, draft);
+        int infoKept = 0;
+        for (Vector3Int position : keepInfo) {
+            if (takeOverInfo(visible.get(position), set.get(position))) {
+                infoKept++;
+            }
+        }
         Map<Vector3Int, LayerBlock> changes = new LinkedHashMap<>(set);
         int removed = 0;
         for (Vector3Int position : remove) {
@@ -615,7 +648,7 @@ public class ModelEditService {
         ModelState state = model == null
                 ? draftState(layer, name, visible.values(), draft.size())
                 : toState(layer, model, visible.values(), 0, draft.size());
-        return new EditResult(state, set.size(), removed, remove.size() - removed);
+        return new EditResult(state, set.size(), removed, remove.size() - removed, infoKept);
     }
 
     /** World positions at which a model or its draft shows a block, empty if there is no such model. */
@@ -656,6 +689,20 @@ public class ModelEditService {
                 .block(toBlock(placement))
                 .group(StringUtils.trimToNull(placement.group()))
                 .build();
+    }
+
+    /**
+     * A replaced block keeps its function, e.g. a portal its target.
+     *
+     * @param replaced null if there was no block
+     * @return true if there was metadata to take over
+     */
+    static boolean takeOverInfo(LayerBlock replaced, LayerBlock block) {
+        if (replaced == null || isAir(replaced) || replaced.getBlock().getMetadata() == null) {
+            return false;
+        }
+        block.getBlock().setMetadata(replaced.getBlock().getMetadata());
+        return true;
     }
 
     static LayerBlock air(Vector3Int position) {
