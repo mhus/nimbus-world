@@ -18,12 +18,16 @@ import org.springframework.stereotype.Component;
  * - radius (default 0.2), tipRadius (default 0.06)
  * - blunt (boolean, default false): keeps its radius until shortly before the end
  * - forks (int, default 0): further branches that leave each one on its way
+ * - gnarl (default 0): how far sudden bends are off the way of a branch, 0.3 for an old tree
  */
 @Component
 public class BranchesModelPartBuilder implements ModelPartBuilder {
 
     /** The angle between two leaves of many plants, no two of them grow above each other. */
     static final double GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+
+    /** Points of a branch between two places where something can hang down. */
+    private static final int BOUGH_DISTANCE = 6;
 
     private static final double FORK_START = 0.45;
     private static final double FORK_ANGLE = Math.toRadians(45);
@@ -73,8 +77,13 @@ public class BranchesModelPartBuilder implements ModelPartBuilder {
             double narrowing = blunt ? TrunkModelPartBuilder.bluntness(length * (1 - progress)) : progress;
             nodes.add(new Limb.Node(points.get(index), radius + (tipRadius - radius) * narrowing));
         }
+        nodes = Limb.gnarl(nodes, step.getDouble("gnarl", 0), true, context.getRandom());
+        points = nodes.stream().map(Limb.Node::position).toList();
         Limb.paint(context, painter, nodes);
         context.getTips().add(points.getLast());
+        for (int index = points.size() - 1; index > points.size() / 3; index -= BOUGH_DISTANCE) {
+            context.getBoughs().add(points.get(index));
+        }
         for (int fork = 0; fork < forks; fork++) {
             double side = fork % 2 == 0 ? FORK_ANGLE : -FORK_ANGLE;
             double place = FORK_START + 0.15 * fork;

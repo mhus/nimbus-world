@@ -16,6 +16,7 @@ import org.springframework.stereotype.Component;
  * - blunt (boolean, default false): keeps its radius until shortly before the top, e.g. for a cactus
  * - lean (default 0): how far the top is off the base at most
  * - bend (default 0): how far it swings to the side on its way at most
+ * - gnarl (default 0): how far sudden bends are off this way, 0.3 for an old tree
  */
 @Component
 public class TrunkModelPartBuilder implements ModelPartBuilder {
@@ -61,6 +62,7 @@ public class TrunkModelPartBuilder implements ModelPartBuilder {
                     position,
                     radius + (tipRadius - radius) * narrowing + flare * Math.exp(-Math.max(0, y) / FLARE_HEIGHT)));
         }
+        nodes = Limb.gnarl(nodes, step.getDouble("gnarl", 0), false, context.getRandom());
         Limb.paint(context, context.createPainter(step.getString("blockType")), nodes);
         context.setStem(
                 nodes.stream().filter(node -> node.position().y() >= base.y()).toList());

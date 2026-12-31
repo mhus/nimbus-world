@@ -40,6 +40,10 @@ public class FloraPlantDefinition {
     @Builder.Default
     private boolean emerse = false;
 
+    /** Lies on the surface of the water or stands out of it, instead of growing from its bottom */
+    @Builder.Default
+    private boolean floating = false;
+
     private Integer maxHeight;
     private Integer minWater;
     private Integer maxWater;

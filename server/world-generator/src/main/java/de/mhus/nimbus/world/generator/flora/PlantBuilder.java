@@ -29,7 +29,7 @@ public class PlantBuilder {
     private final ModelBuilderService modelBuilderService;
 
     /**
-     * Build a plant on the ground, nothing is written. If a part of the plant covers another one, the first one counts,
+     * Build a plant on the ground, or on the water if it is floating. Nothing is written. If a part of the plant covers another one, the first one counts,
      * e.g. the trunk and not the leaves. On a slope the ground stays as it is, only roots replace it.
      */
     public List<LayerBlock> build(
@@ -37,7 +37,7 @@ public class PlantBuilder {
             throws ModelBuilderException {
         HeightDataDto height = heights.find(x, z);
         Vector3Int start =
-                Vector3Int.builder().x(x).y(height.groundLevel() + 1).z(z).build();
+                Vector3Int.builder().x(x).y(footLevel(plant, height)).z(z).build();
         ModelBuilderContext context = isStack(plant)
                 ? buildStack(world, layer, plant.getBlocks(), start, group)
                 : modelBuilderService.buildModel(
@@ -56,6 +56,10 @@ public class PlantBuilder {
                         .forEach(block -> blocks.putIfAbsent(block.getBlock().getPosition(), block)));
         blocks.keySet().removeIf(position -> position.getY() >= start.getY() && isGround(heights, position));
         return List.copyOf(blocks.values());
+    }
+
+    private static int footLevel(FloraPlantDefinition plant, HeightDataDto height) {
+        return 1 + (plant.isFloating() ? Math.max(height.groundLevel(), height.waterLevel()) : height.groundLevel());
     }
 
     private static boolean isGround(GroundHeights heights, Vector3Int position) {

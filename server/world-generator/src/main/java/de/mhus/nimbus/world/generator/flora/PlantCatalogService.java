@@ -9,7 +9,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -83,6 +85,15 @@ public class PlantCatalogService {
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown plant: " + name
                         + (StringUtils.isBlank(flora) ? "" : " in flora " + flora) + ", see plants_list"));
+    }
+
+    /** Names of the plants that belong on the surface of the water. */
+    public Set<String> findFloating(String worldId) {
+        return floras(worldId).values().stream()
+                .flatMap(definition -> definition.getPlants().stream())
+                .filter(FloraPlantDefinition::isFloating)
+                .map(FloraPlantDefinition::getName)
+                .collect(Collectors.toSet());
     }
 
     private Map<String, FloraTypeDefinition> floras(String worldId) {

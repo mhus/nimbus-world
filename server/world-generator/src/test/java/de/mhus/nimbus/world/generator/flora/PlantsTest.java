@@ -260,6 +260,28 @@ class PlantsTest {
     }
 
     @Test
+    void floatingPlantsAreOnTheWaterAndOthersOnItsBottom() {
+        FloraPlantDefinition lily =
+                plant("lily").blocks(List.of("r:lily")).sea(true).floating(true).build();
+        FloraPlantDefinition kelp =
+                plant("kelp").blocks(List.of("r:kelp")).sea(true).build();
+        when(anythingService.findByWorldIdAndCollection(anyString(), eq("flora")))
+                .thenReturn(List.of(flora("pond", lily, kelp)));
+
+        placement.place(
+                WORLD,
+                null,
+                List.of(new Planting(5, -5, "lily", null, null, null), new Planting(6, -5, "kelp", null, null, null)),
+                false);
+
+        verify(groupService).add(any(), any(), any(), placed.capture(), anyBoolean());
+        assertThat(placed.getValue())
+                .extracting(plant -> plant.getFirst().getBlock().getPosition().getY())
+                .containsExactly(63, 61);
+        assertThat(catalog.findFloating(WORLD)).containsExactly("lily");
+    }
+
+    @Test
     void placesABlueprintWithOtherBlocks() {
         placement.place(
                 WORLD,

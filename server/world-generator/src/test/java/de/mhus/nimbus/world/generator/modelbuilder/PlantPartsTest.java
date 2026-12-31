@@ -182,6 +182,37 @@ class PlantPartsTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(longs = {1, 2, 3, 4})
+    void aGnarledTrunkIsClosedButNotStraight(long seed) throws ModelBuilderException {
+        List<Block> blocks = build(seed, part("trunk", "blockType", WOOD, "height", 7, "gnarl", 0.4));
+
+        for (int index = 1; index < blocks.size(); index++) {
+            assertThat(bottomOf(blocks.get(index))
+                            .minus(topOf(blocks.get(index - 1)))
+                            .length())
+                    .isLessThan(0.001);
+        }
+        assertThat(blocks)
+                .anySatisfy(block -> assertThat(
+                                Math.hypot(topOf(block).x() - 0.5, topOf(block).z() - 0.5))
+                        .isGreaterThan(0.1));
+        assertThat(topOf(blocks.getLast()).y()).isCloseTo(GROUND + 7, within(0.01));
+    }
+
+    @Test
+    void strandsHangFromTheBranchesOfADeadTree() throws ModelBuilderException {
+        List<Block> blocks = build(
+                5,
+                part("trunk", "blockType", WOOD, "height", 7),
+                part("branches", "blockType", "r:branch", "count", 4, "length", 4, "gnarl", 0.3),
+                part("strands", "blockType", "r:lichen", "density", 1, "length", 1.5));
+
+        assertThat(ofType(blocks, "r:lichen"))
+                .hasSizeGreaterThan(5)
+                .allSatisfy(strand -> assertThat(strand.getPosition().getY()).isGreaterThan(GROUND));
+    }
+
     @Test
     void theGroundOnASlopeStays() throws ModelBuilderException {
         blockedX = 2;

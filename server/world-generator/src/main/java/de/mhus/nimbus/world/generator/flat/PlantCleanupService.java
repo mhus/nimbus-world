@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.generator.flat;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.generator.flora.PlantCatalogService;
 import de.mhus.nimbus.world.generator.flora.PlantGroup;
 import de.mhus.nimbus.world.shared.layer.GroundEditService;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
@@ -34,6 +35,7 @@ public class PlantCleanupService {
     private final GroundEditService groundService;
     private final FlatPlantService plantService;
     private final TerrainCommitService commitService;
+    private final PlantCatalogService catalogService;
 
     /** Hex in axial coordinates. */
     public record Hex(int q, int r) {}
@@ -65,8 +67,8 @@ public class PlantCleanupService {
     private record Findings(Map<String, Integer> plants, Set<String> hexes, Map<String, Set<LayerBlock>> blocks) {}
 
     /**
-     * Remove plants that stand on the surface of the water. The kind of the plant does not matter, plants of the water
-     * are placed on its bottom.
+     * Remove plants that stand on the surface of the water. Only floating plants belong there, other plants
+     * of the water are placed on its bottom.
      */
     public List<CleanupResult> removeAfloat(String worldId, int epoch, Selection selection, boolean preview) {
         WWorld world = worldService
@@ -107,9 +109,13 @@ public class PlantCleanupService {
     /** One hex after the other, the ground of the whole world does not fit into the memory. */
     private Findings findAfloat(WWorld world, WLayer ground, WLayer layer, Selection selection) {
         Findings found = new Findings(new TreeMap<>(), new HashSet<>(), new HashMap<>());
+        Set<String> floating = catalogService.findFloating(world.getWorldId());
         loadPlants(layer, selection).forEach((hex, groups) -> {
             GroundSurface surface = new GroundSurface(layerService, world, ground);
             groups.forEach((group, blocks) -> {
+                if (floating.contains(PlantGroup.plantOf(group))) {
+                    return;
+                }
                 for (PlantShape plant : PlantShape.split(blocks, surface)) {
                     GroundSurface.Footing footing = surface.findFooting(plant.footColumn());
                     if (footing == null || !footing.isFlooded() || plant.footLevel() != footing.water() + 1) {

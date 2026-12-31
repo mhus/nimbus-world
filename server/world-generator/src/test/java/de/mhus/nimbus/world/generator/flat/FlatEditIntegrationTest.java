@@ -31,6 +31,7 @@ import de.mhus.nimbus.world.generator.flat.manipulator.ProtectBlendManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.SetMaterialManipulator;
 import de.mhus.nimbus.world.generator.flat.water.LakeManipulator;
 import de.mhus.nimbus.world.generator.flat.water.RiverManipulator;
+import de.mhus.nimbus.world.generator.flora.PlantCatalogService;
 import de.mhus.nimbus.world.shared.edit.BlockUpdateService;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
@@ -172,6 +173,9 @@ class FlatEditIntegrationTest {
 
     @MockitoBean
     private WChunkService chunkService;
+
+    @MockitoBean
+    private PlantCatalogService plantCatalogService;
 
     @MockitoBean
     private GroundSurveyService surveyService;
@@ -915,7 +919,9 @@ class FlatEditIntegrationTest {
                 plant(0, GROUND + 4, 0, "r:bush", "gf_0_0_dune_shrub_3"),
                 plant(1, GROUND + 1, 0, "r:kelp", "gf_0_0_kelp_4"),
                 plant(2, GROUND + 4, 0, "r:bush", null),
-                plant(3, GROUND + 4, 0, "r:bush", "gf_ffffffff_0_dune_shrub_1")));
+                plant(3, GROUND + 4, 0, "r:bush", "gf_ffffffff_0_dune_shrub_1"),
+                plant(4, GROUND + 4, 0, "r:lily", "gf_0_0_water_lily_5")));
+        when(plantCatalogService.findFloating(WORLD)).thenReturn(Set.of("water_lily"));
         var all = new PlantCleanupService.Selection(null, Set.of());
         var shrubs = new PlantCleanupService.Selection(new PlantCleanupService.Hex(-1, 0), Set.of("dune_shrub"));
 
@@ -923,20 +929,20 @@ class FlatEditIntegrationTest {
 
         assertThat(preview.plants()).isEqualTo(Map.of("palm_tree", 1, "dune_shrub", 2));
         assertThat(preview.hexes()).isEqualTo(2);
-        assertThat(plants(0, 5)).hasSize(4);
+        assertThat(plants(0, 5)).hasSize(5);
         assertThat(cleanupService
                         .removeAfloat(WORLD, 0, shrubs, false)
                         .getFirst()
                         .blocks())
                 .isEqualTo(1);
-        assertThat(plants(0, 5)).containsOnlyKeys("0/74/0", "1/71/0", "2/74/0");
+        assertThat(plants(0, 5)).containsOnlyKeys("0/74/0", "1/71/0", "2/74/0", "4/74/0");
         assertThat(cleanupService.removeAfloat(WORLD, 0, all, false).getFirst().blocks())
                 .isEqualTo(1 + palm.size());
-        assertThat(plants(0, 40)).containsOnlyKeys("1/71/0", "2/74/0");
+        assertThat(plants(0, 40)).containsOnlyKeys("1/71/0", "2/74/0", "4/74/0");
         assertThat(plants(-20, 0)).hasSize(palm.size());
         assertThat(cleanupService.removeAfloat(WORLD, 0, all, false)).isEmpty();
         groundService.undo(WORLD, "flora", null, false);
-        assertThat(plants(0, 40)).hasSize(3 + palm.size());
+        assertThat(plants(0, 40)).hasSize(4 + palm.size());
     }
 
     @Test

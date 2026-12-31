@@ -64,6 +64,10 @@ public class ModelBuilderContext {
     @Builder.Default
     private List<Vec3> tips = new ArrayList<>();
 
+    /** Places along the branches where something can hang down from a tree without leaves. */
+    @Builder.Default
+    private List<Vec3> boughs = new ArrayList<>();
+
     /** Places at the lower side of the crown where something can hang down. */
     @Builder.Default
     private List<Vec3> eaves = new ArrayList<>();
