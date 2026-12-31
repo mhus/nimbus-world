@@ -5,8 +5,9 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.types.HexVector2;
@@ -18,7 +19,6 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -70,17 +70,24 @@ class HexMapImageServiceTest {
     }
 
     @Test
-    void theOldMapIsRemovedAfterTheNewOneIsStored() {
-        SAsset old = store("w:map/-9_1/0.png");
-        SAsset saved = SAsset.builder().createdAt(CREATED.plusSeconds(1)).build();
-        when(assetService.saveAsset(eq(WORLD), eq("w:map/-9_1/0.png"), any(), anyString(), any()))
-                .thenReturn(saved);
+    void aNewMapReplacesTheContentOfTheOldOne() {
+        SAsset map = store("w:map/-9_1/0.png");
+        when(assetService.updateContent(eq(map), any())).thenAnswer(call -> {
+            map.setUpdatedAt(CREATED.plusSeconds(1));
+            return map;
+        });
 
         assertThat(service.save(WORLD, HEX, 0, new byte[] {1}).createdAt()).isEqualTo(CREATED.plusSeconds(1));
 
-        InOrder order = inOrder(assetService);
-        order.verify(assetService).saveAsset(any(), anyString(), any(), anyString(), any());
-        order.verify(assetService).delete(old);
+        verify(assetService, never()).saveAsset(any(), anyString(), any(), anyString(), any());
+    }
+
+    @Test
+    void theFirstMapIsANewAsset() {
+        when(assetService.saveAsset(eq(WORLD), eq("w:map/-9_1/0.png"), any(), anyString(), any()))
+                .thenReturn(SAsset.builder().createdAt(CREATED).build());
+
+        assertThat(service.save(WORLD, HEX, 0, new byte[] {1})).isEqualTo(new HexMapImage("w:map/-9_1/0.png", CREATED));
     }
 
     private SAsset store(String path) {

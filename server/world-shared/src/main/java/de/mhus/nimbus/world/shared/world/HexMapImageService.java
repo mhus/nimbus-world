@@ -24,7 +24,7 @@ public class HexMapImageService {
 
     /**
      * @param path      asset with the prefix of its collection, a map always belongs to the world
-     * @param createdAt null if unknown
+     * @param createdAt when it was drawn, null if unknown
      */
     public record HexMapImage(String path, Instant createdAt) {}
 
@@ -41,14 +41,15 @@ public class HexMapImageService {
         return findImage(worldId, pathOf(position, epoch));
     }
 
-    /** Replaces the map of this epoch. The new one is stored first, so that there is always an image. */
+    /** Replaces the map of this epoch. */
     public HexMapImage save(WorldId worldId, HexVector2 position, int epoch, byte[] png) {
         String path = pathOf(position, epoch);
-        Optional<SAsset> old = assetService.findByPath(worldId, path);
-        SAsset saved =
-                assetService.saveAsset(worldId.toBaseWorldId(), path, new ByteArrayInputStream(png), CREATOR, null);
-        old.ifPresent(assetService::delete);
-        return new HexMapImage(path, saved.getCreatedAt());
+        ByteArrayInputStream content = new ByteArrayInputStream(png);
+        SAsset saved = assetService
+                .findByPath(worldId, path)
+                .map(existing -> assetService.updateContent(existing, content))
+                .orElseGet(() -> assetService.saveAsset(worldId.toBaseWorldId(), path, content, CREATOR, null));
+        return toImage(path, saved);
     }
 
     private Stream<String> epochPaths(WorldId worldId, HexVector2 position, int epoch) {
@@ -61,10 +62,11 @@ public class HexMapImageService {
     }
 
     private Optional<HexMapImage> findImage(WorldId worldId, String path) {
-        return assetService
-                .findByPath(worldId, path)
-                .filter(SAsset::isEnabled)
-                .map(asset -> new HexMapImage(path, asset.getCreatedAt()));
+        return assetService.findByPath(worldId, path).filter(SAsset::isEnabled).map(asset -> toImage(path, asset));
+    }
+
+    private static HexMapImage toImage(String path, SAsset asset) {
+        return new HexMapImage(path, asset.getUpdatedAt() == null ? asset.getCreatedAt() : asset.getUpdatedAt());
     }
 
     private static String pathOf(HexVector2 position, int epoch) {

@@ -6,6 +6,7 @@ import de.mhus.nimbus.world.ai.model.AiChat;
 import de.mhus.nimbus.world.ai.model.AiChatException;
 import de.mhus.nimbus.world.ai.model.AiChatOptions;
 import de.mhus.nimbus.world.ai.model.AiModelService;
+import de.mhus.nimbus.world.generator.map.HexMapWorkflow;
 import de.mhus.nimbus.world.shared.workflow.MethodBasedWorkflow;
 import de.mhus.nimbus.world.shared.workflow.OnSuccess;
 import de.mhus.nimbus.world.shared.workflow.WorkflowContext;
@@ -38,6 +39,7 @@ import org.springframework.stereotype.Service;
  * 8. Execute Day3Generation workflow to generate terrain
  * 9. Execute Day4FloraFauna workflow to generate flora (and later fauna)
  * 10. Execute Day5Environment workflow to generate weather configuration
+ * 11. Execute HexMapWorkflow to draw the maps of the finished world
  *
  * Parameters:
  * - instructions: Textual description of the world to generate
@@ -214,7 +216,11 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
                 "genesis-day3-generation",
                 locationService.getApplicationServiceName(),
                 "Day3: Generation",
-                Map.of(GenesisConst.COMPOSITION_ID, compositionDocId));
+                Map.of(
+                        GenesisConst.COMPOSITION_ID,
+                        compositionDocId,
+                        GenesisConst.PHASES,
+                        GenesisConst.PHASES_WITHOUT_MAPS));
     }
 
     @OnSuccess("day3Generation")
@@ -257,7 +263,20 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
 
     @OnSuccess("day5Environment")
     public void onDay5Success(WorkflowContext context) throws WorkflowException {
-        log.info("Day5 completed successfully");
+        log.info("Day5 completed successfully, drawing maps");
+
+        context.updateWorkflowStatus("drawMaps");
+        context.enqueueJob(
+                WorkflowJobExecutor.NAME,
+                HexMapWorkflow.NAME,
+                locationService.getApplicationServiceName(),
+                "Maps",
+                Map.of(HexMapWorkflow.EPOCH, "0"));
+    }
+
+    @OnSuccess("drawMaps")
+    public void onDrawMapsSuccess(WorkflowContext context) throws WorkflowException {
+        log.info("Maps completed successfully");
 
         String newWorldId = context.getLastJournalRecord(NewWorldIdRecord.class)
                 .orElseThrow(() -> new WorkflowException(null, "newWorldId not found"))

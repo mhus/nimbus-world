@@ -465,6 +465,7 @@ public class SAssetService implements StorageProvider {
                                 storageId.size(),
                                 a.isCompressed());
                     }
+                    a.setUpdatedAt(Instant.now());
                     return repository.save(a);
                 })
                 .orElse(null);

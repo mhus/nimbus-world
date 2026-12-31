@@ -7,6 +7,10 @@ public class GenesisConst {
     public static final String PHASES = "phases";
     public static final String EPOCH = "epoch";
 
-    public static final String DEFAULT_PHASES =
-            "createAll,groundAll,blenderAll,terrainAll,fillerAll,exportAll,structuresAll,imagesAll,compositeImages,waitForChunks";
+    /** Without the maps, for a workflow that goes on building and draws them at the end */
+    public static final String PHASES_WITHOUT_MAPS =
+            "createAll,groundAll,blenderAll,terrainAll,fillerAll,exportAll,structuresAll,compositeImages,waitForChunks";
+
+    /** The maps are drawn from the chunks, so they have to be last. */
+    public static final String DEFAULT_PHASES = PHASES_WITHOUT_MAPS + ",imagesAll";
 }

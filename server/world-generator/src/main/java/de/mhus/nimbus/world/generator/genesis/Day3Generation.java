@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.composer.build.HexComposition;
 import de.mhus.nimbus.world.generator.composer.town.StructuresGeneratorService;
+import de.mhus.nimbus.world.generator.map.HexMapJobExecutor;
 import de.mhus.nimbus.world.generator.structures.HexGridStructurePlacerJobExecutor;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
 import de.mhus.nimbus.world.shared.workflow.MethodBasedWorkflow;
@@ -30,10 +31,10 @@ import tools.jackson.databind.json.JsonMapper;
  * Parameters:
  *   - "compositionId" (required) - ID of the composition document
  *   - "phases" (optional) - Comma-separated list of phases to execute in order.
- *     Default: "createAll,groundAll,blenderAll,terrainAll,fillerAll,exportAll,imagesAll,compositeImages,waitForChunks"
+ *     Default: "createAll,groundAll,blenderAll,terrainAll,fillerAll,exportAll,structuresAll,compositeImages,waitForChunks,imagesAll"
  *
  *   Example: Skip blender phase:
- *     Map.of("compositionId", "...", "phases", "createAll,groundAll,terrainAll,fillerAll,exportAll,imagesAll,compositeImages")
+ *     Map.of("compositionId", "...", "phases", "createAll,groundAll,terrainAll,fillerAll,exportAll,compositeImages,waitForChunks,imagesAll")
  *
  *   Example: Only create and ground:
  *     Map.of("compositionId", "...", "phases", "createAll,groundAll")
@@ -46,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  *   - "terrainAll" - Apply terrain manipulation
  *   - "fillerAll" - Apply filler manipulation
  *   - "exportAll" - Export grids to layers
- *   - "imagesAll" - Export individual grid images
+ *   - "imagesAll" - Draw the map of each hex grid from its chunks, needs "waitForChunks" before
  *   - "compositeImages" - Create composite images of entire world
  *   - "importFlats" - (alternative to createAll) Import pre-created flats by flatId instead of creating them in this workflow. Only executes once, not per grid.
  *   - "structuresAll" - Place structures (buildings) for each hex grid based on g_village configuration
@@ -86,7 +87,7 @@ public class Day3Generation extends MethodBasedWorkflow {
         log.info("Composition epoch: {}", epoch);
 
         // Optional phases parameter - comma-separated list of phases to execute in order
-        // Default: all phases (createAll,groundAll,blenderAll,terrainAll,fillerAll,exportAll,imagesAll,compositeImages)
+        // Default: all phases
         String phasesParam = params.get(GenesisConst.PHASES);
         String phases;
         if (Strings.isBlank(phasesParam)) {
@@ -342,22 +343,17 @@ public class Day3Generation extends MethodBasedWorkflow {
                         Map.of("flatId", flatId, "deleteAfterExport", "false"));
             }
             case "imagesAll" -> {
-                String flatId = state.getFlatIds().get(index);
-                String levelPath =
-                        String.format("map/%d_%d/%d_level.png", coord.getQ(), coord.getR(), state.getEpoch());
-                String materialPath =
-                        String.format("map/%d_%d/%d_material.png", coord.getQ(), coord.getR(), state.getEpoch());
-                context.updateWorkflowStatus("exportImages");
+                context.updateWorkflowStatus("drawMap");
                 context.enqueueJob(
-                        "flat-export-images",
+                        HexMapJobExecutor.EXECUTOR_NAME,
                         "",
                         "",
-                        "Export Images " + gridLabel,
+                        "Map of " + gridLabel,
                         Map.of(
-                                "flatId", flatId,
-                                "levelPath", levelPath,
-                                "materialPath", materialPath,
-                                "ignoreEmptyMaterial", "false"));
+                                HexMapJobExecutor.HEXES,
+                                coord.getQ() + ";" + coord.getR(),
+                                HexMapJobExecutor.EPOCH,
+                                String.valueOf(state.getEpoch())));
             }
             case "compositeImages" -> {
                 // Only execute once (at index 0), not for each grid
@@ -460,8 +456,8 @@ public class Day3Generation extends MethodBasedWorkflow {
         advanceToNextInPhase(context);
     }
 
-    @OnSuccess("exportImages")
-    public void onExportImagesSuccess(WorkflowContext context) throws WorkflowException {
+    @OnSuccess("drawMap")
+    public void onDrawMapSuccess(WorkflowContext context) throws WorkflowException {
         advanceToNextInPhase(context);
     }
 

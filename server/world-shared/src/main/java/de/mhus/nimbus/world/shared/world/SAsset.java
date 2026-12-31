@@ -65,6 +65,9 @@ public class SAsset implements Identifiable, StorageEntity {
     @CreatedDate
     private Instant createdAt;
 
+    /** Last change of the content, null if it was never replaced. */
+    private Instant updatedAt;
+
     private String createdBy;
 
     @Builder.Default
