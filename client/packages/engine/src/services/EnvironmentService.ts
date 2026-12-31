@@ -373,6 +373,9 @@ export class EnvironmentService {
     this.ambientLight.diffuse = new Color3(...light.ambientColor);
     this.sunLight.intensity = light.sunIntensity;
     this.sunLight.diffuse = new Color3(...light.sunColor);
+
+    const brightness = Math.min(1, light.ambientIntensity + light.sunIntensity * 0.5);
+    this.appContext.services.clouds?.setLight(this.ambientLight.diffuse.scale(brightness));
   }
 
   /**

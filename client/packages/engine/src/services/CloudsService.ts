@@ -19,15 +19,21 @@ import { loadTextureUrlWithCredentials } from '../utils/ImageLoader';
 
 const logger = getLogger('CloudsService');
 
+/** Time a new cloud needs to appear */
+const FADE_IN_MS = 4000;
+
+/** A started animation has the clouds of this time at once, otherwise the sky stays empty for minutes */
+const INITIAL_CLOUDS_MINUTES = 3;
+
 /**
  * Cloud configuration interface
  */
 export interface CloudConfig {
   id: string;              // Unique cloud identifier (user-defined)
   level: number;           // Level/priority (0-9)
-  startX: number;          // Start X position in world
-  startZ: number;          // Start Z position in world
-  y: number;               // Height (Y position)
+  startX: number;          // Start X position relative to the camera
+  startZ: number;          // Start Z position relative to the camera
+  y: number;               // Height above the camera
   width: number;           // Cloud width
   height: number;          // Cloud height
   texture: string;         // Texture path (e.g., "textures/clouds/cloud1.png")
@@ -95,6 +101,8 @@ interface CloudInstance {
 
   // Animation state
   fadeAlpha: number;
+  // Milliseconds since the cloud was added
+  ageMs: number;
   // Milliseconds this cloud has been fully faded out (used to remove drifted-away
   // animation clouds so they don't accumulate forever).
   fadedMs: number;
@@ -127,8 +135,14 @@ export class CloudsService {
   private cloudsRoot?: TransformNode;
   private clouds: Map<string, CloudInstance> = new Map();
 
+  // Textures by path, shared by all clouds because they are large
+  private textures: Map<string, Promise<Texture | RawTexture>> = new Map();
+
   // Animation jobs
   private animationJobs: Map<string, CloudAnimationJob> = new Map();
+
+  // Clouds are not lit by the scene, this is the light on them
+  private light: Color3 = new Color3(1, 1, 1);
 
   // Fade configuration
   private readonly fadeStartDistance: number = 200;  // Start fading
@@ -159,6 +173,18 @@ export class CloudsService {
     this.cloudsRoot.parent = cameraRoot;
 
     logger.debug('CloudsService initialized');
+  }
+
+  /**
+   * Set the light on the clouds, they get dark at night and in bad weather
+   */
+  public setLight(light: Color3): void {
+    this.light = light;
+    for (const cloud of this.clouds.values()) {
+      if (cloud.material) {
+        cloud.material.emissiveColor = light;
+      }
+    }
   }
 
   /**
@@ -193,13 +219,14 @@ export class CloudsService {
       texturePath: config.texture,
       speed: config.speed,
       direction: config.direction,
-      fadeAlpha: 1.0,
+      fadeAlpha: 0,
+      ageMs: 0,
       fadedMs: 0,
     };
 
     try {
       // Load texture
-      cloud.texture = await this.loadCloudTexture(config.texture);
+      cloud.texture = await this.getCloudTexture(config.texture);
 
       // Create material
       cloud.material = this.createCloudMaterial(cloud);
@@ -482,6 +509,12 @@ export class CloudsService {
     job.intervalId = intervalId;
     this.animationJobs.set(jobName, job);
 
+    // Fill the sky, clouds of the last animation are still there
+    const expectedClouds = Math.round(emitCountPerMinute * INITIAL_CLOUDS_MINUTES);
+    for (let i = this.clouds.size; i < expectedClouds; i++) {
+      this.emitCloudFromJob(job);
+    }
+
     logger.debug('Cloud animation started', {
       jobName,
       emitCountPerMinute,
@@ -544,10 +577,6 @@ export class CloudsService {
    * @param deltaTime Time since last frame in seconds
    */
   public update(deltaTime: number): void {
-    // Get camera position for fade calculation
-    const cameraPos = this.cameraService.getPosition();
-    if (!cameraPos) return;
-
     // Moving clouds that have been fully faded (out of view) for this long are
     // removed so animation jobs don't accumulate clouds unbounded.
     const FADED_REMOVE_MS = 10000;
@@ -570,10 +599,8 @@ export class CloudsService {
         }
       }
 
-      // Update fade based on distance to camera
-      const dx = cloud.currentX - cameraPos.x;
-      const dz = cloud.currentZ - cameraPos.z;
-      const distance = Math.sqrt(dx * dx + dz * dz);
+      // Update fade based on distance to camera, clouds are positioned relative to it
+      const distance = Math.sqrt(cloud.currentX * cloud.currentX + cloud.currentZ * cloud.currentZ);
 
       // Calculate fade alpha
       if (distance < this.fadeEndDistance) {
@@ -587,8 +614,9 @@ export class CloudsService {
       }
 
       // Apply fade to material
+      cloud.ageMs += deltaTime * 1000;
       if (cloud.material) {
-        cloud.material.alpha = cloud.fadeAlpha;
+        cloud.material.alpha = cloud.fadeAlpha * Math.min(1, cloud.ageMs / FADE_IN_MS);
       }
 
       // Track how long a moving cloud has been fully faded, and schedule removal
@@ -622,6 +650,10 @@ export class CloudsService {
       this.disposeCloud(cloud);
     }
     this.clouds.clear();
+    for (const texture of this.textures.values()) {
+      void texture.then((loaded) => loaded.dispose());
+    }
+    this.textures.clear();
     this.cloudsRoot?.dispose();
     logger.debug('CloudsService disposed');
   }
@@ -651,6 +683,18 @@ export class CloudsService {
     if (!config.id || config.id.trim() === '') {
       throw new Error('Cloud ID cannot be empty');
     }
+  }
+
+  /**
+   * Get a cloud texture, it is loaded once
+   */
+  private getCloudTexture(texturePath: string): Promise<Texture | RawTexture> {
+    let texture = this.textures.get(texturePath);
+    if (!texture) {
+      texture = this.loadCloudTexture(texturePath);
+      this.textures.set(texturePath, texture);
+    }
+    return texture;
   }
 
   /**
@@ -750,7 +794,7 @@ export class CloudsService {
     const material = new StandardMaterial(`cloud_${cloud.id}_material`, this.scene);
 
     material.diffuseTexture = cloud.texture!;
-    material.emissiveTexture = cloud.texture!;
+    material.emissiveColor = this.light;
     material.disableLighting = true;
     material.useAlphaFromDiffuseTexture = true;
     material.transparencyMode = StandardMaterial.MATERIAL_ALPHABLEND;
@@ -788,7 +832,6 @@ export class CloudsService {
     try {
       cloud.mesh?.dispose();
       cloud.material?.dispose();
-      cloud.texture?.dispose();
       cloud.root?.dispose();
     } catch (error) {
       logger.warn('Failed to dispose cloud', { id: cloud.id, error });
