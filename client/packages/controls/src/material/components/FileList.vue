@@ -70,9 +70,10 @@
               </svg>
             </button>
           </div>
-          <span v-else class="text-6xl">
-            {{ getIcon(asset) }}
-          </span>
+          <div v-else class="flex flex-col items-center gap-2">
+            <span class="text-6xl">{{ getIcon(asset) }}</span>
+            <ModelViewerButton v-if="assetService.isModelPath(asset.path)" :world-id="worldId" :asset-path="asset.path" />
+          </div>
         </figure>
 
         <!-- Card Body -->
@@ -111,7 +112,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { useAssets } from '@/composables/useAssets';
-import type { Asset } from '@/services/AssetService';
+import { assetService, type Asset } from '@/services/AssetService';
+import ModelViewerButton from './ModelViewerButton.vue';
 
 const props = withDefaults(defineProps<{
   worldId?: string;

@@ -25,6 +25,7 @@
 
     <!-- Asset Grid -->
     <AssetGrid
+      :world-id="currentWorldId"
       v-else
       :assets="assets"
       :get-url="getAssetUrl"

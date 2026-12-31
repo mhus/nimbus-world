@@ -120,6 +120,20 @@ export class AssetService {
   }
 
   /**
+   * Check if the path is a 3D model which the model viewer can show
+   */
+  isModelPath(assetPath: string): boolean {
+    return assetPath.toLowerCase().endsWith('.glb');
+  }
+
+  /**
+   * Get URL of the page that shows a 3D model
+   */
+  getModelViewerUrl(worldId: string, assetPath: string): string {
+    return `./model-viewer.html?${new URLSearchParams({ worldId, path: assetPath })}`;
+  }
+
+  /**
    * Get icon for asset type
    */
   getAssetIcon(asset: Asset): string {

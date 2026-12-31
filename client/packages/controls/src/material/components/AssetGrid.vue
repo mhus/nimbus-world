@@ -15,7 +15,10 @@
           style="image-rendering: pixelated;"
           @error="(e: Event) => ((e.target as HTMLImageElement).style.display = 'none')"
         />
-        <span v-else class="text-6xl">{{ getIcon(asset) }}</span>
+        <div v-else class="flex flex-col items-center gap-2">
+          <span class="text-6xl">{{ getIcon(asset) }}</span>
+          <ModelViewerButton v-if="assetService.isModelPath(asset.path)" :world-id="worldId" :asset-path="asset.path" />
+        </div>
       </figure>
       <div class="card-body p-3 flex-shrink-0">
         <h3 class="text-sm font-medium truncate" :title="asset.path">
@@ -48,16 +51,18 @@
 </template>
 
 <script setup lang="ts">
-import type { Asset } from '@/services/AssetService';
+import { assetService, type Asset } from '@/services/AssetService';
+import ModelViewerButton from './ModelViewerButton.vue';
 
 interface Props {
+  worldId: string;
   assets: Asset[];
   getUrl: (path: string) => string;
   isImage: (asset: Asset) => boolean;
   getIcon: (asset: Asset) => string;
 }
 
-defineProps<Props>();
+const props = defineProps<Props>();
 
 const emit = defineEmits<{
   (e: 'delete', asset: Asset): void;
@@ -76,7 +81,6 @@ const formatSize = (bytes: number): string => {
 };
 
 const downloadAsset = (asset: Asset) => {
-  const props = defineProps<Props>();
   window.open(props.getUrl(asset.path), '_blank');
 };
 </script>

@@ -31,6 +31,12 @@
 
               <div class="mb-4 p-3 bg-base-200 rounded">
                 <p class="text-sm font-mono break-all">{{ assetPath }}</p>
+                <ModelViewerButton
+                  v-if="assetService.isModelPath(assetPath)"
+                  class="mt-2"
+                  :world-id="worldId"
+                  :asset-path="assetPath"
+                />
               </div>
 
               <!-- Asset Preview Section -->
@@ -254,6 +260,7 @@ import { ref, reactive, computed, onMounted, onUnmounted } from 'vue';
 import { Dialog, DialogPanel, DialogTitle, TransitionRoot, TransitionChild } from '@headlessui/vue';
 import { assetInfoService, type AssetInfo } from '@/services/AssetInfoService';
 import { assetService } from '@/services/AssetService';
+import ModelViewerButton from './ModelViewerButton.vue';
 import { useJobs, type Job } from '@/composables/useJobs';
 import JobWatch from '@/flat/components/JobWatch.vue';
 

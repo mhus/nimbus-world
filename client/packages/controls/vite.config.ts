@@ -44,6 +44,7 @@ export default defineConfig({
         'material-editor': resolve(import.meta.dirname, 'material-editor.html'),
         'blocktype-editor': resolve(import.meta.dirname, 'blocktype-editor.html'),
         'asset-editor': resolve(import.meta.dirname, 'asset-editor.html'),
+        'model-viewer': resolve(import.meta.dirname, 'model-viewer.html'),
         'mc-asset-editor': resolve(import.meta.dirname, 'mc-asset-editor.html'),
         'layer-editor': resolve(import.meta.dirname, 'layer-editor.html'),
         'block-editor': resolve(import.meta.dirname, 'block-editor.html'),
