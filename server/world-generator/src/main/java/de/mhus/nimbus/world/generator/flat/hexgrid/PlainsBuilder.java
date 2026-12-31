@@ -127,9 +127,7 @@ public class PlainsBuilder extends HexGridBuilder {
                 snowMaterial,
                 dirtRatio);
 
-        // Use seed-based random for consistent dirt/grass distribution
-        long seed = context.getWorld().getNoiseSeed();
-        java.util.Random random = new java.util.Random(seed);
+        GroundPatches dirtPatches = new GroundPatches(context.getWorld().getNoiseSeed(), dirtRatio);
 
         for (int z = 0; z < sizeZ; z++) {
             for (int x = 0; x < sizeX; x++) {
@@ -144,8 +142,7 @@ public class PlainsBuilder extends HexGridBuilder {
                     material = sandMaterial;
                 } else {
                     // Plains surface: mostly grass with occasional dirt patches
-                    random.setSeed(seed + x * 1000L + z);
-                    if (random.nextDouble() < dirtRatio) {
+                    if (dirtPatches.contains(flat.getMountX() + x, flat.getMountZ() + z)) {
                         material = dirtMaterial;
                     } else {
                         material = grassMaterial;

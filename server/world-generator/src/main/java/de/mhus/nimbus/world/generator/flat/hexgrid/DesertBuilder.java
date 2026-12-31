@@ -122,9 +122,9 @@ public class DesertBuilder extends HexGridBuilder {
                 dirtRatio,
                 stoneRatio);
 
-        // Use seed-based random for consistent material distribution
         long seed = context.getWorld().getNoiseSeed();
-        java.util.Random random = new java.util.Random(seed);
+        GroundPatches dirtPatches = new GroundPatches(seed, dirtRatio);
+        GroundPatches stonePatches = new GroundPatches(seed + 2, stoneRatio);
 
         for (int z = 0; z < sizeZ; z++) {
             for (int x = 0; x < sizeX; x++) {
@@ -135,8 +135,7 @@ public class DesertBuilder extends HexGridBuilder {
                     material = snowMaterial;
                 } else if (level >= desertToStoneThreshold) {
                     // Rocky area: mix of stone and desert sand
-                    random.setSeed(seed + x * 1000L + z);
-                    if (random.nextDouble() < stoneRatio) {
+                    if (stonePatches.contains(flat.getMountX() + x, flat.getMountZ() + z)) {
                         material = stoneMaterial;
                     } else {
                         material = desertSandMaterial;
@@ -145,8 +144,7 @@ public class DesertBuilder extends HexGridBuilder {
                     material = sandMaterial;
                 } else {
                     // Desert surface: mostly desert sand with occasional dirt patches
-                    random.setSeed(seed + x * 1000L + z);
-                    if (random.nextDouble() < dirtRatio) {
+                    if (dirtPatches.contains(flat.getMountX() + x, flat.getMountZ() + z)) {
                         material = dirtMaterial;
                     } else {
                         material = desertSandMaterial;
