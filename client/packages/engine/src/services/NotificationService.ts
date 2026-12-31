@@ -25,6 +25,9 @@ import {
 
 const logger = getLogger('NotificationService');
 
+/** Space between the vital bars and the quest in pixels */
+const QUEST_GAP = 10;
+
 /**
  * NotificationService - Manages notifications across different areas
  */
@@ -1625,7 +1628,21 @@ export class NotificationService {
       document.body.appendChild(this.vitalsContainer);
     } catch (error) {
       ExceptionHandler.handle(error, 'NotificationService.updateVitalsDisplay');
+    } finally {
+      this.placeQuestBelowVitals();
     }
+  }
+
+  /**
+   * Quest and vitals share the upper right corner. The number of vital bars changes,
+   * without them the quest is back at the position of the stylesheet.
+   */
+  private placeQuestBelowVitals(): void {
+    const quest = document.getElementById('notifications-quest');
+    if (!quest) return;
+    quest.style.top = this.vitalsContainer
+      ? `${Math.ceil(this.vitalsContainer.getBoundingClientRect().bottom) + QUEST_GAP}px`
+      : '';
   }
 
   /**
