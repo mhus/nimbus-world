@@ -7,11 +7,13 @@ import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
 import de.mhus.nimbus.world.generator.mcp.McpWorkspaceService;
 import de.mhus.nimbus.world.generator.mcp.PngResultConverter;
+import de.mhus.nimbus.world.generator.mcp.dto.AudioImport;
 import de.mhus.nimbus.world.generator.mcp.dto.BlockTypeRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.TextureImport;
 import de.mhus.nimbus.world.generator.mcp.dto.TextureRequest;
 import de.mhus.nimbus.world.generator.texture.TextureGeneratorService;
 import de.mhus.nimbus.world.generator.texture.TextureSheet;
+import de.mhus.nimbus.world.shared.world.AudioLibraryService;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Box;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Definition;
@@ -25,6 +27,7 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -55,6 +58,7 @@ public class LibraryTools implements McpToolBean {
 
     private final BlockTypeLibraryService blockTypeService;
     private final TextureLibraryService textureService;
+    private final AudioLibraryService audioService;
     private final TextureGeneratorService generatorService;
     private final SAssetService assetService;
     private final McpWorkspaceService workspaceService;
@@ -144,30 +148,65 @@ public class LibraryTools implements McpToolBean {
             @ToolParam(description = "Replace existing textures, default false", required = false) Boolean overwrite) {
         WorldId collection = library(library);
         Origin origin = new Origin(source, author, license);
-        Path root = Path.of(folder).normalize();
         Map<String, byte[]> contents = new LinkedHashMap<>();
-        for (TextureImport texture : textures) {
-            Path file = root.resolve(texture.file()).normalize();
-            if (!file.startsWith(root) || !Files.isRegularFile(file)) {
-                throw new McpToolException("File not found in the folder: " + texture.file());
-            }
-            try {
-                contents.put(texture.path(), Files.readAllBytes(file));
-            } catch (IOException e) {
-                throw new McpToolException("Cannot read " + file, e);
-            }
-        }
-        if (!Boolean.TRUE.equals(overwrite)) {
-            List<String> existing = contents.keySet().stream()
-                    .filter(path -> assetService.findByPath(collection, path).isPresent())
-                    .toList();
-            if (!existing.isEmpty()) {
-                throw new McpToolException("Nothing was imported, these exist already: " + String.join(", ", existing));
-            }
-        }
+        textures.forEach(texture -> contents.put(texture.path(), read(folder, texture.file())));
+        requireNew(collection, contents.keySet(), overwrite);
         contents.forEach((path, content) -> textureService.store(
                 collection, path, content, origin, Map.of(), Boolean.TRUE.equals(overwrite), CREATED_BY));
         return Map.of("imported", contents.size());
+    }
+
+    @Tool(
+            name = "audio_import",
+            description =
+                    "Import sounds or music from a folder of the server into the library. Only files whose license allows it: origin, author and license are stored with each sound. Use hex_audio_set to play them, with the prefix 'r:' for the region.")
+    public Map<String, Object> importAudio(
+            @ToolParam(description = LIBRARY) String library,
+            @ToolParam(description = "Absolute path of the folder") String folder,
+            @ToolParam(description = "Files to import") List<AudioImport> sounds,
+            @ToolParam(description = SOURCE) String source,
+            @ToolParam(description = "Author") String author,
+            @ToolParam(description = LICENSE) String license,
+            @ToolParam(description = "Replace existing sounds, default false", required = false) Boolean overwrite) {
+        WorldId collection = library(library);
+        Origin origin = new Origin(source, author, license);
+        Map<AudioImport, byte[]> contents = new LinkedHashMap<>();
+        sounds.forEach(sound -> contents.put(sound, read(folder, sound.file())));
+        requireNew(collection, sounds.stream().map(AudioImport::path).toList(), overwrite);
+        contents.forEach((sound, content) -> audioService.store(
+                collection,
+                sound.path(),
+                content,
+                origin,
+                sound.description(),
+                Boolean.TRUE.equals(overwrite),
+                CREATED_BY));
+        return Map.of("imported", contents.size());
+    }
+
+    private static byte[] read(String folder, String name) {
+        Path root = Path.of(folder).normalize();
+        Path file = root.resolve(name).normalize();
+        if (!file.startsWith(root) || !Files.isRegularFile(file)) {
+            throw new McpToolException("File not found in the folder: " + name);
+        }
+        try {
+            return Files.readAllBytes(file);
+        } catch (IOException e) {
+            throw new McpToolException("Cannot read " + file, e);
+        }
+    }
+
+    private void requireNew(WorldId collection, Collection<String> paths, Boolean overwrite) {
+        if (Boolean.TRUE.equals(overwrite)) {
+            return;
+        }
+        List<String> existing = paths.stream()
+                .filter(path -> assetService.findByPath(collection, path).isPresent())
+                .toList();
+        if (!existing.isEmpty()) {
+            throw new McpToolException("Nothing was imported, these exist already: " + String.join(", ", existing));
+        }
     }
 
     @Tool(

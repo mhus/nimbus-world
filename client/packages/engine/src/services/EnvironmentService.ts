@@ -219,8 +219,6 @@ export class EnvironmentService {
   private shadowQuality: 'low' | 'medium' | 'high' = 'low';
   private shadowMaxDistance: number = 50;
 
-  // Ambient audio modifier (priority 50)
-  private ambientAudioModifier?: any; // Modifier<string>
 
   // Environment script management
   private environmentScripts: Map<string, EnvironmentScript> = new Map();
@@ -274,7 +272,6 @@ export class EnvironmentService {
     };
 
     this.initializeEnvironment();
-    this.initializeAmbientAudioModifier();
     this.initializeShadows();
     this.loadEnvironmentScriptsFromWorldInfo();
 
@@ -288,39 +285,11 @@ export class EnvironmentService {
   }
 
   /**
-   * Initialize ambient audio modifier
-   * Environment can set ambient music at priority 50
-   */
-  private initializeAmbientAudioModifier(): void {
-    const modifierService = this.appContext.services.modifier;
-    if (!modifierService) {
-      logger.debug('ModifierService not available, ambient audio modifier not created');
-      return;
-    }
-
-    const stack = modifierService.getModifierStack<string>('ambientAudio');
-    if (stack) {
-      // Create environment modifier (priority 50)
-      this.ambientAudioModifier = stack.addModifier('', 50);
-      this.ambientAudioModifier.setEnabled(false); // Disabled by default
-      logger.debug('Environment ambient audio modifier created', { prio: 50 });
-    }
-  }
-
-  /**
-   * Set environment ambient audio
-   * @param soundPath Path to ambient music (empty to clear)
+   * Set the sound of the weather, it plays beside the ambient background music
+   * @param soundPath Path to the sound (empty to clear)
    */
   setEnvironmentAmbientAudio(soundPath: string): void {
-    if (!this.ambientAudioModifier) {
-      logger.warn('Ambient audio modifier not initialized');
-      return;
-    }
-
-    this.ambientAudioModifier.setValue(soundPath);
-    this.ambientAudioModifier.setEnabled(soundPath.trim() !== '');
-
-    logger.debug('Environment ambient audio set', { soundPath, enabled: soundPath.trim() !== '' });
+    void this.appContext.services.audio?.playWeatherSound(soundPath);
   }
 
   /**
@@ -1320,23 +1289,14 @@ export class EnvironmentService {
       return false;
     }
 
+    // Most scripts only set values and have finished long ago
     const cancelled = scrawlService.cancelExecutor(runningScript.executorId);
-    if (cancelled) {
-      this.runningScripts.delete(name);
-
-      logger.debug('Environment script stopped', {
-        name: runningScript.name,
-        executorId: runningScript.executorId,
-      });
-
-      return true;
-    } else {
-      logger.error('Failed to stop environment script', {
-        name,
-        executorId: runningScript.executorId,
-      });
-      return false;
-    }
+    this.runningScripts.delete(name);
+    logger.debug(cancelled ? 'Environment script stopped' : 'Environment script had finished already', {
+      name,
+      executorId: runningScript.executorId,
+    });
+    return cancelled;
   }
 
   /**

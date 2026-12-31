@@ -38,7 +38,7 @@ export class HorizonGradientEnableCommand extends CommandHandler {
       return `Horizon gradient is ${service.isEnabled() ? 'enabled' : 'disabled'}`;
     }
 
-    const param = parameters[0].toLowerCase();
+    const param = String(parameters[0]).toLowerCase();
 
     if (param === 'true') {
       service.setEnabled(true);

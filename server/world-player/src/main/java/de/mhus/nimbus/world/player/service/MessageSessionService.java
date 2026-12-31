@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.player.service;
 
+import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.SessionManager;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
@@ -23,7 +24,7 @@ import tools.jackson.databind.ObjectMapper;
  * - TEAM: sessions whose cachedTeamId matches the target
  * - PLAYER: session whose entityId matches the target
  * - WORLD: sessions whose worldId starts with the target (prefix match for region/world/instance)
- * - HEX_GRID: sessions whose worldId matches exactly and cachedHexQ/R match hexQ/hexR from message
+ * - HEX_GRID: sessions whose worldId matches exactly and currentHex matches hexQ/hexR from message
  */
 @Service
 @Slf4j
@@ -119,8 +120,7 @@ public class MessageSessionService {
                         && hexR != null
                         && session.getWorldId() != null
                         && session.getWorldId().getFullId().equals(target)
-                        && hexQ.equals(session.getCachedHexQ())
-                        && hexR.equals(session.getCachedHexR());
+                        && TypeUtil.hexVector2(hexQ, hexR).equals(session.getCurrentHex());
         };
     }
 }

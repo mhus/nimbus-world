@@ -24,7 +24,7 @@ public class TextureLibraryService {
     private final SAssetService assetService;
 
     /**
-     * Where a texture comes from, all values are required.
+     * Where an asset comes from, all values are required.
      *
      * @param source  URL or description of the origin
      * @param license e.g. 'CC BY-SA 4.0'
@@ -35,6 +35,13 @@ public class TextureLibraryService {
             if (StringUtils.isAnyBlank(source, author, license)) {
                 throw new IllegalArgumentException("source, author and license are required");
             }
+        }
+
+        void applyTo(AssetMetadata metadata) {
+            metadata.setSource(source);
+            metadata.setAuthor(author);
+            metadata.setLicense(license);
+            metadata.setLicenseFixed(true);
         }
     }
 
@@ -64,7 +71,7 @@ public class TextureLibraryService {
                 .width(image.getWidth())
                 .height(image.getHeight())
                 .build();
-        setOrigin(metadata, origin);
+        origin.applyTo(metadata);
         properties.forEach(metadata::setProperty);
 
         Optional<SAsset> existing = assetService.findByPath(collection, path);
@@ -96,7 +103,7 @@ public class TextureLibraryService {
         for (SAsset asset : assets) {
             AssetMetadata metadata =
                     asset.getPublicData() == null ? AssetMetadata.builder().build() : asset.getPublicData();
-            setOrigin(metadata, origin);
+            origin.applyTo(metadata);
             assetService.updateMetadata(asset, metadata);
         }
         return assets.size();
@@ -105,13 +112,6 @@ public class TextureLibraryService {
     /** Image of a texture, empty if it is missing or cannot be read. */
     public Optional<BufferedImage> findImage(WorldId collection, String path) {
         return assetService.findByPath(collection, path).flatMap(asset -> read(assetService.loadContent(asset)));
-    }
-
-    private static void setOrigin(AssetMetadata metadata, Origin origin) {
-        metadata.setSource(origin.source());
-        metadata.setAuthor(origin.author());
-        metadata.setLicense(origin.license());
-        metadata.setLicenseFixed(true);
     }
 
     private static Optional<BufferedImage> read(InputStream content) {

@@ -51,7 +51,7 @@ export class CloudEnableCommand extends CommandHandler {
     }
 
     const id = parameters[0];
-    const enabledStr = parameters[1].toLowerCase();
+    const enabledStr = String(parameters[1]).toLowerCase();
 
     if (enabledStr !== 'true' && enabledStr !== 'false') {
       return 'Invalid enabled value. Must be "true" or "false".';

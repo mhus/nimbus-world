@@ -35,7 +35,7 @@ export class PrecipitationEnableCommand extends CommandHandler {
       return 'Usage: precipitationEnable [enabled]\nExample: precipitationEnable true';
     }
 
-    const enabledStr = parameters[0].toLowerCase();
+    const enabledStr = String(parameters[0]).toLowerCase();
 
     if (enabledStr !== 'true' && enabledStr !== 'false') {
       return 'Invalid enabled value. Must be "true" or "false".';

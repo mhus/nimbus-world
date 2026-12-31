@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.player.session;
 
 import de.mhus.nimbus.generated.network.ClientType;
 import de.mhus.nimbus.generated.types.ENTITY_POSES;
+import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.generated.types.Rotation;
 import de.mhus.nimbus.generated.types.Vector3;
@@ -95,6 +96,14 @@ public class PlayerSession {
     private Integer cachedHexQ;
     private Integer cachedHexR;
     private String cachedGameMode;
+
+    /** Hex the player is in, the session gets the weather of it. Not set for editors. */
+    private volatile HexVector2 currentHex;
+
+    /** Title and background sound of the hex that were sent to the client. */
+    private volatile String hexTitle;
+
+    private volatile String hexAudio;
 
     // Team cache: team membership for this session
     private volatile String cachedTeamId;

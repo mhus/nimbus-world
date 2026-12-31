@@ -20,7 +20,7 @@ const logger = getLogger('EnvironmentAmbientAudioCommand');
  *   /environmentAmbientAudio audio/music/forest.mp3
  *   /environmentAmbientAudio ""
  *
- * Note: Uses ModifierStack priority 50 (environment level)
+ * Note: Used by the weather, plays beside the ambient music of the ModifierStack
  */
 export class EnvironmentAmbientAudioCommand extends CommandHandler {
   private appContext: AppContext;
@@ -58,7 +58,7 @@ export class EnvironmentAmbientAudioCommand extends CommandHandler {
     const soundPath = String(parameters[0]);
 
     try {
-      // Set environment ambient audio (uses priority 50 modifier internally)
+      // Set environment ambient audio (beside the ambient music)
       environmentService.setEnvironmentAmbientAudio(soundPath);
 
       if (soundPath.trim() === '') {
@@ -66,7 +66,6 @@ export class EnvironmentAmbientAudioCommand extends CommandHandler {
         return { status: 'cleared' };
       } else {
         logger.debug(`✓ Environment ambient music set: ${soundPath}`);
-        logger.debug(`  Priority: 50 (environment level)`);
         return { status: 'set', soundPath };
       }
     } catch (error) {

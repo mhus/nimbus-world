@@ -39,7 +39,7 @@ export class LightningCommand extends CommandHandler {
     }
 
     const groupCount = toNumber(parameters[0]);
-    const toGroundStr = parameters[1].toLowerCase();
+    const toGroundStr = String(parameters[1]).toLowerCase();
 
     // Validate
     if (isNaN(groupCount) || groupCount < 1) {

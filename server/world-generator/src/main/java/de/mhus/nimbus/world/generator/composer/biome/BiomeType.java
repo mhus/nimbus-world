@@ -18,6 +18,7 @@ public enum BiomeType implements TsEnum {
             MountainBiome.class,
             "mountain",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/wind.ogg\",\"loop\":true,\"volume\":0.4}"),
                     Map.entry("g_offset", "30"),
                     Map.entry("g_roughness", "0.8"),
                     Map.entry("gf_flora", "mountain"),
@@ -31,6 +32,7 @@ public enum BiomeType implements TsEnum {
             ForestBiome.class,
             "forest",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/forest.ogg\",\"loop\":true,\"volume\":0.6}"),
                     Map.entry("g_offset", "5"),
                     Map.entry("g_asl", "20"),
                     Map.entry("dirtRatio", "0.3"),
@@ -39,12 +41,13 @@ public enum BiomeType implements TsEnum {
                     Map.entry("gf_fauna", "forest"),
                     Map.entry(
                             "ge_weather",
-                            "{\"base\":\"clear\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,900],\"next\":[\"cloudy\",\"wind\",\"fog\"]},\"cloudy\":{\"weight\":0.7,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\"]},\"overcast\":{\"weight\":0.4,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.35,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,70]}},\"thunderstorm\":{\"weight\":0.05,\"duration\":[60,240],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,90]}},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]},\"wind\":{\"weight\":0.1,\"duration\":[60,180],\"next\":[\"clear\",\"cloudy\"]}},\"seasonModifier\":{\"winter\":{\"snow\":0.5,\"rain\":-0.2,\"fog\":0.15},\"spring\":{\"rain\":0.2,\"cloudy\":0.1},\"summer\":{\"clear\":0.4,\"thunderstorm\":0.1},\"autumn\":{\"fog\":0.2,\"overcast\":0.2,\"wind\":0.15}}}"))),
+                            "{\"base\":\"clear\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,900],\"next\":[\"cloudy\",\"wind\",\"fog\"]},\"cloudy\":{\"weight\":0.7,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"snow\"]},\"overcast\":{\"weight\":0.4,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.35,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,70]}},\"thunderstorm\":{\"weight\":0.05,\"duration\":[60,240],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,90]}},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]},\"wind\":{\"weight\":0.1,\"duration\":[60,180],\"next\":[\"clear\",\"cloudy\"]},\"snow\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\"],\"params\":{\"intensity\":[20,50]}}},\"seasonModifier\":{\"winter\":{\"snow\":0.5,\"rain\":-0.2,\"fog\":0.15},\"spring\":{\"rain\":0.2,\"cloudy\":0.1},\"summer\":{\"clear\":0.4,\"thunderstorm\":0.1},\"autumn\":{\"fog\":0.2,\"overcast\":0.2,\"wind\":0.15}}}"))),
 
     PLAINS(
             PlainsBiome.class,
             "plains",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/forest.ogg\",\"loop\":true,\"volume\":0.3}"),
                     Map.entry("g_offset", "5"),
                     Map.entry("g_asl", "15"),
                     Map.entry("dirtRatio", "0.1"),
@@ -55,12 +58,13 @@ public enum BiomeType implements TsEnum {
                     Map.entry("gf_fauna", "plains"),
                     Map.entry(
                             "ge_weather",
-                            "{\"base\":\"clear\",\"baseWeight\":0.4,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,1200],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.5,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.25,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,60]}},\"thunderstorm\":{\"weight\":0.05,\"duration\":[60,180],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,80]}},\"wind\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]}},\"seasonModifier\":{\"winter\":{\"snow\":0.4,\"rain\":-0.2},\"spring\":{\"rain\":0.15,\"cloudy\":0.1},\"summer\":{\"clear\":0.5,\"heatwave\":0.05},\"autumn\":{\"fog\":0.1,\"overcast\":0.15,\"wind\":0.2}}}"))),
+                            "{\"base\":\"clear\",\"baseWeight\":0.4,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,1200],\"next\":[\"cloudy\",\"wind\",\"heatwave\"]},\"cloudy\":{\"weight\":0.5,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"snow\",\"fog\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.25,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,60]}},\"thunderstorm\":{\"weight\":0.05,\"duration\":[60,180],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,80]}},\"wind\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]},\"snow\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\"],\"params\":{\"intensity\":[20,50]}},\"heatwave\":{\"weight\":0.0,\"duration\":[300,900],\"next\":[\"clear\"]},\"fog\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\",\"clear\"]}},\"seasonModifier\":{\"winter\":{\"snow\":0.4,\"rain\":-0.2},\"spring\":{\"rain\":0.15,\"cloudy\":0.1},\"summer\":{\"clear\":0.5,\"heatwave\":0.05},\"autumn\":{\"fog\":0.1,\"overcast\":0.15,\"wind\":0.2}}}"))),
 
     DESERT(
             DesertBiome.class,
             "desert",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/wind.ogg\",\"loop\":true,\"volume\":0.4}"),
                     Map.entry("g_offset", "15"),
                     Map.entry("g_asl", "30"),
                     Map.entry("dirtRatio", "0.05"),
@@ -76,6 +80,7 @@ public enum BiomeType implements TsEnum {
             SwampBiome.class,
             "swamp",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/swamp.ogg\",\"loop\":true,\"volume\":0.6}"),
                     Map.entry("g_offset", "10"),
                     Map.entry("g_asl", "5"),
                     Map.entry("swampDepth", "3"),
@@ -92,6 +97,7 @@ public enum BiomeType implements TsEnum {
             MarshBiome.class,
             "swamp",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/swamp.ogg\",\"loop\":true,\"volume\":0.5}"),
                     Map.entry("g_offset", "5"),
                     Map.entry("g_asl", "2"),
                     Map.entry("swampDepth", "3"),
@@ -109,17 +115,19 @@ public enum BiomeType implements TsEnum {
             Biome.class,
             "island",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/music/town.mp3\",\"loop\":false,\"volume\":0.6}"),
                     Map.entry("g_offset", "1"),
                     Map.entry("gf_flora", "town"),
                     Map.entry("gf_density", "0.05"),
                     Map.entry(
                             "ge_weather",
-                            "{\"base\":\"clear\",\"baseWeight\":0.4,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,1200],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.5,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.25,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,60]}},\"thunderstorm\":{\"weight\":0.05,\"duration\":[60,180],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,80]}},\"wind\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]}},\"seasonModifier\":{\"winter\":{\"snow\":0.4,\"rain\":-0.2},\"spring\":{\"rain\":0.15,\"cloudy\":0.1},\"summer\":{\"clear\":0.5,\"heatwave\":0.05},\"autumn\":{\"fog\":0.1,\"overcast\":0.15,\"wind\":0.2}}}"))),
+                            "{\"base\":\"clear\",\"baseWeight\":0.4,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,1200],\"next\":[\"cloudy\",\"wind\",\"heatwave\"]},\"cloudy\":{\"weight\":0.5,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"snow\",\"fog\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.25,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,60]}},\"thunderstorm\":{\"weight\":0.05,\"duration\":[60,180],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,80]}},\"wind\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]},\"snow\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\"],\"params\":{\"intensity\":[20,50]}},\"heatwave\":{\"weight\":0.0,\"duration\":[300,900],\"next\":[\"clear\"]},\"fog\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\",\"clear\"]}},\"seasonModifier\":{\"winter\":{\"snow\":0.4,\"rain\":-0.2},\"spring\":{\"rain\":0.15,\"cloudy\":0.1},\"summer\":{\"clear\":0.5,\"heatwave\":0.05},\"autumn\":{\"fog\":0.1,\"overcast\":0.15,\"wind\":0.2}}}"))),
 
     COAST(
             CoastBiome.class,
             "coast",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/surf.ogg\",\"loop\":true,\"volume\":0.5}"),
                     Map.entry("gf_flora", "coast"),
                     Map.entry("gf_density", "0.1"),
                     Map.entry("gf_fauna", "coast"),
@@ -127,29 +135,31 @@ public enum BiomeType implements TsEnum {
                     Map.entry("gf_sea_density", "0.2"),
                     Map.entry(
                             "ge_weather",
-                            "{\"base\":\"clear\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,900],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.6,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"wind\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,70]}},\"thunderstorm\":{\"weight\":0.08,\"duration\":[60,240],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,90]}},\"wind\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"clear\",\"cloudy\",\"rain\"]},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]}},\"seasonModifier\":{\"winter\":{\"wind\":0.3,\"rain\":0.1,\"snow\":0.1},\"spring\":{\"fog\":0.1},\"summer\":{\"clear\":0.3},\"autumn\":{\"wind\":0.2,\"fog\":0.15,\"rain\":0.1}}}"))),
+                            "{\"base\":\"clear\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,900],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.6,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"wind\",\"snow\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,70]}},\"thunderstorm\":{\"weight\":0.08,\"duration\":[60,240],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,90]}},\"wind\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"clear\",\"cloudy\",\"rain\"]},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]},\"snow\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\"],\"params\":{\"intensity\":[20,50]}}},\"seasonModifier\":{\"winter\":{\"wind\":0.3,\"rain\":0.1,\"snow\":0.1},\"spring\":{\"fog\":0.1},\"summer\":{\"clear\":0.3},\"autumn\":{\"wind\":0.2,\"fog\":0.15,\"rain\":0.1}}}"))),
 
     ISLAND(
             IslandBiome.class,
             "island",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/surf.ogg\",\"loop\":true,\"volume\":0.5}"),
                     Map.entry("gf_flora", "island_tropical"),
                     Map.entry("gf_density", "0.3"),
                     Map.entry("gf_fauna", "island"),
                     Map.entry(
                             "ge_weather",
-                            "{\"base\":\"clear\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,900],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.6,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"wind\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,70]}},\"thunderstorm\":{\"weight\":0.08,\"duration\":[60,240],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,90]}},\"wind\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"clear\",\"cloudy\",\"rain\"]},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]}},\"seasonModifier\":{\"winter\":{\"wind\":0.3,\"rain\":0.1,\"snow\":0.1},\"spring\":{\"fog\":0.1},\"summer\":{\"clear\":0.3},\"autumn\":{\"wind\":0.2,\"fog\":0.15,\"rain\":0.1}}}"))),
+                            "{\"base\":\"clear\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":1.0,\"duration\":[300,900],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.6,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"rain\",\"wind\",\"snow\"]},\"overcast\":{\"weight\":0.3,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"overcast\",\"cloudy\",\"thunderstorm\"],\"params\":{\"intensity\":[20,70]}},\"thunderstorm\":{\"weight\":0.08,\"duration\":[60,240],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[50,90]}},\"wind\":{\"weight\":0.3,\"duration\":[120,600],\"next\":[\"clear\",\"cloudy\",\"rain\"]},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"clear\",\"cloudy\"]},\"snow\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\"],\"params\":{\"intensity\":[20,50]}}},\"seasonModifier\":{\"winter\":{\"wind\":0.3,\"rain\":0.1,\"snow\":0.1},\"spring\":{\"fog\":0.1},\"summer\":{\"clear\":0.3},\"autumn\":{\"wind\":0.2,\"fog\":0.15,\"rain\":0.1}}}"))),
 
     OCEAN(
             OceanBiome.class,
             "ocean",
             Map.ofEntries(
+                    Map.entry("ge_audio", "{\"path\":\"r:audio/ambient/surf.ogg\",\"loop\":true,\"volume\":0.4}"),
                     Map.entry("gf_fauna", "ocean"),
                     Map.entry("gf_sea_flora", "ocean"),
                     Map.entry("gf_sea_density", "0.4"),
                     Map.entry(
                             "ge_weather",
-                            "{\"base\":\"wind\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":0.5,\"duration\":[120,600],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.6,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"wind\"]},\"overcast\":{\"weight\":0.4,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.35,\"duration\":[120,600],\"next\":[\"overcast\",\"thunderstorm\",\"wind\"],\"params\":{\"intensity\":[30,80]}},\"thunderstorm\":{\"weight\":0.1,\"duration\":[60,300],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[60,100]}},\"wind\":{\"weight\":1.0,\"duration\":[120,600],\"next\":[\"clear\",\"cloudy\",\"rain\"]},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"wind\",\"cloudy\"]}},\"seasonModifier\":{\"winter\":{\"thunderstorm\":0.15,\"wind\":0.2,\"snow\":0.1},\"summer\":{\"clear\":0.3},\"autumn\":{\"fog\":0.2,\"wind\":0.15}}}")));
+                            "{\"base\":\"wind\",\"baseWeight\":0.3,\"scenarios\":{\"clear\":{\"weight\":0.5,\"duration\":[120,600],\"next\":[\"cloudy\",\"wind\"]},\"cloudy\":{\"weight\":0.6,\"duration\":[120,600],\"next\":[\"clear\",\"overcast\",\"wind\",\"snow\"]},\"overcast\":{\"weight\":0.4,\"duration\":[60,300],\"next\":[\"rain\",\"cloudy\"]},\"rain\":{\"weight\":0.35,\"duration\":[120,600],\"next\":[\"overcast\",\"thunderstorm\",\"wind\"],\"params\":{\"intensity\":[30,80]}},\"thunderstorm\":{\"weight\":0.1,\"duration\":[60,300],\"next\":[\"rain\",\"overcast\"],\"params\":{\"intensity\":[60,100]}},\"wind\":{\"weight\":1.0,\"duration\":[120,600],\"next\":[\"clear\",\"cloudy\",\"rain\"]},\"fog\":{\"weight\":0.15,\"duration\":[60,300],\"next\":[\"wind\",\"cloudy\"]},\"snow\":{\"weight\":0.0,\"duration\":[120,600],\"next\":[\"cloudy\"],\"params\":{\"intensity\":[20,50]}}},\"seasonModifier\":{\"winter\":{\"thunderstorm\":0.15,\"wind\":0.2,\"snow\":0.1},\"summer\":{\"clear\":0.3},\"autumn\":{\"fog\":0.2,\"wind\":0.15}}}")));
 
     private final Class<? extends Biome> biomeClass;
     private final String defaultBuilder;

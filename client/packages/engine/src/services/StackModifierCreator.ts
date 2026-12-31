@@ -106,7 +106,7 @@ export function createAllStackModifiers(appContext: AppContext): void {
       const audioService = appContext.services.audio;
       if (audioService) {
         // Play or stop ambient music based on path
-        audioService.playAmbientSound(soundPath, true, 1.0);
+        audioService.playAmbientSound(soundPath);
       }
     }
   );

@@ -38,7 +38,7 @@ export class SkyBoxEnableCommand extends CommandHandler {
       return 'Usage: skyBoxEnable [true|false]\nExample: skyBoxEnable true';
     }
 
-    const param = parameters[0].toLowerCase();
+    const param = String(parameters[0]).toLowerCase();
 
     if (param === 'true') {
       skyBoxService.setEnabled(true);

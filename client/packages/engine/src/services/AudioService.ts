@@ -8,6 +8,7 @@
  * - Handling gameplay sound playback (step sounds, swim sounds, etc.)
  */
 
+import { AmbientChannel } from './AmbientChannel';
 import { getLogger, type AudioDefinition, type ClientEntity, AudioType } from '@nimbus/shared';
 import {IDisposable, Vector3} from '@babylonjs/core';
 import type { AppContext } from '../AppContext';
@@ -355,14 +356,9 @@ export class AudioService implements IDisposable {
   // Track last swim sound time per entity to prevent overlapping
   private lastSwimSoundTime: Map<string, number> = new Map();
 
-  // Ambient music
-  private currentAmbientSound?: any; // Current ambient music sound
-  private currentAmbientPath?: string; // Current ambient music path
-  private ambientFadeInterval?: number; // Fade in/out interval ID
-  private ambientFadeResolve?: () => void; // Resolver of the currently running fade
-  private pendingAmbientPath?: string; // Pending ambient music path (waiting for engine ready)
-  private pendingAmbientVolume?: number; // Pending ambient music volume
-  private pendingAmbientLoop?: boolean; // Pending ambient music loop flag
+  // Background sound (music, sound of the place) and the sound of the weather play side by side
+  private readonly ambientChannel = this.createAmbientChannel('ambient');
+  private readonly weatherChannel = this.createAmbientChannel('weather');
 
   // Speech/narration
   private currentSpeech?: any; // Current speech sound
@@ -426,13 +422,8 @@ export class AudioService implements IDisposable {
     this.ambientVolume = Math.max(0, Math.min(1, volume)); // Clamp between 0 and 1
     logger.debug('Ambient volume set to ' + this.ambientVolume);
 
-    // Update current ambient sound volume if playing
-    if (this.currentAmbientSound && this.ambientVolume > 0) {
-      this.currentAmbientSound.volume = this.ambientVolume;
-    } else if (this.currentAmbientSound && this.ambientVolume <= 0) {
-      // Stop ambient if volume is 0 or below
-      this.stopAmbientSound();
-    }
+    this.ambientChannel.updateVolume();
+    this.weatherChannel.updateVolume();
   }
 
   /**
@@ -484,7 +475,7 @@ export class AudioService implements IDisposable {
 
       logger.debug('Audio engine created', {
         hasEngine: !!this.audioEngine,
-        unlocked: this.audioEngine?.unlocked,
+        unlocked: this.isAudioRunning(),
         hasListener: !!this.audioEngine?.listener
       });
 
@@ -533,7 +524,7 @@ export class AudioService implements IDisposable {
       }
 
       // Unlock audio engine (waits for user interaction if needed)
-      if (this.audioEngine && !this.audioEngine.unlocked) {
+      if (this.audioEngine && !this.isAudioRunning()) {
         logger.debug('Audio engine locked - waiting for user interaction');
 
         // Register unlock handler only once
@@ -543,11 +534,12 @@ export class AudioService implements IDisposable {
           // Set up click/key event listeners to unlock audio
           const unlockHandler = async () => {
             try {
-              if (this.audioEngine && !this.audioEngine.unlocked) {
+              if (this.audioEngine && !this.isAudioRunning()) {
                 await this.audioEngine.unlockAsync();
                 logger.debug('Audio engine unlocked and ready via user interaction');
                 this.playPendingSounds();
-                this.playPendingAmbientMusic();
+                this.ambientChannel.resume();
+                this.weatherChannel.resume();
 
                 // Remove event listeners after unlock
                 window.removeEventListener('click', unlockHandler);
@@ -570,7 +562,8 @@ export class AudioService implements IDisposable {
         logger.debug('Audio engine ready');
         // Already unlocked - play any pending sounds immediately
         this.playPendingSounds();
-        this.playPendingAmbientMusic();
+        this.ambientChannel.resume();
+        this.weatherChannel.resume();
       }
     } catch (error) {
       logger.error('Failed to create audio engine', {}, error as Error);
@@ -874,32 +867,6 @@ export class AudioService implements IDisposable {
     // Always return true if audio engine exists
     // Babylon.js handles audio unlock internally via unlockAsync()
     return !!this.audioEngine;
-  }
-
-  /**
-   * Play pending ambient music after audio engine becomes ready
-   */
-  private async playPendingAmbientMusic(): Promise<void> {
-    if (!this.pendingAmbientPath || this.pendingAmbientPath.trim() === '') {
-      return; // No pending ambient music
-    }
-
-    logger.debug('Playing pending ambient music', {
-      path: this.pendingAmbientPath,
-      volume: this.pendingAmbientVolume
-    });
-
-    const path = this.pendingAmbientPath;
-    const volume = this.pendingAmbientVolume ?? 1.0;
-    const loop = this.pendingAmbientLoop ?? false;
-
-    // Clear pending before playing (to avoid loops)
-    this.pendingAmbientPath = undefined;
-    this.pendingAmbientVolume = undefined;
-    this.pendingAmbientLoop = undefined;
-
-    // Play the ambient music
-    await this.playAmbientSound(path, true, volume, loop);
   }
 
   /**
@@ -1407,8 +1374,9 @@ export class AudioService implements IDisposable {
   dispose(): void {
     logger.debug('Disposing AudioService');
 
-    // Stop ambient music
-    this.stopAmbientSound();
+    // Stop background sounds
+    this.ambientChannel.dispose();
+    this.weatherChannel.dispose();
 
     // Dispose legacy cache
     this.clearCache();
@@ -1529,157 +1497,31 @@ export class AudioService implements IDisposable {
   // ========================================
 
   /**
-   * Play ambient background music with fade in
-   * @param soundPath Path to ambient music file (empty string stops ambient music)
-   * @param stream Whether to stream the audio (default: true for large music files)
-   * @param volume Volume (0.0 - 1.0), multiplied by ambientVolume
+   * Play ambient background music with fade in, only one at a time
+   * @param soundPath Path to the music file (empty string stops it), parameters see parseAmbientPath
    */
-  async playAmbientSound(soundPath: string, stream: boolean = true, volume: number = 1.0, loop: boolean = false): Promise<void> {
-
-      // Empty path → stop ambient music
-      if (!soundPath || soundPath.trim() === '') {
-          this.pendingAmbientPath = undefined;
-          this.pendingAmbientVolume = undefined;
-          await this.stopAmbientSound();
-          return;
-      }
-
-    // Parse query string from soundPath
-    const questionMarkIndex = soundPath.indexOf('?');
-    if (questionMarkIndex !== -1) {
-      const queryString = soundPath.substring(questionMarkIndex + 1);
-      soundPath = soundPath.substring(0, questionMarkIndex);
-
-      if (queryString === 'loop') {
-        loop = true;
-      }
-    }
-
-    // Check if audio engine is ready
-    if (!this.audioEngine) {
-      logger.debug('Audio engine not ready, deferring ambient music', { soundPath, volume });
-      this.pendingAmbientPath = soundPath;
-      this.pendingAmbientVolume = volume;
-      this.pendingAmbientLoop = loop;
-      return;
-    }
-
-    // Check if ambientVolume is 0 or below → don't play
-    if (this.ambientVolume <= 0) {
-      logger.debug('Ambient volume is 0 or below, not playing ambient music', { soundPath });
-      return;
-    }
-
-    // Stop current ambient music if playing different track
-    if (this.currentAmbientSound && this.currentAmbientPath !== soundPath) {
-      await this.stopAmbientSound();
-    }
-
-    // Already playing this track → don't restart
-    if (this.currentAmbientPath === soundPath && this.currentAmbientSound) {
-      logger.debug('Ambient music already playing', { soundPath });
-      return;
-    }
-
-    // Clear pending (we're playing now)
-    this.pendingAmbientPath = undefined;
-    this.pendingAmbientVolume = undefined;
-    this.pendingAmbientLoop = undefined;
-
-    try {
-      logger.debug('Loading ambient music', { soundPath, stream, volume });
-
-      // Load ambient music (non-spatial, looping)
-      const sound = await this.loadAudio(soundPath, {
-        volume: 0, // Start at 0 for fade in
-        loop: loop, // Always loop ambient music
-        autoplay: false,
-        spatialSound: false, // Ambient music is non-spatial
-      });
-
-      if (!sound) {
-        logger.error('Failed to load ambient music', { soundPath });
-        return;
-      }
-
-      this.currentAmbientSound = sound;
-      this.currentAmbientPath = soundPath;
-
-      // Start playing
-      sound.play();
-
-      // Fade in
-      const targetVolume = volume * this.ambientVolume;
-      await this.fadeSound(sound, 0, targetVolume, 2000); // 2 second fade in
-
-      logger.debug('Ambient music playing', { soundPath, volume: targetVolume });
-    } catch (error) {
-      logger.error('Failed to play ambient music', { soundPath, error: (error as Error).message });
-    }
+  async playAmbientSound(soundPath: string): Promise<void> {
+    await this.ambientChannel.play(soundPath);
   }
 
   /**
-   * Stop ambient background music with fade out
+   * Play the sound of the weather, it does not replace the ambient background music
+   * @param soundPath Path to the sound file (empty string stops it), parameters see parseAmbientPath
    */
-  async stopAmbientSound(): Promise<void> {
-    if (!this.currentAmbientSound) {
-      return; // No ambient music playing
-    }
-
-    logger.debug('Stopping ambient music', { path: this.currentAmbientPath });
-
-    // Fade out
-    const currentVolume = this.currentAmbientSound.volume;
-    await this.fadeSound(this.currentAmbientSound, currentVolume, 0, 1000); // 1 second fade out
-
-    // Stop and dispose
-    this.currentAmbientSound.stop();
-    this.currentAmbientSound = undefined;
-    this.currentAmbientPath = undefined;
-
-    logger.debug('Ambient music stopped');
+  async playWeatherSound(soundPath: string): Promise<void> {
+    await this.weatherChannel.play(soundPath);
   }
 
-  /**
-   * Fade sound volume from start to end over duration
-   * @param sound Sound object
-   * @param startVolume Starting volume (0.0 - 1.0)
-   * @param endVolume Target volume (0.0 - 1.0)
-   * @param duration Duration in milliseconds
-   */
-  private fadeSound(sound: any, startVolume: number, endVolume: number, duration: number): Promise<void> {
-    return new Promise((resolve) => {
-      const steps = 50; // Number of fade steps
-      const stepDuration = duration / steps;
-      const volumeStep = (endVolume - startVolume) / steps;
+  /** The browser only allows sounds after the first interaction of the player. */
+  private isAudioRunning(): boolean {
+    return this.audioEngine?.state === 'running';
+  }
 
-      let currentStep = 0;
-      sound.volume = startVolume;
-
-      // Clear any existing fade interval and resolve its promise so an
-      // interrupted fade does not leave a dangling, never-settled promise.
-      if (this.ambientFadeInterval) {
-        clearInterval(this.ambientFadeInterval);
-        this.ambientFadeInterval = undefined;
-        this.ambientFadeResolve?.();
-        this.ambientFadeResolve = undefined;
-      }
-
-      this.ambientFadeResolve = resolve;
-
-      this.ambientFadeInterval = window.setInterval(() => {
-        currentStep++;
-
-        if (currentStep >= steps) {
-          sound.volume = endVolume;
-          clearInterval(this.ambientFadeInterval!);
-          this.ambientFadeInterval = undefined;
-          this.ambientFadeResolve = undefined;
-          resolve();
-        } else {
-          sound.volume = startVolume + (volumeStep * currentStep);
-        }
-      }, stepDuration);
+  private createAmbientChannel(name: string): AmbientChannel {
+    return new AmbientChannel(name, {
+      isReady: () => this.isAudioRunning(),
+      getMasterVolume: () => this.ambientVolume,
+      load: (path, loop) => this.loadAudio(path, { volume: 0, loop, autoplay: false, spatialSound: false }),
     });
   }
 

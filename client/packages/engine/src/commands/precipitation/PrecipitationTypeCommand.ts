@@ -36,7 +36,7 @@ export class PrecipitationTypeCommand extends CommandHandler {
       return 'Usage: precipitationType [type]\nExample: precipitationType rain';
     }
 
-    const typeArg = parameters[0].toLowerCase();
+    const typeArg = String(parameters[0]).toLowerCase();
     let type: PrecipitationType;
 
     if (typeArg === 'rain') {

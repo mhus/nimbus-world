@@ -2,24 +2,37 @@ package de.mhus.nimbus.world.life.service;
 
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.life.model.ChunkCoordinate;
+import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
-import de.mhus.nimbus.world.shared.world.WHexGrid;
-import de.mhus.nimbus.world.shared.world.WHexGridService;
+import de.mhus.nimbus.world.shared.world.HexChangedMessage;
+import de.mhus.nimbus.world.shared.world.HexSettingsService;
+import de.mhus.nimbus.world.shared.world.HexWeather;
+import de.mhus.nimbus.world.shared.world.HexWeatherNowMessage;
+import de.mhus.nimbus.world.shared.world.RunningWeatherService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import de.mhus.nimbus.world.shared.world.WorldTimeService;
 import jakarta.annotation.PostConstruct;
-import java.util.*;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -27,26 +40,32 @@ import tools.jackson.databind.ObjectMapper;
  *
  * Runs as a scheduled service parallel to SimulatorService.
  * Tracks active hex grids (derived from active chunks) and simulates weather
- * phases based on the weather descriptor (w_{epoch} parameter in WHexGrid).
+ * phases based on the weather of the hex, see {@link HexSettingsService}.
  *
- * Weather commands are broadcast to clients via SessionCommandService.sendToHexGrid().
+ * Weather commands are broadcast to clients via SessionCommandService.sendToHexGrid(). The running weather is
+ * kept in the {@link RunningWeatherService}, players that enter the hex later get it from there.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class WeatherSimulationService implements MultiWorldChunkService.WorldChunkChangeListener {
 
+    /** The running weather stays known a bit longer than its phase, until the simulation has started the next one. */
+    private static final int PHASE_GAP_SECONDS = 60;
+
     private final MultiWorldChunkService multiWorldChunkService;
     private final SessionCommandService sessionCommandService;
-    private final WHexGridService hexGridService;
+    private final HexSettingsService hexSettingsService;
+    private final RunningWeatherService runningWeatherService;
     private final WWorldService worldService;
     private final WWorldInstanceService worldInstanceService;
     private final WorldTimeService worldTimeService;
+    private final WorldRedisMessagingService redisMessaging;
     private final ObjectMapper objectMapper;
 
     /**
      * Weather state per hex grid per world.
-     * Key: worldId -> "q;r" -> HexWeatherState
+     * Key: full worldId -> "q;r" -> HexWeatherState
      */
     private final Map<String, Map<String, HexWeatherState>> worldWeatherStates = new ConcurrentHashMap<>();
 
@@ -60,37 +79,19 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
     @PostConstruct
     public void init() {
         multiWorldChunkService.addWorldChunkChangeListener(this);
+        redisMessaging.subscribeToAllWorlds(HexChangedMessage.CHANNEL, this::handleHexChanged);
+        redisMessaging.subscribeToAllWorlds(HexWeatherNowMessage.CHANNEL, this::handleWeatherNow);
         log.info("WeatherSimulationService initialized");
     }
 
     @Override
     public void onChunksActivated(WorldId worldId, Set<ChunkCoordinate> added) {
         String wid = worldId.getFullId();
-        WWorld world = getCachedWorld(wid);
-        if (world == null) return;
-
-        int hexGridSize = world.getPublicData() != null ? world.getPublicData().getHexGridSize() : 0;
-        int chunkSize = world.getPublicData() != null ? world.getPublicData().getChunkSize() : 16;
-        if (hexGridSize <= 0) return;
-
         Map<String, HexWeatherState> hexStates =
                 worldWeatherStates.computeIfAbsent(wid, k -> new ConcurrentHashMap<>());
-
-        // Determine hex grids for activated chunks
-        Set<String> newHexKeys = new HashSet<>();
-        for (ChunkCoordinate chunk : added) {
-            HexVector2[] hexes = HexMathUtil.getHexesForChunk(hexGridSize, chunkSize, chunk.getCx(), chunk.getCz());
-            for (HexVector2 hex : hexes) {
-                String hexKey = hex.getQ() + ";" + hex.getR();
-                newHexKeys.add(hexKey);
-            }
-        }
-
-        // Initialize weather state for new hex grids
-        int epoch = getCachedEpoch(wid);
-        for (String hexKey : newHexKeys) {
-            if (!hexStates.containsKey(hexKey)) {
-                initializeHexWeather(wid, hexKey, epoch, hexStates);
+        for (HexVector2 hex : findHexes(wid, added)) {
+            if (!hexStates.containsKey(TypeUtil.toStringHexCoord(hex))) {
+                initializeHexWeather(wid, hex, hexStates);
             }
         }
     }
@@ -116,23 +117,18 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
             // Check if world still has active chunks
             WorldId wid = WorldId.of(worldId).orElse(null);
             if (wid == null) continue;
-            Set<ChunkCoordinate> activeChunks = multiWorldChunkService.getActiveChunks(wid);
-            if (activeChunks.isEmpty()) {
-                // No active chunks - clean up weather states
-                if (!hexStates.isEmpty()) {
-                    log.debug("No active chunks for world {}, clearing {} weather states", worldId, hexStates.size());
-                    hexStates.clear();
-                }
+            if (multiWorldChunkService.getActiveChunks(wid).isEmpty()) {
+                forgetWorld(worldId, hexStates);
                 continue;
             }
 
-            for (Map.Entry<String, HexWeatherState> hexEntry : hexStates.entrySet()) {
+            for (HexWeatherState state : hexStates.values()) {
                 try {
-                    simulateHexWeather(worldId, hexEntry.getKey(), hexEntry.getValue(), currentTime);
+                    simulateHexWeather(worldId, state, currentTime);
                 } catch (Exception e) {
                     log.error(
                             "Error simulating weather for hex {} in world {}: {}",
-                            hexEntry.getKey(),
+                            state.hex,
                             worldId,
                             e.getMessage(),
                             e);
@@ -141,87 +137,137 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
         }
     }
 
-    private void initializeHexWeather(
-            String worldId, String hexKey, int epoch, Map<String, HexWeatherState> hexStates) {
-        try {
-            // Load weather descriptor from WHexGrid
-            String descriptor = loadWeatherDescriptor(worldId, hexKey, epoch);
-            if (descriptor == null) {
-                log.debug("No weather descriptor for hex {} in world {}", hexKey, worldId);
-                return;
-            }
+    /** Without active chunks there is no weather. World and epoch are read again when players come back. */
+    private void forgetWorld(String worldId, Map<String, HexWeatherState> hexStates) {
+        if (!hexStates.isEmpty()) {
+            log.debug("No active chunks for world {}, clearing {} weather states", worldId, hexStates.size());
+            hexStates.values().forEach(state -> runningWeatherService.remove(worldId, state.hex));
+            hexStates.clear();
+        }
+        worldCache.remove(worldId);
+        epochCache.remove(worldId);
+    }
 
-            JsonNode descriptorNode = objectMapper.readTree(descriptor);
-            String baseScenario = descriptorNode.path("base").asText("clear");
-            boolean permanent = descriptorNode.path("permanent").asBoolean(false);
-
-            HexWeatherState state = new HexWeatherState();
-            state.descriptor = descriptorNode;
-            state.currentScenario = baseScenario;
-            state.phaseEndTime = System.currentTimeMillis(); // Trigger immediate first weather
-            state.permanent = permanent;
-
-            hexStates.put(hexKey, state);
-            log.info(
-                    "Initialized weather for hex {} in world {}: base={}, permanent={}",
-                    hexKey,
-                    worldId,
-                    baseScenario,
-                    permanent);
-
-        } catch (Exception e) {
-            log.error("Failed to initialize weather for hex {} in world {}: {}", hexKey, worldId, e.getMessage(), e);
+    private void handleHexChanged(String topic, String message) {
+        HexChangedMessage changed = objectMapper.readValue(message, HexChangedMessage.class);
+        if (changed.setting() == HexChangedMessage.Setting.WEATHER) {
+            findActiveWorlds(topic, HexChangedMessage.CHANNEL)
+                    .forEach(worldId -> reloadWeather(worldId, TypeUtil.hexVector2(changed.q(), changed.r())));
         }
     }
 
-    private void simulateHexWeather(String worldId, String hexKey, HexWeatherState state, long currentTime) {
-        if (state.descriptor == null) return;
+    private void handleWeatherNow(String topic, String message) {
+        HexWeatherNowMessage now = objectMapper.readValue(message, HexWeatherNowMessage.class);
+        findActiveWorlds(topic, HexWeatherNowMessage.CHANNEL).forEach(worldId -> {
+            HexVector2 hex = TypeUtil.hexVector2(now.q(), now.r());
+            HexWeatherState state = worldWeatherStates.get(worldId).get(TypeUtil.toStringHexCoord(hex));
+            if (state != null) {
+                startScenario(worldId, state, now.scenario(), now.durationSeconds(), System.currentTimeMillis());
+            }
+        });
+    }
 
+    /** The world of the topic and all of its instances that are simulated here. */
+    private List<String> findActiveWorlds(String topic, String channel) {
+        String changedWorld = topic.substring("world:".length(), topic.lastIndexOf(":" + channel));
+        return worldWeatherStates.keySet().stream()
+                .filter(worldId -> WorldId.of(worldId)
+                        .filter(id -> id.matchesFullWorld(changedWorld))
+                        .isPresent())
+                .toList();
+    }
+
+    private void reloadWeather(String worldId, HexVector2 hex) {
+        Set<ChunkCoordinate> activeChunks =
+                WorldId.of(worldId).map(multiWorldChunkService::getActiveChunks).orElse(Set.of());
+        if (!findHexes(worldId, activeChunks).contains(hex)) {
+            return;
+        }
+        Map<String, HexWeatherState> hexStates = worldWeatherStates.get(worldId);
+        boolean hadWeather = hexStates.remove(TypeUtil.toStringHexCoord(hex)) != null;
+        if (!initializeHexWeather(worldId, hex, hexStates) && hadWeather) {
+            runningWeatherService.remove(worldId, hex);
+            sessionCommandService.sendToHexGrid(
+                    worldId,
+                    hex.getQ(),
+                    hex.getR(),
+                    RunningWeatherService.COMMAND,
+                    List.of(RunningWeatherService.CLEAR));
+        }
+    }
+
+    private Set<HexVector2> findHexes(String worldId, Set<ChunkCoordinate> chunks) {
+        WWorld world = getCachedWorld(worldId);
+        int hexGridSize = world == null || world.getPublicData() == null
+                ? 0
+                : world.getPublicData().getHexGridSize();
+        if (hexGridSize <= 0) {
+            return Set.of();
+        }
+        int chunkSize = world.getPublicData().getChunkSize();
+        Set<HexVector2> hexes = new LinkedHashSet<>();
+        for (ChunkCoordinate chunk : chunks) {
+            hexes.addAll(
+                    Arrays.asList(HexMathUtil.getHexesForChunk(hexGridSize, chunkSize, chunk.getCx(), chunk.getCz())));
+        }
+        return hexes;
+    }
+
+    /** @return false if the hex has no weather */
+    private boolean initializeHexWeather(String worldId, HexVector2 hex, Map<String, HexWeatherState> hexStates) {
+        int epoch = getCachedEpoch(worldId);
+        Optional<HexWeather> weather;
+        try {
+            weather = hexSettingsService
+                    .findHex(worldId, hex, epoch)
+                    .flatMap(found -> hexSettingsService.findWeather(found, epoch));
+        } catch (Exception e) {
+            log.error("Failed to initialize weather for hex {} in world {}: {}", hex, worldId, e.getMessage(), e);
+            return false;
+        }
+        weather.ifPresent(found -> {
+            hexStates.put(TypeUtil.toStringHexCoord(hex), new HexWeatherState(hex, found));
+            log.info(
+                    "Initialized weather for hex {} in world {}: base={}, permanent={}",
+                    hex,
+                    worldId,
+                    found.base(),
+                    found.permanent());
+        });
+        return weather.isPresent();
+    }
+
+    private void simulateHexWeather(String worldId, HexWeatherState state, long currentTime) {
         // Check if current phase has ended
         if (currentTime < state.phaseEndTime) return;
 
-        // Determine next scenario
-        String nextScenario;
-        int durationSeconds;
-        Map<String, String> params;
-
-        if (state.permanent) {
-            nextScenario = state.descriptor.path("base").asText("clear");
-            durationSeconds = 1800; // 30 minutes for permanent weather
-            params = resolveParams(state.descriptor, nextScenario);
+        if (state.weather.permanent()) {
+            startScenario(worldId, state, state.weather.base(), HexWeather.MAX_DURATION, currentTime);
         } else {
-            nextScenario = selectNextScenario(worldId, state);
-            durationSeconds = selectDuration(state.descriptor, nextScenario);
-            params = resolveParams(state.descriptor, nextScenario);
+            String next = selectNextScenario(worldId, state);
+            startScenario(worldId, state, next, selectDuration(state.weather, next), currentTime);
         }
+    }
 
-        // Update state
-        state.currentScenario = nextScenario;
+    private void startScenario(
+            String worldId, HexWeatherState state, String scenario, int durationSeconds, long currentTime) {
+        state.currentScenario = scenario;
         state.phaseEndTime = currentTime + (durationSeconds * 1000L);
 
         // Build command args: startEnvironmentScript("rain", "intensity", "70", ...)
         List<String> args = new ArrayList<>();
-        args.add(nextScenario);
-        for (Map.Entry<String, String> param : params.entrySet()) {
-            args.add(param.getKey());
-            args.add(param.getValue());
-        }
+        args.add(scenario);
+        resolveParams(state.weather, scenario).forEach((name, value) -> {
+            args.add(name);
+            args.add(value);
+        });
 
-        // Parse hex coordinates
-        String[] parts = hexKey.split(";");
-        int hexQ = Integer.parseInt(parts[0]);
-        int hexR = Integer.parseInt(parts[1]);
+        runningWeatherService.put(
+                worldId, state.hex, args, Duration.ofSeconds((long) durationSeconds + PHASE_GAP_SECONDS));
+        sessionCommandService.sendToHexGrid(
+                worldId, state.hex.getQ(), state.hex.getR(), RunningWeatherService.COMMAND, args);
 
-        // Broadcast to clients
-        sessionCommandService.sendToHexGrid(worldId, hexQ, hexR, "startEnvironmentScript", args);
-
-        log.info(
-                "Weather change in world {} hex {}: {} for {}s (params: {})",
-                worldId,
-                hexKey,
-                nextScenario,
-                durationSeconds,
-                params);
+        log.info("Weather change in world {} hex {}: {} for {}s", worldId, state.hex, args, durationSeconds);
     }
 
     /**
@@ -229,55 +275,25 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
      * Considers: allowed transitions (next), base weight, season/daytime modifiers.
      */
     private String selectNextScenario(String worldId, HexWeatherState state) {
-        JsonNode descriptor = state.descriptor;
-        JsonNode scenarios = descriptor.path("scenarios");
-        JsonNode currentScenarioNode = scenarios.path(state.currentScenario);
-        double baseWeight = descriptor.path("baseWeight").asDouble(0.3);
-        String baseScenario = descriptor.path("base").asText("clear");
-
-        // Get allowed next scenarios
-        List<String> candidates = new ArrayList<>();
-        JsonNode nextNode = currentScenarioNode.path("next");
-        if (nextNode.isArray()) {
-            for (JsonNode n : nextNode) {
-                candidates.add(n.asText());
-            }
+        HexWeather weather = state.weather;
+        Set<String> candidates = new LinkedHashSet<>();
+        HexWeather.Scenario current = weather.scenarios().get(state.currentScenario);
+        if (current != null) {
+            candidates.addAll(current.next());
         }
-        // Always add base as candidate
-        if (!candidates.contains(baseScenario)) {
-            candidates.add(baseScenario);
-        }
+        candidates.add(weather.base());
+        candidates.retainAll(weather.scenarios().keySet());
 
-        // Get season and daytime modifiers
-        String season = getCurrentSeason(worldId);
-        String daytime = getCurrentDaytime(worldId);
-        JsonNode seasonMod = descriptor.path("seasonModifier").path(season);
-        JsonNode daytimeMod = descriptor.path("daytimeModifier").path(daytime);
+        Map<String, Double> seasonModifier = weather.seasonModifier().getOrDefault(getCurrentSeason(worldId), Map.of());
+        Map<String, Double> daytimeModifier =
+                weather.daytimeModifier().getOrDefault(getCurrentDaytime(worldId), Map.of());
 
-        // Calculate weights
         Map<String, Double> weights = new LinkedHashMap<>();
         for (String candidate : candidates) {
-            JsonNode scenarioNode = scenarios.path(candidate);
-            if (scenarioNode.isMissingNode()) continue;
-
-            double weight = scenarioNode.path("weight").asDouble(0.5);
-
-            // Apply season modifier
-            if (!seasonMod.isMissingNode() && seasonMod.has(candidate)) {
-                weight += seasonMod.path(candidate).asDouble(0);
-            }
-
-            // Apply daytime modifier
-            if (!daytimeMod.isMissingNode() && daytimeMod.has(candidate)) {
-                weight += daytimeMod.path(candidate).asDouble(0);
-            }
-
-            // Apply base weight bonus
-            if (candidate.equals(baseScenario)) {
-                weight += baseWeight;
-            }
-
-            // Clamp to zero
+            double weight = weather.scenarios().get(candidate).weight()
+                    + seasonModifier.getOrDefault(candidate, 0.0)
+                    + daytimeModifier.getOrDefault(candidate, 0.0)
+                    + (candidate.equals(weather.base()) ? weather.baseWeight() : 0);
             weights.put(candidate, Math.max(0, weight));
         }
 
@@ -285,117 +301,46 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
         double totalWeight =
                 weights.values().stream().mapToDouble(Double::doubleValue).sum();
         if (totalWeight <= 0) {
-            return baseScenario;
+            return weather.base();
         }
 
         double random = ThreadLocalRandom.current().nextDouble() * totalWeight;
         double cumulative = 0;
         for (Map.Entry<String, Double> entry : weights.entrySet()) {
             cumulative += entry.getValue();
-            if (random <= cumulative) {
+            if (random < cumulative) {
                 return entry.getKey();
             }
         }
 
-        return baseScenario;
+        return weather.base();
     }
 
     /**
      * Select a random duration within the scenario's [min, max] range.
      */
-    private int selectDuration(JsonNode descriptor, String scenario) {
-        JsonNode scenarioNode = descriptor.path("scenarios").path(scenario);
-        JsonNode durationNode = scenarioNode.path("duration");
-
-        int min = 30;
-        int max = 300;
-
-        if (durationNode.isArray() && durationNode.size() >= 2) {
-            min = durationNode.get(0).asInt(30);
-            max = durationNode.get(1).asInt(300);
-        }
-
-        // Clamp to allowed range
-        min = Math.max(30, min);
-        max = Math.min(1800, max);
-
-        return ThreadLocalRandom.current().nextInt(min, max + 1);
+    private int selectDuration(HexWeather weather, String name) {
+        HexWeather.Scenario scenario = weather.scenarios().get(name);
+        return scenario == null
+                ? HexWeather.MIN_DURATION
+                : ThreadLocalRandom.current().nextInt(scenario.minDuration(), scenario.maxDuration() + 1);
     }
 
     /**
      * Resolve random parameter values from the scenario's params definition.
-     * Each param has a [min, max] range.
      */
-    private Map<String, String> resolveParams(JsonNode descriptor, String scenario) {
+    private Map<String, String> resolveParams(HexWeather weather, String name) {
         Map<String, String> result = new LinkedHashMap<>();
-        JsonNode scenarioNode = descriptor.path("scenarios").path(scenario);
-        JsonNode paramsNode = scenarioNode.path("params");
-
-        if (paramsNode.isObject()) {
-            var fields = paramsNode.properties().iterator();
-            while (fields.hasNext()) {
-                var field = fields.next();
-                JsonNode value = field.getValue();
-
-                if (value.isArray() && value.size() >= 2) {
-                    double min = value.get(0).asDouble();
-                    double max = value.get(1).asDouble();
-                    double randomValue = min + ThreadLocalRandom.current().nextDouble() * (max - min);
-
-                    // Use integer if both bounds are integers and >= 1
-                    if (min >= 1 && min == Math.floor(min) && max == Math.floor(max)) {
-                        result.put(field.getKey(), String.valueOf((int) Math.round(randomValue)));
-                    } else {
-                        result.put(field.getKey(), String.format("%.2f", randomValue));
-                    }
-                } else if (value.isNumber()) {
-                    result.put(field.getKey(), value.asText());
-                }
-            }
+        HexWeather.Scenario scenario = weather.scenarios().get(name);
+        if (scenario != null) {
+            scenario.params().forEach((param, range) -> {
+                double value = range.min() + ThreadLocalRandom.current().nextDouble() * (range.max() - range.min());
+                result.put(
+                        param,
+                        range.whole() ? String.valueOf(Math.round(value)) : String.format(Locale.ROOT, "%.2f", value));
+            });
         }
-
         return result;
-    }
-
-    private String loadWeatherDescriptor(String worldId, String hexKey, int epoch) {
-        WorldId wid = WorldId.of(worldId).orElse(null);
-        if (wid == null) return null;
-
-        // Parse hex key "q;r" to HexVector2
-        String[] parts = hexKey.split(";");
-        HexVector2 hexPos = HexVector2.builder()
-                .q(Integer.parseInt(parts[0]))
-                .r(Integer.parseInt(parts[1]))
-                .build();
-
-        List<WHexGrid> grids = hexGridService.findAllByWorldIdAndPosition(wid.getId(), hexPos);
-        if (grids.isEmpty()) return null;
-
-        // Find matching grid for epoch
-        WHexGrid hexGrid = grids.stream()
-                .filter(g -> g.getEpoches().isEmpty() || g.getEpoches().contains(epoch))
-                .findFirst()
-                .orElse(null);
-
-        if (hexGrid == null || hexGrid.getParameters() == null) return null;
-
-        // Epoch fallback: w_{epoch} -> w_{parentEpoch} -> ... -> w_0 -> w_
-        var epochOrder = worldService.getEpochOrder(wid.getId(), epoch);
-        for (var epochMeta : epochOrder) {
-            String key = "w_" + epochMeta.getEpoch();
-            String value = hexGrid.getParameters().get(key);
-            if (value != null && !value.isBlank()) {
-                return value;
-            }
-        }
-
-        // Global fallback
-        String globalFallback = hexGrid.getParameters().get("w_");
-        if (globalFallback != null && !globalFallback.isBlank()) {
-            return globalFallback;
-        }
-
-        return null;
     }
 
     private String getCurrentSeason(String worldId) {
@@ -433,10 +378,17 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
     /**
      * Internal state for weather simulation of a single hex grid.
      */
-    static class HexWeatherState {
-        JsonNode descriptor;
-        String currentScenario;
-        long phaseEndTime;
-        boolean permanent;
+    private static class HexWeatherState {
+        private final HexVector2 hex;
+        private final HexWeather weather;
+        private volatile String currentScenario;
+        // The first weather starts at once
+        private volatile long phaseEndTime;
+
+        HexWeatherState(HexVector2 hex, HexWeather weather) {
+            this.hex = hex;
+            this.weather = weather;
+            this.currentScenario = weather.base();
+        }
     }
 }

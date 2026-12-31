@@ -28,6 +28,7 @@ public class PlayerSessionPersistenceService implements SessionAuthenticatedCons
 
     private final WPlayerSessionService sessionService;
     private final WSessionService wSessionService;
+    private final HexAmbienceService hexAmbienceService;
 
     // Tick threads per session (sessionId -> Thread)
     private final Map<String, Thread> tickThreads = new ConcurrentHashMap<>();
@@ -96,6 +97,7 @@ public class PlayerSessionPersistenceService implements SessionAuthenticatedCons
                     int count = counter.incrementAndGet();
 
                     gameplayTick(session, count);
+                    checkHex(session);
 
                     // Save every N ticks (skip if player is dead — session will be deleted on close)
                     if (count >= saveIntervalTicks) {
@@ -133,6 +135,14 @@ public class PlayerSessionPersistenceService implements SessionAuthenticatedCons
             } catch (Exception e) {
                 log.error("Error in gameplay tick for session {}: {}", session.getSessionId(), e.getMessage(), e);
             }
+        }
+    }
+
+    private void checkHex(PlayerSession session) {
+        try {
+            hexAmbienceService.checkHex(session);
+        } catch (Exception e) {
+            log.error("Error in hex check for session {}: {}", session.getSessionId(), e.getMessage(), e);
         }
     }
 
