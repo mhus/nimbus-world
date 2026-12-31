@@ -696,9 +696,17 @@ public class BiomeComposer {
                 if (featureHexGrid.getName() == null) {
                     featureHexGrid.setName(biome.getName() + " [" + coord.getQ() + ";" + coord.getR() + "]");
                 }
+                if (featureHexGrid.getTitle() == null) {
+                    featureHexGrid.setTitle(biome.getTitle());
+                }
                 if (featureHexGrid.getDescription() == null) {
-                    featureHexGrid.setDescription("Part of "
-                            + (biome.getType() != null ? biome.getType().name() : "unknown") + " biome");
+                    featureHexGrid.setDescription(
+                            biome.getDescription() != null
+                                    ? biome.getDescription()
+                                    : "Part of "
+                                            + (biome.getType() != null
+                                                    ? biome.getType().name()
+                                                    : "unknown") + " biome");
                 }
 
                 // Copy biome parameters to grid (only if not already present)

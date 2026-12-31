@@ -82,6 +82,11 @@ public class FeatureHexGrid {
     private String name;
 
     /**
+     * Optional title, players see it when they enter the hex
+     */
+    private String title;
+
+    /**
      * Optional description for this HexGrid
      */
     private String description;

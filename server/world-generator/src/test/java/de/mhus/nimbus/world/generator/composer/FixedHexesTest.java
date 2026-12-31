@@ -22,10 +22,14 @@ class FixedHexesTest {
                   {"featureType": "plains-biome", "name": "village", "type": "PLAINS", "shape": "CIRCLE",
                    "sizeFrom": 1, "sizeTo": 1},
                   {"featureType": "ocean-biome", "name": "sea", "type": "OCEAN", "hexes": ["1;0", "0;1", "-1;0"]},
-                  {"featureType": "plains-biome", "name": "hill", "type": "PLAINS", "hexes": ["0;0"]}
+                  {"featureType": "plains-biome", "name": "hill", "title": "The hill", "type": "PLAINS", "hexes": ["0;0"]}
                 ]}""");
 
         assertThat(result.isSuccess()).isTrue();
+        assertThat(result.getComposition()
+                        .getFeatureHexGrid(TypeUtil.parseHexCoord("0;0"))
+                        .getTitle())
+                .isEqualTo("The hill");
         assertThat(result.getPlacedBiomes())
                 .filteredOn(placed -> placed.getBiome().getHexes() != null)
                 .extracting(placed -> placed.getBiome().getName()

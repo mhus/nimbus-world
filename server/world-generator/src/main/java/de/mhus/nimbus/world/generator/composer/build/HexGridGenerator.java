@@ -218,6 +218,7 @@ public class HexGridGenerator {
         publicData.setPosition(config.getCoordinate());
         publicData.setName(
                 config.getName() != null ? config.getName() : generateDefaultName(config.getCoordinate(), feature));
+        publicData.setTitle(config.getTitle());
         publicData.setDescription(
                 config.getDescription() != null ? config.getDescription() : generateDefaultDescription(feature));
 
