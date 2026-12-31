@@ -10,6 +10,7 @@ import org.mockito.Mockito;
 import org.springframework.data.redis.connection.MessageListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.listener.ChannelTopic;
+import org.springframework.data.redis.listener.PatternTopic;
 import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 class WorldRedisMessagingServiceTest {
@@ -48,6 +49,19 @@ class WorldRedisMessagingServiceTest {
         Mockito.verify(container)
                 .addMessageListener(any(MessageListener.class), eq(ChannelTopic.of("world:r1:w1::i-b:v.d.e")));
         Mockito.verify(template).convertAndSend("world:r1:w1::i-b:v.d.e", "attack");
+    }
+
+    @Test
+    void severalServicesHearTheSameChannelOfAllWorlds() {
+        RedisMessageListenerContainer container = Mockito.mock(RedisMessageListenerContainer.class);
+        WorldRedisMessagingService svc =
+                new WorldRedisMessagingService(Mockito.mock(StringRedisTemplate.class), container);
+
+        svc.subscribeToAllWorlds("epoch.switch", (topic, msg) -> {});
+        svc.subscribeToAllWorlds("epoch.switch", (topic, msg) -> {});
+
+        Mockito.verify(container, Mockito.times(2))
+                .addMessageListener(any(MessageListener.class), eq(PatternTopic.of("world:*:epoch.switch")));
     }
 
     @Test

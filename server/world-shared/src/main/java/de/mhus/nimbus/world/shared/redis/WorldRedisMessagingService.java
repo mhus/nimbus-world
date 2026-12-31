@@ -61,7 +61,7 @@ public class WorldRedisMessagingService {
 
     /**
      * Subscribe to all worlds for a specific channel using pattern matching.
-     * Pattern: "world:*:channel"
+     * Pattern: "world:*:channel". Several services can subscribe to the same channel, each of them once at its start.
      *
      * @param channel The channel name (e.g., "e.p", "u.m")
      * @param handler Handler that receives (topic, message)
@@ -79,22 +79,8 @@ public class WorldRedisMessagingService {
             }
         };
 
-        // Atomic check-and-put (see subscribe()).
-        if (listeners.putIfAbsent(pattern, listener) != null) return; // already subscribed
         container.addMessageListener(listener, new org.springframework.data.redis.listener.PatternTopic(pattern));
         log.info("Subscribed to Redis pattern: {}", pattern);
-    }
-
-    /**
-     * Unsubscribe from pattern subscription for all worlds.
-     */
-    public void unsubscribeFromAllWorlds(String channel) {
-        String pattern = "world:*:" + channel;
-        MessageListener listener = listeners.remove(pattern);
-        if (listener != null) {
-            container.removeMessageListener(
-                    listener, new org.springframework.data.redis.listener.PatternTopic(pattern));
-        }
     }
 
     // ===== Global (non-world-specific) channels =====

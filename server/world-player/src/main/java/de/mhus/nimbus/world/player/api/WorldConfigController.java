@@ -330,13 +330,18 @@ public class WorldConfigController {
                 .getWorldId(request)
                 .orElseThrow(() -> new IllegalStateException("World ID not found in request"));
 
+        var playerId = accessUtil
+                .getPlayerId(request)
+                .orElseThrow(() -> new IllegalStateException("Player ID not found in request"));
+
         Optional<WWorld> worldOpt = worldService.getByWorldId(worldId);
         if (worldOpt.isEmpty()) {
             return ResponseEntity.status(404).body(Map.of("error", "World not found"));
         }
 
+        // The client replaces its WorldInfo by this one, e.g. after a change of the epoch, so it has to be complete
         WorldInfo info = worldOpt.get().getPublicData();
-        info.setWorldId(worldId.getId());
+        patchWorldInfo(info, worldOpt.get(), worldId, playerId, request);
         return ResponseEntity.ok(info);
     }
 
