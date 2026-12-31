@@ -102,6 +102,20 @@ class ChunkUpdateServiceTest {
     }
 
     @Test
+    void epochsWithOtherHexesHaveTheirOwnChunk() {
+        when(overlayService.findHexIds(any(), eq(CHUNK), eq(0))).thenReturn(List.of("hill"));
+        when(overlayService.findHexIds(any(), eq(CHUNK), eq(1))).thenReturn(List.of("castle"));
+        when(overlayService.findHexIds(any(), eq(CHUNK), eq(2))).thenReturn(List.of("castle"));
+        when(overlayService.generateChunk(any(), any(), anyList(), any())).thenReturn(Optional.of(new ChunkData()));
+
+        assertThat(service.regenerateChunk(WORLD, CHUNK)).isTrue();
+
+        verify(overlayService).generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(List.of(0)));
+        verify(overlayService).generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(List.of(1)));
+        verify(overlayService).generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(List.of(2)));
+    }
+
+    @Test
     void keepsTheOldVersionsIfRenderingFails() {
         when(overlayService.generateChunk(any(), any(), anyList(), any()))
                 .thenThrow(new IllegalStateException("broken"));

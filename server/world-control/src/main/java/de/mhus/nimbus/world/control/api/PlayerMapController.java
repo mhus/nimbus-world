@@ -10,6 +10,7 @@ import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.HexMapImageService;
 import de.mhus.nimbus.world.shared.world.HexMapImageService.HexMapImage;
+import de.mhus.nimbus.world.shared.world.HexSettingsService;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WProgressService;
@@ -39,6 +40,7 @@ public class PlayerMapController extends BaseEditorController {
 
     private final WPlayerSessionService playerSessionService;
     private final WHexGridService hexGridService;
+    private final HexSettingsService hexSettingsService;
     private final WWorldService worldService;
     private final WProgressService progressService;
     private final HexMapImageService mapImageService;
@@ -84,7 +86,9 @@ public class PlayerMapController extends BaseEditorController {
         HexVector2 hexPos =
                 HexMathUtil.flatToHex(Vector2Int.builder().x(worldX).z(worldZ).build(), hexGridSize);
 
-        var hexGrid = hexGridService.findByWorldIdAndPosition(worldId, hexPos).orElse(null);
+        var hexGrid = hexSettingsService
+                .findHex(worldId, hexPos, epochOf(WorldId.unchecked(worldId)))
+                .orElse(null);
 
         Map<String, Object> result = buildHexInfo(worldId, playerId.getId(), hexPos, hexGrid, hexGridSize);
 
@@ -129,7 +133,9 @@ public class PlayerMapController extends BaseEditorController {
 
         HexVector2 hexPos = HexVector2.builder().q(q).r(r).build();
 
-        var hexGrid = hexGridService.findByWorldIdAndPosition(worldId, hexPos).orElse(null);
+        var hexGrid = hexSettingsService
+                .findHex(worldId, hexPos, epochOf(WorldId.unchecked(worldId)))
+                .orElse(null);
         if (hexGrid == null) {
             return notFound("Hex grid not found");
         }
@@ -170,7 +176,8 @@ public class PlayerMapController extends BaseEditorController {
         for (WHexGrid.EDGE edge : WHexGrid.EDGE.values()) {
             neighborPositions.add(HexMathUtil.getNeighborPosition(hexPos, edge));
         }
-        Map<String, WHexGrid> neighborGrids = hexGridService.findByWorldIdAndPositions(worldId, neighborPositions);
+        Map<String, WHexGrid> neighborGrids =
+                hexGridService.findByWorldIdAndPositions(worldId, neighborPositions, epoch);
 
         List<Map<String, Object>> neighbors = new ArrayList<>();
         for (WHexGrid.EDGE edge : WHexGrid.EDGE.values()) {

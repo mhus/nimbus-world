@@ -38,10 +38,13 @@ public class HexSettingsService {
     /** Variant of the hex in an epoch. A hex without epochs counts for all of them. */
     public Optional<WHexGrid> findHex(String worldId, HexVector2 position, int epoch) {
         return hexGridService.findAllByWorldIdAndPosition(worldId, position).stream()
-                .filter(hex -> hex.getEpoches() == null
-                        || hex.getEpoches().isEmpty()
-                        || hex.getEpoches().contains(epoch))
+                .filter(hex -> hex.existsInEpoch(epoch))
                 .findFirst();
+    }
+
+    /** Let the hex go on separately from an epoch on, see {@link WHexGridService#detach}. */
+    public WHexGrid detach(String worldId, HexVector2 position, int epoch) {
+        return hexGridService.detach(worldId, position, epoch);
     }
 
     /** Title for players, empty if there is only the technical one of the generator. */

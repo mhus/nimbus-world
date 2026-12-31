@@ -17,6 +17,7 @@ import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -32,7 +33,7 @@ import tools.jackson.databind.node.ObjectNode;
  * Epoch-aware rendering:
  * - Loads all enabled layers affecting a chunk
  * - For each defined epoch, determines active layers (epoch IN layer.epoches)
- * - Groups epochs with identical layer combinations
+ * - Groups epochs with identical layer combinations and hexes
  * - Renders one WChunk per group with the grouped epoches array
  */
 @Service
@@ -59,7 +60,7 @@ public class ChunkUpdateService {
      * 1. Load WWorld to get epoch definitions
      * 2. Load ALL enabled layers affecting this chunk (all epochs)
      * 3. For each epoch, determine which layers are active (epoch IN layer.epoches)
-     * 4. Group epochs with identical active layer sets
+     * 4. Group epochs with identical active layer sets and hexes
      * 5. For each group: generate chunk from those layers
      * 6. Replace all old WChunks for this chunkKey by the generated ones, saved with their epoches array
      *
@@ -90,7 +91,7 @@ public class ChunkUpdateService {
                 return true;
             }
 
-            return regenerateChunkWithEpoches(worldId, chunkKey, wid, epochMetas);
+            return regenerateChunkWithEpoches(world, chunkKey, wid, epochMetas);
 
         } catch (Exception e) {
             log.error("Failed to regenerate chunk: world={} chunk={}", worldId, chunkKey, e);
@@ -100,10 +101,11 @@ public class ChunkUpdateService {
 
     /**
      * Epoch-aware chunk rendering.
-     * Groups epochs by their active layer combination and renders one WChunk per group.
+     * Groups epochs by their active layer combination and hexes and renders one WChunk per group.
      */
     private boolean regenerateChunkWithEpoches(
-            String worldId, String chunkKey, WorldId wid, List<WEpochMeta> epochMetas) {
+            WWorld world, String chunkKey, WorldId wid, List<WEpochMeta> epochMetas) {
+        String worldId = wid.getId();
         // 1. Load ALL enabled layers affecting this chunk (no epoch filter)
         List<WLayer> allLayers = layerService.getLayersAffectingChunk(worldId, chunkKey);
 
@@ -120,9 +122,11 @@ public class ChunkUpdateService {
                     .filter(layer -> isLayerActiveInEpoch(layer, epoch))
                     .collect(Collectors.toList());
 
-            // Create a key from the sorted layer IDs to identify identical combinations
-            String groupKey =
-                    activeLayers.stream().map(WLayer::getLayerDataId).sorted().collect(Collectors.joining(","));
+            // Epochs with the same layers and the same hexes share a chunk
+            String groupKey = Stream.concat(
+                            activeLayers.stream().map(WLayer::getLayerDataId).sorted(),
+                            overlayService.findHexIds(world, chunkKey, epoch).stream())
+                    .collect(Collectors.joining(","));
 
             layerGroupToEpoches
                     .computeIfAbsent(groupKey, k -> new ArrayList<>())

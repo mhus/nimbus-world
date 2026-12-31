@@ -5,6 +5,7 @@ import de.mhus.nimbus.generated.types.AreaData;
 import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.BlockTypeType;
 import de.mhus.nimbus.generated.types.ChunkData;
+import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.storage.StorageService;
 import de.mhus.nimbus.shared.types.WorldId;
@@ -12,6 +13,7 @@ import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
 import de.mhus.nimbus.world.shared.world.WBlockType;
+import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
@@ -174,12 +176,20 @@ public class WLayerOverlayService {
         return false;
     }
 
+    /** Ids of the hexes whose settings a chunk has in an epoch. Epochs with other hexes need another chunk. */
+    public List<String> findHexIds(WWorld world, String chunkKey, int epoch) {
+        String[] parts = chunkKey.split(":");
+        List<HexVector2> positions =
+                List.of(HexMathUtil.getHexesForChunk(world, Integer.parseInt(parts[0]), Integer.parseInt(parts[1])));
+        return hexGridService.findByWorldIdAndPositions(world.getWorldId(), positions, epoch).values().stream()
+                .map(WHexGrid::getId)
+                .sorted()
+                .toList();
+    }
+
+    /** Areas with settings of the hexes. Titles are not in the chunk, the player service shows them. */
     private List<AreaData> calculateAreaData(WWorld world, int cx, int cz, Integer epoch) {
         var hexes = HexMathUtil.getHexesForChunk(world, cx, cz);
-        var mainHex = HexMathUtil.getDominantHexForChunk(world, cx, cz);
-        var mainGridOpt = epoch != null
-                ? hexGridService.findByWorldIdAndPosition(world.getWorldId(), mainHex, epoch)
-                : hexGridService.findByWorldIdAndPosition(world.getWorldId(), mainHex);
         var chunkSize = world.getPublicData().getChunkSize();
         var minX = cx * chunkSize;
         var minZ = cz * chunkSize;
@@ -213,19 +223,6 @@ public class WLayerOverlayService {
                     continue;
                 }
             }
-        }
-        if (mainGridOpt.isPresent()) {
-            var mainGrid = mainGridOpt.get();
-            var areaData = new AreaData();
-            areaData.setA(TypeUtil.vector3(minX, 0, minZ));
-            areaData.setB(TypeUtil.vector3(maxX, 0, maxZ));
-            HashMap<String, String> p = new HashMap<>();
-            p.put("grid", mainGrid.getPosition());
-            if (mainGrid.getPublicData().getTitle() != null)
-                p.put("title", mainGrid.getPublicData().getTitle());
-            areaData.setP(p);
-            if (p.size() > 1) // more then grid
-            areaDataList.add(areaData);
         }
         return areaDataList;
     }
@@ -361,8 +358,7 @@ public class WLayerOverlayService {
             Map<String, Block> blockMap,
             Map<String, String> blockGroups,
             Map<String, String> blockLayers) {
-        // Load all models for this layerDataId (already sorted by order)
-        List<WLayerModel> models = modelRepository.findByLayerDataIdOrderByOrder(layer.getLayerDataId());
+        List<WLayerModel> models = modelRepository.findForChunk(layer.getLayerDataId(), chunkKey);
 
         if (models.isEmpty()) {
             log.trace("No model data for layer {}", layer.getName());
@@ -385,12 +381,6 @@ public class WLayerOverlayService {
 
         // Process each model (already sorted by order)
         for (WLayerModel model : models) {
-            // The terrain of a transferred model is known, it has no block in other chunks
-            List<String> terrainChunks = model.getTerrainChunks();
-            if (terrainChunks != null && !terrainChunks.isEmpty() && !terrainChunks.contains(chunkKey)) {
-                continue;
-            }
-
             // Overlay blocks that fall within chunk bounds
             int overlaidCount = 0;
             for (LayerBlock layerBlock : modelResolver.resolveWorldBlocks(model)) {

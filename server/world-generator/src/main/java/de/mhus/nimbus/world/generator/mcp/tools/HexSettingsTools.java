@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.generator.mcp.tools;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.WorldInfoSettingsDTOEnvironmentScriptsDTO;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
@@ -69,9 +70,27 @@ public class HexSettingsTools implements McpToolBean {
     }
 
     @Tool(
+            name = "hex_detach",
+            description =
+                    "Let a hex go on separately from an epoch on: the epoch and those after it get a copy, the earlier ones stay as they are. Needed before a hex gets another title, description or generator parameters in a later epoch. Not needed for weather and background sound, those are kept per epoch anyway.")
+    public Settings detach(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = "Hex q") int q,
+            @ToolParam(description = "Hex r") int r,
+            @ToolParam(description = "First epoch of the copy") int epoch) {
+        String world = workspaceService.requireWorld(worldId).toBaseWorldId().getId();
+        try {
+            return settings(
+                    settingsService.detach(world, HexVector2.builder().q(q).r(r).build(), epoch), epoch);
+        } catch (IllegalArgumentException e) {
+            throw new McpToolException(e.getMessage(), e);
+        }
+    }
+
+    @Tool(
             name = "hex_title_set",
             description =
-                    "Set the title players see when they enter the hex. Neighbours with the same title are one place, it is shown once. Titles that end with a position like '[0;4]' are technical ones of the generator and never shown. Players see it at once.")
+                    "Set the title players see when they enter the hex. Neighbours with the same title are one place, it is shown once. Titles that end with a position like '[0;4]' are technical ones of the generator and never shown. Players see it at once. It counts for all epochs that share the hex, use hex_detach first if it is only meant for later ones.")
     public Settings setTitle(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Hex q") int q,

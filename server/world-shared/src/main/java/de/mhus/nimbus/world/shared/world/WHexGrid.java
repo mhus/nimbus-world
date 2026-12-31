@@ -195,6 +195,11 @@ public class WHexGrid implements Identifiable, EpochEntity {
     @Builder.Default
     private boolean enabled = true;
 
+    /** A hex without epochs counts for all of them. */
+    public boolean existsInEpoch(int epoch) {
+        return epoches == null || epoches.isEmpty() || epoches.contains(epoch);
+    }
+
     /**
      * Initialize timestamps for new hex grid.
      */

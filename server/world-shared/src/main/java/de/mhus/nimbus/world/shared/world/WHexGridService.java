@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.HexGrid;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -113,12 +114,12 @@ public class WHexGridService {
     }
 
     /**
-     * Batch position lookup (epoch-unfiltered): resolves several hex positions in
-     * a single query. Returns a map positionKey ("q;r") -> hex grid (first epoch
-     * variant per position); positions without a hex grid are simply absent.
+     * Batch position lookup: resolves several hex positions in a single query.
+     * Returns a map positionKey ("q;r") -> hex grid of the epoch; positions
+     * without a hex grid are simply absent.
      */
     @Transactional(readOnly = true)
-    public Map<String, WHexGrid> findByWorldIdAndPositions(String worldId, List<HexVector2> positions) {
+    public Map<String, WHexGrid> findByWorldIdAndPositions(String worldId, List<HexVector2> positions, int epoch) {
         if (Strings.isBlank(worldId) || positions == null || positions.isEmpty()) {
             return Map.of();
         }
@@ -132,7 +133,9 @@ public class WHexGridService {
                 positions.stream().map(TypeUtil::toStringHexCoord).distinct().toList();
         Map<String, WHexGrid> result = new HashMap<>();
         for (WHexGrid grid : repository.findAllByWorldIdAndPositionIn(lookupWorld.getId(), keys)) {
-            result.putIfAbsent(grid.getPosition(), grid); // first epoch variant per position
+            if (grid.existsInEpoch(epoch)) {
+                result.putIfAbsent(grid.getPosition(), grid);
+            }
         }
         return result;
     }
@@ -258,6 +261,37 @@ public class WHexGridService {
                 saved.getPosition(),
                 saved.getEpoches());
         return saved;
+    }
+
+    /**
+     * Let a hex go on separately from an epoch on: this epoch and the later ones get a copy, the earlier ones keep the
+     * hex as it is.
+     *
+     * @return the hex of the epoch, as it is if no earlier epoch uses it
+     * @throws IllegalArgumentException if there is no such hex in the epoch
+     */
+    @Transactional
+    public WHexGrid detach(String worldId, HexVector2 position, int epoch) {
+        WHexGrid source = findByWorldIdAndPosition(worldId, position, epoch)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Hex " + TypeUtil.toStringHexCoord(position) + " not found in epoch " + epoch));
+        List<Integer> earlier =
+                source.getEpoches().stream().filter(number -> number < epoch).toList();
+        if (earlier.isEmpty()) {
+            return source;
+        }
+        List<Integer> later =
+                source.getEpoches().stream().filter(number -> number >= epoch).toList();
+        WHexGrid copy = WHexGrid.builder()
+                .worldId(source.getWorldId())
+                .position(source.getPosition())
+                .publicData(source.getPublicData())
+                .parameters(source.getParameters())
+                .areas(source.getAreas())
+                .epoches(new ArrayList<>(later))
+                .enabled(source.isEnabled())
+                .build();
+        return save(copy);
     }
 
     /**
@@ -636,7 +670,7 @@ public class WHexGridService {
                         other.getEpoches());
             } else {
                 // Pull conflicting epochs
-                other.setEpoches(new java.util.ArrayList<>(remaining));
+                other.setEpoches(new ArrayList<>(remaining));
                 other.touchUpdate();
                 repository.save(other);
                 log.info(

@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.layer;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.mongodb.repository.MongoRepository;
+import org.springframework.data.mongodb.repository.Query;
 import org.springframework.stereotype.Repository;
 
 /**
@@ -26,6 +27,16 @@ public interface WLayerModelRepository extends MongoRepository<WLayerModel, Stri
      * because projection to List<String> can be problematic in some MongoDB driver versions.
      */
     List<WLayerModel> findByLayerDataIdOrderByOrder(String layerDataId);
+
+    /**
+     * Find the models of a layer that can have blocks in a chunk, sorted by order. The terrain of a transferred model is
+     * known, it has no block in other chunks. This keeps big models out of the memory for all the chunks without them.
+     */
+    @Query(
+            value = "{ 'layerDataId': ?0, '$or': [ { 'terrainChunks': null }, { 'terrainChunks': { '$size': 0 } },"
+                    + " { 'terrainChunks': ?1 } ] }",
+            sort = "{ 'order': 1 }")
+    List<WLayerModel> findForChunk(String layerDataId, String chunkKey);
 
     /**
      * Count models by layerDataId.
