@@ -74,6 +74,9 @@ public class FaunaAnimalDefinition {
     /** Optional behavior-specific configuration */
     private Map<String, Object> behaviorConfig;
 
+    /** What players get from it, null for nothing */
+    private AnimalCollect collect;
+
     /** SpEL condition expression evaluated against generation context (e.g. "random > 0.5") */
     private String when;
 

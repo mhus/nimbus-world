@@ -5,8 +5,10 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.GameplayAction;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.layer.CollectRule;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
+import de.mhus.nimbus.world.shared.world.WProgressService;
 import java.util.Map;
 import java.util.Random;
 import lombok.extern.slf4j.Slf4j;
@@ -27,13 +29,14 @@ import tools.jackson.databind.JsonNode;
  * written before the rewards, so a failing reward can never leave a block exhausted forever.
  * If nothing reached the player because the backpack was full, the claim is rolled back.
  *
- * Entities have no block status, they keep the per-player cooldown of collectCooldown.
+ * Entities work the same way, but have no status: nobody can collect from them until the cooldown
+ * is over. Dead ones hand out lootReward (default: collectReward) to each attacker, without a cooldown.
  */
 @Slf4j
 public class CollectAction implements GameplayAction {
 
-    /** Block status used while a collected element is exhausted */
-    private static final String DEFAULT_COLLECT_STATUS = "empty";
+    /** Entity action to collect from a dead entity, it hands out the loot */
+    public static final String LOOT_ACTION = "loot";
 
     /** Per-player cooldown between two collect actions, prevents click spamming */
     private static final long PLAYER_COLLECT_COOLDOWN_MS = 1000;
@@ -59,7 +62,23 @@ public class CollectAction implements GameplayAction {
             String shortcutKey,
             Map<String, String> serverInfo) {
         if (shortcutKey != null) return false;
-        return collect(session, serverInfo, new int[] {x, y, z});
+        if (session.getWorldId() == null) return false;
+        String worldId = session.getWorldId().getId();
+        var world = adventure.getWorldService().getByWorldId(worldId).orElse(null);
+        if (world == null) {
+            log.warn("World not found: {}", worldId);
+            return false;
+        }
+        return collect(
+                session,
+                serverInfo,
+                serverInfo.get(CollectRule.PARAM_REWARD),
+                new CollectedBlock(
+                        adventure.getProgressService(),
+                        worldId,
+                        world.getChunkKey(x, z),
+                        x + "," + y + "," + z,
+                        resolveCollectStatus(serverInfo)));
     }
 
     @Override
@@ -72,7 +91,19 @@ public class CollectAction implements GameplayAction {
             JsonNode params) {
         if (shortcutKey != null) return false;
         if (entity == null || entity.getServer() == null) return false;
-        return collect(session, entity.getServer(), null);
+        Map<String, String> serverInfo = entity.getServer();
+        String reward = serverInfo.get(CollectRule.PARAM_REWARD);
+        if (LOOT_ACTION.equals(entityAction)) {
+            // Each attacker gets something, no matter if it was collected before it died
+            return collect(session, serverInfo, serverInfo.getOrDefault(CollectRule.PARAM_LOOT, reward), null);
+        }
+        if (session.getWorldId() == null) return false;
+        return collect(
+                session,
+                serverInfo,
+                reward,
+                new CollectedEntity(
+                        adventure.getProgressService(), session.getWorldId().getId(), entity.getName()));
     }
 
     @Override
@@ -96,9 +127,11 @@ public class CollectAction implements GameplayAction {
     /**
      * Collect the configured rewards.
      *
-     * @param position block world coordinates, or null for entities (no per-element cooldown)
+     * @param rewardStr rewards to hand out
+     * @param element   what is empty afterwards, null if it stays as it is
      */
-    private boolean collect(PlayerSession session, Map<String, String> serverInfo, int[] position) {
+    private boolean collect(
+            PlayerSession session, Map<String, String> serverInfo, String rewardStr, CollectedElement element) {
         if (!(session.getGameplayData() instanceof AdventureData data)) return false;
 
         long now = System.currentTimeMillis();
@@ -110,81 +143,97 @@ public class CollectAction implements GameplayAction {
             return false;
         }
 
-        String rewardStr = serverInfo.get("collectReward");
         if (rewardStr == null || rewardStr.isBlank()) {
             log.debug("No collectReward defined in server info");
             return false;
         }
 
-        int cooldownSeconds = 0;
-        String cooldownStr = serverInfo.get("collectCooldown");
-        if (cooldownStr != null && !cooldownStr.isBlank()) {
-            try {
-                cooldownSeconds = Integer.parseInt(cooldownStr.trim());
-            } catch (NumberFormatException e) {
-                log.warn("Invalid collectCooldown value: {}", cooldownStr);
-            }
-        }
+        int cooldownSeconds = resolveCooldown(serverInfo);
+        boolean exhausts = element != null && cooldownSeconds > 0;
+        data.setNextCollectAllowed(now + PLAYER_COLLECT_COOLDOWN_MS);
 
-        // Resolve the per-element cooldown target (blocks only)
-        String collectStatus = resolveCollectStatus(serverInfo);
-        String worldId = session.getWorldId() != null ? session.getWorldId().getId() : null;
-        String chunkKey = null;
-        String blockKey = null;
-        if (position != null && cooldownSeconds > 0 && worldId != null) {
-            var world = adventure.getWorldService().getByWorldId(worldId).orElse(null);
-            if (world == null) {
-                log.warn("World not found: {}", worldId);
-                return false;
-            }
-            chunkKey = world.getChunkKey(position[0], position[2]);
-            blockKey = position[0] + "," + position[1] + "," + position[2];
-
-            // Claim the element atomically, so two players never collect the same block twice
-            if (!adventure.getProgressService().claimBlockStatus(worldId, chunkKey, blockKey, collectStatus)) {
-                // Element is in cooldown, throttle further attempts of this player
-                data.setNextCollectAllowed(now + PLAYER_COLLECT_COOLDOWN_MS);
-                adventure
-                        .getClientService()
-                        .sendNotification(session, 3, "", "Hier gibt es nichts mehr zu ernten", null);
-                log.debug(
-                        "Collect blocked, element exhausted: worldId={}, chunk={}, block={}",
-                        worldId,
-                        chunkKey,
-                        blockKey);
-                return true;
-            }
-
-            // Store the cooldown before handing out any reward: from here on the block carries the
-            // collect status, and without this entry world-life would never reset it again
-            adventure
-                    .getProgressService()
-                    .setBlockCooldown(worldId, chunkKey, blockKey, now + cooldownSeconds * 1000L, collectStatus);
-            data.setNextCollectAllowed(now + PLAYER_COLLECT_COOLDOWN_MS);
-            log.debug(
-                    "Element exhausted for {}s: worldId={}, chunk={}, block={}, status={}",
-                    cooldownSeconds,
-                    worldId,
-                    chunkKey,
-                    blockKey,
-                    collectStatus);
-        } else {
-            // Entities have no block status, keep the cooldown on the player
-            data.setNextCollectAllowed(now + Math.max(cooldownSeconds * 1000L, PLAYER_COLLECT_COOLDOWN_MS));
+        // Claim the element atomically, so two players never collect the same one twice
+        if (exhausts && !element.claim(now, now + cooldownSeconds * 1000L)) {
+            adventure.getClientService().sendNotification(session, 3, "", "Hier gibt es nichts mehr zu ernten", null);
+            log.debug("Collect blocked, element exhausted: {}", element);
+            return true;
         }
 
         RewardResult result = handOutRewards(session, data, rewardStr);
 
         // Nothing arrived because the backpack was full: give the element back instead of
         // exhausting it for everybody. A reward the player simply did not roll keeps it exhausted.
-        if (chunkKey != null && result.blockedByFullBackpack() && !result.granted()) {
-            adventure.getProgressService().removeBlockCooldown(worldId, chunkKey, blockKey);
-            adventure.getProgressService().claimRemoveBlockStatus(worldId, chunkKey, blockKey, collectStatus);
+        if (exhausts && result.blockedByFullBackpack() && !result.granted()) {
+            element.release();
             adventure.getClientService().sendNotification(session, 3, "", "Dein Rucksack ist voll", null);
-            log.debug(
-                    "Collect rolled back, backpack full: worldId={}, chunk={}, block={}", worldId, chunkKey, blockKey);
+            log.debug("Collect rolled back, backpack full: {}", element);
         }
         return true;
+    }
+
+    private static int resolveCooldown(Map<String, String> serverInfo) {
+        String cooldown = serverInfo.get(CollectRule.PARAM_COOLDOWN);
+        if (cooldown == null || cooldown.isBlank()) return 0;
+        try {
+            return Integer.parseInt(cooldown.trim());
+        } catch (NumberFormatException e) {
+            log.warn("Invalid collectCooldown value: {}", cooldown);
+            return 0;
+        }
+    }
+
+    /** Something that is empty for everybody in this world instance until its cooldown is over. */
+    private interface CollectedElement {
+
+        /** @return false if it is empty already */
+        boolean claim(long now, long expiresAt);
+
+        /** Undo the claim. */
+        void release();
+    }
+
+    private record CollectedBlock(
+            WProgressService progressService, String worldId, String chunkKey, String blockKey, String status)
+            implements CollectedElement {
+
+        @Override
+        public boolean claim(long now, long expiresAt) {
+            if (!progressService.claimBlockStatus(worldId, chunkKey, blockKey, status)) return false;
+            // Store the cooldown before handing out any reward: from here on the block carries the
+            // collect status, and without this entry world-life would never reset it again
+            progressService.setBlockCooldown(worldId, chunkKey, blockKey, expiresAt, status);
+            return true;
+        }
+
+        @Override
+        public void release() {
+            progressService.removeBlockCooldown(worldId, chunkKey, blockKey);
+            progressService.claimRemoveBlockStatus(worldId, chunkKey, blockKey, status);
+        }
+
+        @Override
+        public String toString() {
+            return "block " + blockKey + " in " + worldId;
+        }
+    }
+
+    private record CollectedEntity(WProgressService progressService, String worldId, String entityName)
+            implements CollectedElement {
+
+        @Override
+        public boolean claim(long now, long expiresAt) {
+            return progressService.claimEntityCooldown(worldId, entityName, now, expiresAt);
+        }
+
+        @Override
+        public void release() {
+            progressService.removeEntityCooldown(worldId, entityName);
+        }
+
+        @Override
+        public String toString() {
+            return "entity " + entityName + " in " + worldId;
+        }
     }
 
     /**
@@ -250,8 +299,8 @@ public class CollectAction implements GameplayAction {
      * Block status of an exhausted element, may be overridden per block via collectStatus.
      */
     private String resolveCollectStatus(Map<String, String> serverInfo) {
-        String status = serverInfo.get("collectStatus");
-        return status != null && !status.isBlank() ? status.trim() : DEFAULT_COLLECT_STATUS;
+        String status = serverInfo.get(CollectRule.PARAM_STATUS);
+        return status != null && !status.isBlank() ? status.trim() : CollectRule.EMPTY_STATUS;
     }
 
     private boolean handleSyntheticReward(PlayerSession session, AdventureData data, String itemId, int quantity) {

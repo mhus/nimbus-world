@@ -2,8 +2,10 @@ package de.mhus.nimbus.world.generator.flora;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.layer.CollectRule;
 import de.mhus.nimbus.world.shared.world.WAnything;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
+import de.mhus.nimbus.world.shared.world.WItemService;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -25,6 +27,7 @@ public class PlantCatalogService {
     private static final String FLORA_COLLECTION = "flora";
 
     private final WAnythingService anythingService;
+    private final WItemService itemService;
 
     /**
      * @param flora     types of flora it belongs to, in all of them it looks the same
@@ -37,7 +40,8 @@ public class PlantCatalogService {
             List<FloraCategory> grows,
             String blueprint,
             Map<String, String> parameters,
-            List<String> blocks) {}
+            List<String> blocks,
+            PlantCollect collect) {}
 
     /** @param title may be null */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -66,10 +70,27 @@ public class PlantCatalogService {
                         .toList());
     }
 
+    /** @throws IllegalArgumentException if a plant can be collected, but its reward is wrong */
     public Optional<FloraTypeDefinition> findFlora(String worldId, String flora) {
-        return anythingService
+        Optional<FloraTypeDefinition> found = anythingService
                 .findByWorldIdAndCollectionAndName(regionOf(worldId), FLORA_COLLECTION, flora)
                 .flatMap(entry -> entry.getDataAs(FloraTypeDefinition.class));
+        found.map(FloraTypeDefinition::getPlants)
+                .ifPresent(plants -> plants.forEach(plant -> requireReward(worldId, plant)));
+        return found;
+    }
+
+    private void requireReward(String worldId, FloraPlantDefinition plant) {
+        if (plant.getCollect() == null) {
+            return;
+        }
+        try {
+            itemService.requireExisting(
+                    WorldId.unchecked(worldId),
+                    CollectRule.itemsOf(plant.getCollect().toRule().reward()));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Plant " + plant.getName() + ": " + e.getMessage(), e);
+        }
     }
 
     /**
@@ -78,13 +99,15 @@ public class PlantCatalogService {
     public FloraPlantDefinition requirePlant(String worldId, String name, String flora) {
         Stream<FloraTypeDefinition> definitions =
                 StringUtils.isBlank(flora) ? floras(worldId).values().stream() : findFlora(worldId, flora).stream();
-        return definitions
+        FloraPlantDefinition found = definitions
                 .filter(definition -> definition.getPlants() != null)
                 .flatMap(definition -> definition.getPlants().stream())
                 .filter(plant -> plant.getName().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown plant: " + name
                         + (StringUtils.isBlank(flora) ? "" : " in flora " + flora) + ", see plants_list"));
+        requireReward(worldId, found);
+        return found;
     }
 
     /** Names of the plants that belong on the surface of the water. */
@@ -123,7 +146,8 @@ public class PlantCatalogService {
                 grows,
                 plant.getModel(),
                 plant.getParameters(),
-                plant.getBlocks());
+                plant.getBlocks(),
+                plant.getCollect());
     }
 
     private static boolean isSame(PlantInfo first, PlantInfo second) {
@@ -133,7 +157,8 @@ public class PlantCatalogService {
                 second.grows(),
                 second.blueprint(),
                 second.parameters(),
-                second.blocks()));
+                second.blocks(),
+                second.collect()));
     }
 
     private static String regionOf(String worldId) {

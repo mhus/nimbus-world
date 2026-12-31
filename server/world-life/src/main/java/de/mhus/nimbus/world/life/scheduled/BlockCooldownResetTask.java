@@ -19,6 +19,7 @@ import org.springframework.stereotype.Component;
  *
  * This task sweeps those entries for all known worlds, removes the block status of expired
  * entries - which broadcasts the reset to all pods and clients - and forgets the entry.
+ * Entities only have a claim that ends by itself, here it is deleted.
  * The reset is not exact: it happens at the next sweep after the cooldown expired.
  */
 @Component
@@ -36,6 +37,7 @@ public class BlockCooldownResetTask {
         for (WorldId worldId : worldDiscoveryService.getKnownWorldIds()) {
             try {
                 resetExpiredBlockCooldowns(worldId.getId(), now);
+                progressService.deleteExpiredEntityCooldowns(worldId.getId(), now);
             } catch (Exception e) {
                 log.error("World {}: error during block cooldown reset", worldId, e);
             }

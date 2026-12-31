@@ -66,6 +66,9 @@ public class FloraPlantDefinition {
      */
     private Double spacing;
 
+    /** What players get from it, null if it can not be collected */
+    private PlantCollect collect;
+
     /** SpEL condition expression evaluated against placement context (e.g. "groundLevel > 50") */
     private String when;
 

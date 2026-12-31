@@ -21,7 +21,10 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.TreeMap;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.ObjectUtils;
@@ -59,6 +62,8 @@ public class BlockTypeLibraryService {
      * @param autoClimbable walk up without jumping
      * @param light         strength of the light it emits, 0 for none
      * @param wind          how it moves in the wind
+     * @param states        what is different in another status, e.g. empty for one that was collected. Null to keep
+     *                      them, those that are not given stay as they are
      */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -75,7 +80,16 @@ public class BlockTypeLibraryService {
             Double climbable,
             Double light,
             String lightColor,
-            Wind wind) {}
+            Wind wind,
+            Map<String, State> states) {}
+
+    /**
+     * What is different in a status, null for what is like in the default status.
+     *
+     * @param textures replaces all textures of the same sides
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record State(Shape shape, Map<TextureKey, Texture> textures, Box box, Boolean solid) {}
 
     /**
      * @param leafiness how much it flutters from 0 to 1
@@ -225,10 +239,20 @@ public class BlockTypeLibraryService {
         if (isNew && (definition.shape() == null || definition.textures() == null)) {
             errors.add(name + " is new and needs a shape and textures");
         }
-        if (definition.textures() == null) {
-            return;
-        }
-        definition.textures().values().stream()
+        Map<String, State> states = definition.states() == null ? Map.of() : definition.states();
+        states.forEach((status, state) -> {
+            if (BlockUtil.isStatusDefault(status) || !BlockUtil.isStatus(status)) {
+                errors.add(name + " has a state with an invalid name: " + status);
+            } else if (state.shape() == null
+                    && state.textures() == null
+                    && state.box() == null
+                    && state.solid() == null) {
+                errors.add(name + " has a state without a difference: " + status);
+            }
+        });
+        Stream.concat(Stream.of(definition.textures()), states.values().stream().map(State::textures))
+                .filter(Objects::nonNull)
+                .flatMap(textures -> textures.values().stream())
                 .map(texture -> referenceOf(collection, texture.path()))
                 .filter(path -> !knownTextures.computeIfAbsent(
                         path, key -> assetService.findByPath(collection, key).isPresent()))
@@ -262,6 +286,11 @@ public class BlockTypeLibraryService {
         if (definition.openBox() != null) {
             blockType.getModifiers().put(BlockUtil.OPEN_STATUS, toOpenModifier(definition.openBox()));
         }
+        if (definition.states() != null) {
+            definition
+                    .states()
+                    .forEach((status, state) -> blockType.getModifiers().put(status, toModifier(collection, state)));
+        }
         if (definition.light() != null) {
             modifier.setIllumination(
                     definition.light() <= 0
@@ -272,6 +301,21 @@ public class BlockTypeLibraryService {
                                     .build());
         }
         return blockType;
+    }
+
+    private static BlockModifier toModifier(WorldId collection, State state) {
+        BlockModifier modifier = new BlockModifier();
+        if (state.shape() != null || state.textures() != null || state.box() != null) {
+            modifier.setVisibility(VisibilityModifier.builder()
+                    .shape(state.shape() == null ? null : state.shape().getTsIndex())
+                    .textures(state.textures() == null ? null : toStored(collection, state.textures()))
+                    .offsets(state.box() == null ? null : state.box().toOffsets())
+                    .build());
+        }
+        if (state.solid() != null) {
+            modifier.setPhysics(PhysicsModifier.builder().solid(state.solid()).build());
+        }
+        return modifier;
     }
 
     private static BlockModifier toOpenModifier(Box box) {
@@ -293,11 +337,7 @@ public class BlockTypeLibraryService {
             visibility.setOffsets(definition.box().toOffsets());
         }
         if (definition.textures() != null) {
-            Map<Integer, Object> textures = new LinkedHashMap<>();
-            definition
-                    .textures()
-                    .forEach((key, texture) -> textures.put(key.getTsIndex(), toStored(collection, texture)));
-            visibility.setTextures(textures);
+            visibility.setTextures(toStored(collection, definition.textures()));
         }
         if (definition.wind() != null) {
             visibility.setEffect(BlockEffect.WIND);
@@ -320,6 +360,12 @@ public class BlockTypeLibraryService {
         if (definition.climbable() != null) {
             physics.setClimbable(definition.climbable());
         }
+    }
+
+    private static Map<Integer, Object> toStored(WorldId collection, Map<TextureKey, Texture> textures) {
+        Map<Integer, Object> stored = new LinkedHashMap<>();
+        textures.forEach((key, texture) -> stored.put(key.getTsIndex(), toStored(collection, texture)));
+        return stored;
     }
 
     /** The client reads enums of a texture as numbers. */
@@ -367,6 +413,13 @@ public class BlockTypeLibraryService {
         if (open != null && open.getVisibility() != null) {
             definition.openBox(Box.of(open.getVisibility().getOffsets()).orElse(null));
         }
+        Map<String, State> states = new TreeMap<>();
+        blockType.getModifiers().forEach((status, other) -> {
+            if (!BlockUtil.isStatusDefault(status) && !BlockUtil.OPEN_STATUS.equals(status) && other != null) {
+                states.put(status, toState(other));
+            }
+        });
+        definition.states(states.isEmpty() ? null : states);
         PhysicsModifier physics = modifier.getPhysics();
         if (physics != null) {
             definition
@@ -385,6 +438,16 @@ public class BlockTypeLibraryService {
                     ObjectUtils.getIfNull(wind.getStability(), DEFAULT_WIND)));
         }
         return definition.build();
+    }
+
+    private static State toState(BlockModifier modifier) {
+        VisibilityModifier visibility =
+                modifier.getVisibility() == null ? new VisibilityModifier() : modifier.getVisibility();
+        return new State(
+                shapeOf(visibility.getShape()),
+                visibility.getTextures() == null ? null : texturesOf(visibility.getTextures()),
+                Box.of(visibility.getOffsets()).orElse(null),
+                modifier.getPhysics() == null ? null : modifier.getPhysics().getSolid());
     }
 
     private static Map<TextureKey, Texture> texturesOf(Map<Integer, Object> stored) {

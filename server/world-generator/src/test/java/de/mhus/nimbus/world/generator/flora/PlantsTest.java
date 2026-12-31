@@ -34,6 +34,7 @@ import de.mhus.nimbus.world.shared.world.WAnything;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
+import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
@@ -41,6 +42,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,6 +81,9 @@ class PlantsTest {
     private WAnythingService anythingService;
 
     @Mock
+    private WItemService itemService;
+
+    @Mock
     private TerrainCommitService commitService;
 
     @Mock
@@ -97,7 +102,7 @@ class PlantsTest {
 
     @BeforeEach
     void setUp() {
-        catalog = new PlantCatalogService(anythingService);
+        catalog = new PlantCatalogService(anythingService, itemService);
         PlantBuilder builder = new PlantBuilder(new ModelBuilderService(
                 List.of(new LogModelPartBuilder(), new LeafModelPartBuilder()), new ObjectMapper(), anythingService));
         generator =
@@ -298,6 +303,62 @@ class PlantsTest {
                 .extracting(plant -> plant.getFirst().getBlock().getPosition().getY())
                 .containsExactly(63, 61);
         assertThat(catalog.findFloating(WORLD)).containsExactly("lily");
+    }
+
+    @Test
+    void playersCanCollectWhatThePlantSays() {
+        FloraPlantDefinition mushroom = plant("mushroom")
+                .blocks(List.of("r:mushroom", "r:cap"))
+                .land(true)
+                .collect(new PlantCollect("100:mushroom:1", 60, null, null))
+                .build();
+        FloraPlantDefinition apples = plant("apples")
+                .model("tree")
+                .parameters(Map.of("log", "r:log", "leaves", "r:leaves"))
+                .land(true)
+                .collect(new PlantCollect("50:apple:2", null, null, List.of("r:leaves")))
+                .build();
+        when(anythingService.findByWorldIdAndCollection(anyString(), eq("flora")))
+                .thenReturn(List.of(flora("wood", mushroom, apples)));
+
+        placement.place(
+                WORLD,
+                null,
+                List.of(
+                        new Planting(5, 5, "mushroom", null, null, null),
+                        new Planting(12, 5, "apples", null, null, null)),
+                false);
+
+        verify(groupService).add(any(), any(), any(), placed.capture(), anyBoolean());
+        verify(itemService).requireExisting(any(), eq(Set.of("mushroom")));
+        assertThat(placed.getValue().getFirst())
+                .filteredOn(block -> block.getBlock().getMetadata() != null)
+                .singleElement()
+                .satisfies(block -> {
+                    assertThat(block.getBlock().getBlockTypeId()).isEqualTo("r:mushroom");
+                    assertThat(block.getGroup()).startsWith("gp_");
+                    assertThat(block.getBlock().getMetadata().getInteractive()).isTrue();
+                    assertThat(block.getBlock().getMetadata().getServer())
+                            .isEqualTo(Map.of(
+                                    "action", "collect", "collectReward", "100:mushroom:1", "collectCooldown", "60"));
+                });
+        assertThat(placed.getValue().get(1))
+                .allSatisfy(block -> assertThat(block.getBlock().getMetadata() != null)
+                        .isEqualTo(block.getBlock().getBlockTypeId().equals("r:leaves")));
+    }
+
+    @Test
+    void refusesAPlantWithAWrongReward() {
+        FloraPlantDefinition mushroom = plant("mushroom")
+                .blocks(List.of("r:mushroom"))
+                .land(true)
+                .collect(new PlantCollect("mushroom", null, null, null))
+                .build();
+        when(anythingService.findByWorldIdAndCollectionAndName(anyString(), eq("flora"), eq("coast")))
+                .thenReturn(Optional.of(flora("coast", mushroom)));
+
+        assertThatThrownBy(() -> generator.generateFlora(WORLD, 0, 0, FloraGeneratorService.Variation.NONE, true))
+                .hasMessageContaining("Plant mushroom: Reward has to be probability:item:quantity");
     }
 
     @Test

@@ -36,6 +36,7 @@ import de.mhus.nimbus.world.shared.world.WEntityService;
 import de.mhus.nimbus.world.shared.world.WEntityType;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
+import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
@@ -43,6 +44,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +84,9 @@ class AnimalsTest {
     private WEntityModelService modelService;
 
     @Mock
+    private WItemService itemService;
+
+    @Mock
     private WEntityService entityService;
 
     @Mock
@@ -98,7 +103,7 @@ class AnimalsTest {
 
     @BeforeEach
     void setUp() {
-        catalog = new AnimalCatalogService(anythingService, modelService);
+        catalog = new AnimalCatalogService(anythingService, modelService, itemService);
         FaunaNameService names = new FaunaNameService();
         names.init();
         AnimalFactory factory = new AnimalFactory(names);
@@ -151,6 +156,7 @@ class AnimalsTest {
                                         .model("fish")
                                         .amountMin(4)
                                         .amountMax(4)
+                                        .collect(new AnimalCollect("100:scale:1", 30, "100:fish:1"))
                                         .sea(true)
                                         .build(),
                                 FaunaAnimalDefinition.builder()
@@ -201,6 +207,23 @@ class AnimalsTest {
                         .filter(entity -> call.getArgument(1).equals(entity.getSource()))
                         .map(AnimalsTest::copy)
                         .toList());
+    }
+
+    @Test
+    void playersCanCollectFromAnimals() {
+        generator.generateFauna(WORLD, 0, 0, Variation.NONE, false);
+
+        verify(itemService).requireExisting(any(), eq(Set.of("scale", "fish")));
+        assertThat(entities)
+                .filteredOn(animal -> animal.getModelId().equals("fish"))
+                .allSatisfy(animal -> assertThat(animal.getServer())
+                        .containsEntry("action", "collect")
+                        .containsEntry("collectReward", "100:scale:1")
+                        .containsEntry("collectCooldown", "30")
+                        .containsEntry("lootReward", "100:fish:1"));
+        assertThat(entities)
+                .filteredOn(animal -> animal.getModelId().equals("deer"))
+                .allSatisfy(animal -> assertThat(animal.getServer()).containsOnlyKeys("roam_radius"));
     }
 
     @Test

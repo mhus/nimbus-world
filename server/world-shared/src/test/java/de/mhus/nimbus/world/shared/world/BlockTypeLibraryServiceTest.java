@@ -99,6 +99,43 @@ class BlockTypeLibraryServiceTest {
     }
 
     @Test
+    void looksDifferentWhenItIsEmpty() {
+        BlockTypeLibraryService.State empty =
+                new BlockTypeLibraryService.State(null, plant("fern").textures(), new Box(0, 0, 0, 1, 0.5, 1), null);
+        when(blockTypeService.findByBlockId(MC, "fern")).thenReturn(Optional.of(existing("fern")));
+        service.save(
+                MC,
+                List.of(Definition.builder()
+                        .name("fern")
+                        .states(Map.of("empty", empty))
+                        .build()),
+                false);
+
+        BlockType saved = saved("fern");
+        BlockModifier modifier = saved.getModifiers().get("empty");
+        assertThat(modifier.getPhysics()).isNull();
+        assertThat(modifier.getVisibility().getShape()).isNull();
+        when(blockTypeService.findByBlockId(MC, "fern"))
+                .thenReturn(Optional.of(
+                        WBlockType.builder().name("fern").publicData(saved).build()));
+        BlockTypeLibraryService.State read =
+                service.find(MC, "fern").orElseThrow().states().get("empty");
+        assertThat(read.box()).isEqualTo(empty.box());
+        assertThat(read.textures().values())
+                .extracting(BlockTypeLibraryService.Texture::path)
+                .containsExactly("mc:textures/fern.png");
+
+        assertThatThrownBy(() -> service.save(
+                        MC,
+                        List.of(Definition.builder()
+                                .name("fern")
+                                .states(Map.of("default", empty))
+                                .build()),
+                        false))
+                .hasMessageContaining("invalid name: default");
+    }
+
+    @Test
     void movesInTheWind() {
         Wind wind = new Wind(0.3, 0.95);
         when(blockTypeService.findByBlockId(MC, "fern")).thenReturn(Optional.of(existing("fern")));

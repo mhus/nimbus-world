@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -70,6 +71,22 @@ public class WItemService {
             throw new IllegalArgumentException("worldId must be a region collection: " + worldId);
         }
         return repository.findByWorldIdAndName(regionWorldId.getId(), itemId);
+    }
+
+    /**
+     * Make sure that these items exist in the region.
+     *
+     * @throws IllegalArgumentException with the unknown ones
+     */
+    @Transactional(readOnly = true)
+    public void requireExisting(WorldId worldId, Collection<String> itemIds) {
+        List<String> unknown = itemIds.stream()
+                .filter(itemId -> findByItemId(worldId, itemId).isEmpty())
+                .sorted()
+                .toList();
+        if (!unknown.isEmpty()) {
+            throw new IllegalArgumentException("Unknown items: " + String.join(", ", unknown));
+        }
     }
 
     /**

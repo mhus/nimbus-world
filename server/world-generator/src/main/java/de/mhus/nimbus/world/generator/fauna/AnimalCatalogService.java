@@ -6,6 +6,7 @@ import de.mhus.nimbus.world.shared.world.WAnything;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WEntityModel;
 import de.mhus.nimbus.world.shared.world.WEntityModelService;
+import de.mhus.nimbus.world.shared.world.WItemService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ public class AnimalCatalogService {
 
     private final WAnythingService anythingService;
     private final WEntityModelService modelService;
+    private final WItemService itemService;
 
     /**
      * @param lives  where it can be
@@ -42,7 +44,8 @@ public class AnimalCatalogService {
             List<FaunaCategory> lives,
             String amount,
             double radius,
-            String when) {}
+            String when,
+            AnimalCollect collect) {}
 
     /** @param models all models of animals, also those that belong to no fauna */
     public record Catalog(List<AnimalInfo> animals, List<String> models) {}
@@ -61,23 +64,40 @@ public class AnimalCatalogService {
                         .toList());
     }
 
+    /** @throws IllegalArgumentException if the reward of an animal is wrong */
     public Optional<FaunaTypeDefinition> findFauna(String worldId, String fauna) {
-        return anythingService
+        Optional<FaunaTypeDefinition> found = anythingService
                 .findByWorldIdAndCollectionAndName(regionOf(worldId).getId(), FAUNA_COLLECTION, fauna)
                 .flatMap(entry -> entry.getDataAs(FaunaTypeDefinition.class));
+        found.map(FaunaTypeDefinition::getAnimals)
+                .ifPresent(animals -> animals.forEach(animal -> requireReward(worldId, animal)));
+        return found;
+    }
+
+    private void requireReward(String worldId, FaunaAnimalDefinition animal) {
+        if (animal.getCollect() == null) {
+            return;
+        }
+        try {
+            itemService.requireExisting(regionOf(worldId), animal.getCollect().items());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Animal " + animal.getName() + ": " + e.getMessage(), e);
+        }
     }
 
     /** @param fauna type of fauna, null for the first one that has an animal with this name */
     public FaunaAnimalDefinition requireAnimal(String worldId, String name, String fauna) {
         Stream<FaunaTypeDefinition> definitions =
                 StringUtils.isBlank(fauna) ? faunas(worldId).values().stream() : findFauna(worldId, fauna).stream();
-        return definitions
+        FaunaAnimalDefinition found = definitions
                 .filter(definition -> definition.getAnimals() != null)
                 .flatMap(definition -> definition.getAnimals().stream())
                 .filter(animal -> animal.getName().equals(name))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown animal: " + name
                         + (StringUtils.isBlank(fauna) ? "" : " in fauna " + fauna) + ", see animals_list"));
+        requireReward(worldId, found);
+        return found;
     }
 
     /** An animal that belongs to no fauna, it lives on land. */
@@ -120,7 +140,8 @@ public class AnimalCatalogService {
                         .toList(),
                 animal.getAmountMin() + "-" + animal.getAmountMax(),
                 animal.getRadius(),
-                StringUtils.trimToNull(animal.getWhen()));
+                StringUtils.trimToNull(animal.getWhen()),
+                animal.getCollect());
     }
 
     private static WorldId regionOf(String worldId) {

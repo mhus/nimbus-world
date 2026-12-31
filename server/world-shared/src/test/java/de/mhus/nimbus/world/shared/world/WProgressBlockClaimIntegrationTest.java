@@ -353,4 +353,36 @@ class WProgressBlockClaimIntegrationTest {
             return results;
         }
     }
+
+    // --- entity cooldown ---
+
+    @Test
+    void anEntityCanBeClaimedAgainWhenItsCooldownIsOver() {
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "gf_0_0_sheep.1", 100, 200))
+                .isTrue();
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "gf_0_0_sheep.1", 150, 250))
+                .isFalse();
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "gf_0_0_sheep.2", 150, 250))
+                .isTrue();
+
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "gf_0_0_sheep.1", 200, 300))
+                .isTrue();
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "gf_0_0_sheep.1", 299, 400))
+                .isFalse();
+
+        progressService.removeEntityCooldown(WORLD_ID, "gf_0_0_sheep.1");
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "gf_0_0_sheep.1", 299, 400))
+                .isTrue();
+    }
+
+    @Test
+    void onlyExpiredEntityCooldownsAreDeleted() {
+        progressService.claimEntityCooldown(WORLD_ID, "sheep", 100, 200);
+        progressService.claimEntityCooldown(WORLD_ID, "cow", 100, 300);
+        progressService.claimEntityCooldown("w:other", "sheep", 100, 200);
+
+        assertThat(progressService.deleteExpiredEntityCooldowns(WORLD_ID, 200)).isEqualTo(1);
+        assertThat(progressService.claimEntityCooldown(WORLD_ID, "cow", 200, 400))
+                .isFalse();
+    }
 }

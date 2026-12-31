@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.player.gameplay;
 
 import de.mhus.nimbus.generated.types.ItemBlockRef;
+import de.mhus.nimbus.world.player.gameplay.adventure.CollectAction;
 import de.mhus.nimbus.world.player.service.ClientService;
 import de.mhus.nimbus.world.player.service.GameplayService;
 import de.mhus.nimbus.world.player.service.OccupationService;
@@ -444,7 +445,8 @@ public class BasicGameplay implements Gameplay {
             if (playerId != null && entityStateRedisService.removeLooter(worldIdStr, entityId, playerId)) {
                 var collectHandler = actions.get("collect");
                 if (collectHandler != null) {
-                    collectHandler.handleEntityAction(session, entity, userAction, "collect", null, params);
+                    collectHandler.handleEntityAction(
+                            session, entity, userAction, CollectAction.LOOT_ACTION, null, params);
                 }
             } else {
                 log.debug(

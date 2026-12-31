@@ -54,4 +54,10 @@ public record BlockTypeRequest(
         String lightColor,
 
         @ToolParam(description = "Lets it move in the wind", required = false)
-        WindRequest wind) {}
+        WindRequest wind,
+
+        @ToolParam(
+                description =
+                        "What is different in another status by its name, e.g. 'empty' for a resource that was collected. Replaces the status as a whole, others are kept",
+                required = false)
+        Map<String, BlockStateRequest> states) {}

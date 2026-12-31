@@ -86,6 +86,9 @@ class AnimalFactory {
         String name = AnimalNames.memberOf(herd.group());
         Map<String, String> server = new HashMap<>();
         server.put("roam_radius", String.valueOf(animal.getRadius()));
+        if (animal.getCollect() != null) {
+            server.putAll(animal.getCollect().toServerInfo());
+        }
         return WEntity.builder()
                 .worldId(world.getWorldId())
                 .name(name)

@@ -8,6 +8,7 @@ import de.mhus.nimbus.world.generator.mcp.McpToolException;
 import de.mhus.nimbus.world.generator.mcp.McpWorkspaceService;
 import de.mhus.nimbus.world.generator.mcp.PngResultConverter;
 import de.mhus.nimbus.world.generator.mcp.dto.AudioImport;
+import de.mhus.nimbus.world.generator.mcp.dto.BlockStateRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.BlockTypeRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.TextureImport;
 import de.mhus.nimbus.world.generator.mcp.dto.TextureRequest;
@@ -17,6 +18,7 @@ import de.mhus.nimbus.world.shared.world.AudioLibraryService;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Box;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Definition;
+import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.State;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Texture;
 import de.mhus.nimbus.world.shared.world.BlockTypeLibraryService.Wind;
 import de.mhus.nimbus.world.shared.world.SAsset;
@@ -271,7 +273,20 @@ public class LibraryTools implements McpToolBean {
                                 : new Wind(
                                         request.wind().leafiness(),
                                         request.wind().stability()))
+                .states(request.states() == null ? null : toStates(request.name(), request.states()))
                 .build();
+    }
+
+    private static Map<String, State> toStates(String name, Map<String, BlockStateRequest> requests) {
+        Map<String, State> states = new LinkedHashMap<>();
+        requests.forEach((status, state) -> states.put(
+                status,
+                new State(
+                        state.shape(),
+                        state.textures() == null ? null : toTextures(state.textures()),
+                        state.box() == null ? null : toBox(name, state.box()),
+                        state.solid())));
+        return states;
     }
 
     private static Map<TextureKey, Texture> toTextures(Map<TextureKey, TextureRequest> requests) {

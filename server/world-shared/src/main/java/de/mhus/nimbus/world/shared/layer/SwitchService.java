@@ -174,11 +174,7 @@ public class SwitchService {
 
     /** Appearance of a block type, without its physics. */
     private BlockModifier lookOf(WorldId world, String blockType) {
-        BlockModifier look = typeOf(world, blockType).getModifiers().get(BlockUtil.DEFAULT_STATUS);
-        BlockModifier on = new BlockModifier();
-        on.setVisibility(ModifierCopy.of(look.getVisibility()));
-        on.setIllumination(look.getIllumination());
-        return on;
+        return ModifierCopy.lookOf(typeOf(world, blockType).getModifiers().get(BlockUtil.DEFAULT_STATUS));
     }
 
     private boolean hasLook(WorldId world, Block block) {

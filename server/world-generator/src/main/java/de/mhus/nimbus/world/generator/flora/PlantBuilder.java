@@ -55,7 +55,11 @@ public class PlantBuilder {
                 .forEach(chunk -> chunk.getBlocks()
                         .forEach(block -> blocks.putIfAbsent(block.getBlock().getPosition(), block)));
         blocks.keySet().removeIf(position -> position.getY() >= start.getY() && isGround(heights, position));
-        return List.copyOf(blocks.values());
+        List<LayerBlock> built = List.copyOf(blocks.values());
+        if (plant.getCollect() != null) {
+            plant.getCollect().applyTo(built);
+        }
+        return built;
     }
 
     private static int footLevel(FloraPlantDefinition plant, HeightDataDto height) {

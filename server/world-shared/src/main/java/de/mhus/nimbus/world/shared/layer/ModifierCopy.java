@@ -25,6 +25,14 @@ class ModifierCopy {
         return copy(source, new PhysicsModifier());
     }
 
+    /** Only what it looks like, without its physics. */
+    static BlockModifier lookOf(BlockModifier source) {
+        BlockModifier look = new BlockModifier();
+        look.setVisibility(of(source.getVisibility()));
+        look.setIllumination(source.getIllumination());
+        return look;
+    }
+
     private static <T> T copy(T source, T target) {
         if (source != null) {
             BeanUtils.copyProperties(source, target);

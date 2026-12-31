@@ -221,20 +221,6 @@ class CollectActionTest {
     }
 
     @Test
-    void anEntityKeepsThePerPlayerCooldown() {
-        WEntity entity = new WEntity();
-        entity.setServer(serverInfo("100:wood:1", "60"));
-        when(gameplayService.putIntoBackpack(session, "wood", 1)).thenReturn(true);
-        long before = System.currentTimeMillis();
-
-        assertThat(action.handleEntityAction(session, entity, "interact", "collect", null, null))
-                .isTrue();
-
-        verify(progressService, never()).claimBlockStatus(anyString(), anyString(), anyString(), anyString());
-        assertThat(data.getNextCollectAllowed()).isGreaterThanOrEqualTo(before + 60_000);
-    }
-
-    @Test
     void aPlayerOnCooldownIsRejected() {
         data.setNextCollectAllowed(System.currentTimeMillis() + 10_000);
 
@@ -245,5 +231,52 @@ class CollectActionTest {
 
     private static long longThatIsBetween(long lowInclusive, long highInclusive) {
         return org.mockito.ArgumentMatchers.longThat(value -> value >= lowInclusive && value <= highInclusive);
+    }
+
+    private boolean collectEntity(String entityAction) {
+        WEntity sheep = WEntity.builder()
+                .name("sheep")
+                .server(Map.of(
+                        "action", "collect",
+                        "collectReward", "100:wool:1",
+                        "collectCooldown", "60",
+                        "lootReward", "100:meat:2"))
+                .build();
+        return action.handleEntityAction(session, sheep, "interact", entityAction, null, null);
+    }
+
+    @Test
+    void anEntityIsEmptyForEverybodyButThePlayerCanGoOn() {
+        when(progressService.claimEntityCooldown(eq(WORLD_ID), eq("sheep"), anyLong(), anyLong()))
+                .thenReturn(true, false);
+        when(gameplayService.putIntoBackpack(session, "wool", 1)).thenReturn(true);
+        long before = System.currentTimeMillis();
+
+        assertThat(collectEntity("collect")).isTrue();
+        assertThat(data.getNextCollectAllowed()).isLessThan(before + 10_000);
+        data.setNextCollectAllowed(0);
+        assertThat(collectEntity("collect")).isTrue();
+
+        verify(gameplayService).putIntoBackpack(session, "wool", 1);
+        verify(clientService)
+                .sendNotification(eq(session), anyInt(), anyString(), eq("Hier gibt es nichts mehr zu ernten"), any());
+    }
+
+    @Test
+    void aFullBackpackGivesTheEntityBack() {
+        when(progressService.claimEntityCooldown(eq(WORLD_ID), eq("sheep"), anyLong(), anyLong()))
+                .thenReturn(true);
+
+        collectEntity("collect");
+
+        verify(progressService).removeEntityCooldown(WORLD_ID, "sheep");
+    }
+
+    @Test
+    void aDeadEntityHandsOutItsLootWithoutACooldown() {
+        assertThat(collectEntity(CollectAction.LOOT_ACTION)).isTrue();
+
+        verify(gameplayService).putIntoBackpack(session, "meat", 2);
+        verify(progressService, never()).claimEntityCooldown(any(), any(), anyLong(), anyLong());
     }
 }

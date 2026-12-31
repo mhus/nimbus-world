@@ -609,6 +609,65 @@ public class WProgressService {
         return (int) result.getDeletedCount();
     }
 
+    // --- Entity cooldown operations (type="entity-cooldown", quest=name of the entity) ---
+
+    private static final String ENTITY_COOLDOWN_TYPE = "entity-cooldown";
+    private static final String ENTITY_EXPIRES_AT = "progressData." + COOLDOWN_EXPIRES_AT;
+
+    /**
+     * Atomically claim an entity until a point in time, e.g. a sheep that was shorn. Only one caller gets it, the
+     * others have to wait until the claim is expired. World-life deletes expired claims.
+     *
+     * @param now       epoch millis, claims up to it are expired
+     * @param expiresAt epoch millis after which it can be claimed again
+     * @return false if it is claimed already
+     */
+    public boolean claimEntityCooldown(String worldId, String entityName, long now, long expiresAt) {
+        Query expired = new Query(chunkCriteria(worldId, entityName, ENTITY_COOLDOWN_TYPE)
+                .and(ENTITY_EXPIRES_AT)
+                .lte(now));
+        Update renewal = new Update().set(ENTITY_EXPIRES_AT, expiresAt).set("updatedAt", Instant.now());
+        if (mongoTemplate.updateFirst(expired, renewal, WProgress.class).getModifiedCount() > 0) {
+            return true;
+        }
+        Update insert = chunkDocumentInsert(worldId, entityName, ENTITY_COOLDOWN_TYPE)
+                .setOnInsert(ENTITY_EXPIRES_AT, expiresAt)
+                .setOnInsert("updatedAt", Instant.now());
+        try {
+            return mongoTemplate
+                            .upsert(
+                                    new Query(chunkCriteria(worldId, entityName, ENTITY_COOLDOWN_TYPE)),
+                                    insert,
+                                    WProgress.class)
+                            .getUpsertedId()
+                    != null;
+        } catch (DuplicateKeyException e) {
+            log.debug("Entity claimed concurrently: worldId={}, entity={}", worldId, entityName);
+            return false;
+        }
+    }
+
+    /** Give an entity back that was claimed, but could not hand out its reward. */
+    public void removeEntityCooldown(String worldId, String entityName) {
+        mongoTemplate.remove(new Query(chunkCriteria(worldId, entityName, ENTITY_COOLDOWN_TYPE)), WProgress.class);
+    }
+
+    /**
+     * @param now epoch millis to compare the expiry against
+     * @return number of deleted claims
+     */
+    public int deleteExpiredEntityCooldowns(String worldId, long now) {
+        Query query = new Query(Criteria.where("worldId")
+                .is(worldId)
+                .and("playerId")
+                .is(BLOCK_STATUS_PLAYER)
+                .and("type")
+                .is(ENTITY_COOLDOWN_TYPE)
+                .and(ENTITY_EXPIRES_AT)
+                .lte(now));
+        return (int) mongoTemplate.remove(query, WProgress.class).getDeletedCount();
+    }
+
     /**
      * Delete a specific progress entry.
      */
