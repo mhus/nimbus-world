@@ -130,18 +130,18 @@ public class PlainsBiome extends Biome {
         }
 
         // Set parameters based on variation type
-        getParameters().put("g_offset", String.valueOf(variation.getLandOffset()));
-        getParameters().put("g_asl", String.valueOf(variation.getAboveSeaLevel()));
-        getParameters().put("g_frequency", String.valueOf(variation.getFrequency()));
-        getParameters().put("dirtRatio", String.valueOf(variation.getDirtRatio()));
-        getParameters().put("enableLakes", String.valueOf(variation.isEnableLakes()));
-        getParameters().put("lakeDepth", String.valueOf(variation.getLakeDepth()));
+        putDefault("g_offset", String.valueOf(variation.getLandOffset()));
+        putDefault("g_asl", String.valueOf(variation.getAboveSeaLevel()));
+        putDefault("g_frequency", String.valueOf(variation.getFrequency()));
+        putDefault("dirtRatio", String.valueOf(variation.getDirtRatio()));
+        putDefault("enableLakes", String.valueOf(variation.isEnableLakes()));
+        putDefault("lakeDepth", String.valueOf(variation.getLakeDepth()));
 
         // Apply ground type materials if specified
         if (groundType == null) {
             groundType = GroundType.GRASSY; // Plains default to GRASSY ground type
         }
-        groundType.applyToParameters(getParameters());
+        putDefaults(groundType.getMaterialParameters());
 
         log.debug(
                 "Applied PlainsBiome defaults for '{}': variation={}, landOffset={}, landLevel={}, dirtRatio={}, lakes={}, groundType={}",

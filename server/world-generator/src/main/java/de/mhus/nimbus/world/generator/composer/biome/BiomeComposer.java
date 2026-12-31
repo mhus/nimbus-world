@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.generator.composer.biome;
 
 import de.mhus.nimbus.generated.types.HexVector2;
+import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.generator.composer.area.Area;
 import de.mhus.nimbus.world.generator.composer.area.AreaShape;
 import de.mhus.nimbus.world.generator.composer.build.CompositionContext;
@@ -56,6 +57,7 @@ public class BiomeComposer {
         CompositionContext context = new CompositionContext(seed);
 
         int totalRetries = 0;
+        String lastError = null;
         boolean success = false;
 
         // Try multiple times to place all biomes
@@ -69,11 +71,21 @@ public class BiomeComposer {
             log.debug("Composition attempt {}: placementTolerance={}", totalRetries + 1, tolerance);
 
             try {
+                // Fixed biomes first, the others look for a place around them
+                for (Biome biome : prepared.getBiomes()) {
+                    if (hasFixedHexes(biome)) {
+                        placeFixedBiome(biome, context);
+                    }
+                }
+
                 // Separate normal and enclosed biomes
                 List<Biome> normalBiomes = new ArrayList<>();
                 List<Biome> enclosedBiomes = new ArrayList<>();
 
                 for (Biome biome : prepared.getBiomes()) {
+                    if (hasFixedHexes(biome)) {
+                        continue;
+                    }
                     if (biome.getEnclosedBy() != null && !biome.getEnclosedBy().isEmpty()) {
                         enclosedBiomes.add(biome);
                     } else {
@@ -131,6 +143,7 @@ public class BiomeComposer {
 
             } catch (BiomePlacementException e) {
                 totalRetries++;
+                lastError = e.getMessage();
                 log.debug("Composition attempt {} failed: {}", totalRetries, e.getMessage());
             }
         }
@@ -141,7 +154,7 @@ public class BiomeComposer {
                     .composition(prepared)
                     .success(false)
                     .retries(totalRetries)
-                    .errorMessage("Failed to place all biomes after " + totalRetries + " retries")
+                    .errorMessage("Failed to place all biomes after " + totalRetries + " retries: " + lastError)
                     .build();
         }
 
@@ -155,6 +168,39 @@ public class BiomeComposer {
                 .retries(totalRetries)
                 .success(true)
                 .build();
+    }
+
+    private boolean hasFixedHexes(Biome biome) {
+        return biome.getHexes() != null && !biome.getHexes().isEmpty();
+    }
+
+    /**
+     * Places a biome exactly on its fixed hexes; the first one is the anchor for other biomes.
+     */
+    private void placeFixedBiome(Biome biome, CompositionContext context) {
+        List<HexVector2> coordinates =
+                biome.getHexes().stream().map(TypeUtil::parseHexCoord).toList();
+        if (Set.copyOf(biome.getHexes()).size() < coordinates.size()
+                || !areCoordinatesAvailable(coordinates, context)) {
+            throw new BiomePlacementException(
+                    "Hexes of biome " + biome.getName() + " are used twice: " + biome.getHexes());
+        }
+        coordinates.forEach(context::occupy);
+
+        HexVector2 center = coordinates.getFirst();
+        biome.setPlacedCenter(center);
+        biome.setAssignedCoordinates(coordinates);
+        context.getPlacedBiomes()
+                .add(PlacedBiome.builder()
+                        .biome(biome)
+                        .coordinates(coordinates)
+                        .center(center)
+                        .actualSize(coordinates.size())
+                        .build());
+        if (biome.getName() != null) {
+            context.addAnchor(biome.getName(), center);
+        }
+        log.debug("Placed biome '{}' on its fixed hexes {}", biome.getName(), biome.getHexes());
     }
 
     /**

@@ -8,6 +8,7 @@ import de.mhus.nimbus.world.shared.workflow.WorkflowContext;
 import de.mhus.nimbus.world.shared.workflow.WorkflowException;
 import de.mhus.nimbus.world.shared.world.WDocumentService;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +44,11 @@ public class Day2Planning extends MethodBasedWorkflow {
         if (documentService.findByDocumentId(wid, instructionsId).isEmpty()) {
             throw new WorkflowException((String) null, "instructions document not found: " + instructionsId);
         }
+        String translationId = params.get(GenesisConst.TRANSLATION_DOCUMENT_ID);
+        if (Strings.isNotBlank(translationId)
+                && documentService.findByDocumentId(wid, translationId).isEmpty()) {
+            throw new WorkflowException((String) null, "translation document not found: " + translationId);
+        }
 
         // Optional epoch parameters (default: epoch=0, parentEpoch=null)
         int epoch = 0;
@@ -58,11 +64,21 @@ public class Day2Planning extends MethodBasedWorkflow {
         result.put(GenesisConst.INSTRUCTIONS_DOCUMENT_ID, instructionsId);
         result.put(GenesisConst.EPOCH, epoch);
         result.put("parentEpoch", parentEpoch);
+        for (String name :
+                List.of(GenesisConst.TRANSLATION_DOCUMENT_ID, GenesisConst.SEED, GenesisConst.OCEAN_BORDER_RINGS)) {
+            if (Strings.isNotBlank(params.get(name))) {
+                result.put(name, params.get(name));
+            }
+        }
         return result;
     }
 
     @Override
     public void start(WorkflowContext context) throws WorkflowException {
+        if (context.getParameters().get(GenesisConst.TRANSLATION_DOCUMENT_ID) instanceof String translationId) {
+            applyTranslation(context, translationId);
+            return;
+        }
         context.updateWorkflowStatus("translationInstruction");
         // TranslateInstructionJobExecutor
         context.enqueueJob("generator-translate-instruction", "", Map.of(GenesisConst.INSTRUCTIONS_DOCUMENT_ID, (String)
@@ -80,10 +96,20 @@ public class Day2Planning extends MethodBasedWorkflow {
                     (String) null, "translated instruction document not found: " + translationDocumentId);
         }
 
+        applyTranslation(context, translationDocumentId);
+    }
+
+    private void applyTranslation(WorkflowContext context, String translationDocumentId) throws WorkflowException {
+        Map<String, String> parameters = new HashMap<>();
+        parameters.put(GenesisConst.TRANSLATION_DOCUMENT_ID, translationDocumentId);
+        for (String name : List.of(GenesisConst.SEED, GenesisConst.OCEAN_BORDER_RINGS)) {
+            if (context.getParameters().get(name) instanceof String value) {
+                parameters.put(name, value);
+            }
+        }
         context.updateWorkflowStatus("applyInstruction");
         // ApplyTranslatedInstructionJobExecutor
-        context.enqueueJob(
-                "generator-apply-translated-instruction", "", Map.of("translationDocumentId", translationDocumentId));
+        context.enqueueJob("generator-apply-translated-instruction", "", parameters);
     }
 
     @OnSuccess("applyInstruction")

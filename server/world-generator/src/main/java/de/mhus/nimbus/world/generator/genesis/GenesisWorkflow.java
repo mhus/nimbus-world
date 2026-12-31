@@ -6,7 +6,9 @@ import de.mhus.nimbus.world.ai.model.AiChat;
 import de.mhus.nimbus.world.ai.model.AiChatException;
 import de.mhus.nimbus.world.ai.model.AiChatOptions;
 import de.mhus.nimbus.world.ai.model.AiModelService;
+import de.mhus.nimbus.world.generator.composer.build.HexComposition;
 import de.mhus.nimbus.world.generator.map.HexMapWorkflow;
+import de.mhus.nimbus.world.generator.translator.TranslateInstructionJobExecutor;
 import de.mhus.nimbus.world.shared.workflow.MethodBasedWorkflow;
 import de.mhus.nimbus.world.shared.workflow.OnSuccess;
 import de.mhus.nimbus.world.shared.workflow.WorkflowContext;
@@ -16,14 +18,18 @@ import de.mhus.nimbus.world.shared.workflow.WorkflowService;
 import de.mhus.nimbus.world.shared.world.WDocumentService;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.stereotype.Service;
+import tools.jackson.core.JacksonException;
 
 /**
  * Genesis Workflow - Orchestrates complete world generation from instructions.
@@ -42,7 +48,12 @@ import org.springframework.stereotype.Service;
  * 11. Execute HexMapWorkflow to draw the maps of the finished world
  *
  * Parameters:
- * - instructions: Textual description of the world to generate
+ * - instructions: Textual description of the world to generate, not needed with a composition
+ * - composition: optional HexComposition as JSON (readme/composer-format.md), it is used instead of translating the
+ *   instructions by AI
+ * - worldName: optional name of the world instead of one by the AI
+ * - title, description, instanceType: optional settings of the world, see Day1WorldCreate
+ * - seed, oceanBorderRings: optional settings for the composer, see ApplyTranslatedInstructionJobExecutor
  */
 @Service
 @Slf4j
@@ -50,7 +61,14 @@ import org.springframework.stereotype.Service;
 public class GenesisWorkflow extends MethodBasedWorkflow {
 
     private static final String INSTRUCTIONS_COLLECTION = "generator_instructions";
-    private static final String PARAM_INSTRUCTIONS = "instructions";
+    private static final String PARAM_INSTRUCTIONS = GenesisConst.INSTRUCTIONS;
+
+    /** Parameters that belong to the world itself */
+    private static final List<String> WORLD_PARAMETERS =
+            List.of(GenesisConst.TITLE, GenesisConst.DESCRIPTION, GenesisConst.INSTANCE_TYPE);
+
+    /** Parameters for the composer */
+    private static final List<String> COMPOSER_PARAMETERS = List.of(GenesisConst.SEED, GenesisConst.OCEAN_BORDER_RINGS);
 
     private final AiModelService aiModelService;
     private final WWorldService worldService;
@@ -60,18 +78,65 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
 
     @Override
     public String name() {
-        return "genesis";
+        return GenesisConst.WORKFLOW;
     }
 
     @Override
     public Map<String, Object> initialize(String contextWorldId, Map<String, String> params) throws WorkflowException {
-        // Validate instructions parameter
-        var instructions = params.get(PARAM_INSTRUCTIONS);
-        if (Strings.isBlank(instructions)) {
-            throw new WorkflowException((String) null, "Parameter 'instructions' is required");
+        String composition = params.get(GenesisConst.COMPOSITION);
+        if (Strings.isBlank(params.get(PARAM_INSTRUCTIONS)) && Strings.isBlank(composition)) {
+            throw new WorkflowException((String) null, "Parameter 'instructions' or 'composition' is required");
         }
+        Map<String, Object> parameters = new HashMap<>();
+        parameters.put(PARAM_INSTRUCTIONS, Objects.requireNonNullElse(params.get(PARAM_INSTRUCTIONS), ""));
+        if (Strings.isNotBlank(composition)) {
+            requireFeatures(composition);
+            parameters.put(GenesisConst.COMPOSITION, composition);
+            if (Strings.isBlank(params.get(GenesisConst.WORLD_NAME))) {
+                throw new WorkflowException((String) null, "A composition needs the parameter 'worldName'");
+            }
+        }
+        String worldName = params.get(GenesisConst.WORLD_NAME);
+        if (Strings.isNotBlank(worldName)) {
+            requireFreeName(contextWorldId, worldName);
+            parameters.put(GenesisConst.WORLD_NAME, worldName);
+        }
+        for (String name : Stream.concat(WORLD_PARAMETERS.stream(), COMPOSER_PARAMETERS.stream())
+                .toList()) {
+            if (Strings.isNotBlank(params.get(name))) {
+                parameters.put(name, params.get(name));
+            }
+        }
+        return parameters;
+    }
 
-        return Map.of(PARAM_INSTRUCTIONS, instructions);
+    /** Fail before a world is created that nothing can be built in. */
+    private void requireFeatures(String composition) throws WorkflowException {
+        try {
+            HexComposition parsed = HexComposition.parse(composition);
+            if (parsed.getFeatures() == null || parsed.getFeatures().isEmpty()) {
+                throw new WorkflowException((String) null, "The composition has no features");
+            }
+        } catch (JacksonException e) {
+            throw new WorkflowException((String) null, "Invalid composition: " + e.getMessage(), e);
+        }
+    }
+
+    private void requireFreeName(String contextWorldId, String worldName) throws WorkflowException {
+        if (!isValidWorldName(worldName)) {
+            throw new WorkflowException(
+                    (String) null, "Name of a world is 3 to 20 letters, digits or _, not " + worldName);
+        }
+        String worldId = regionOf(contextWorldId) + ":" + worldName;
+        if (worldService.existsWorld(worldId)) {
+            throw new WorkflowException((String) null, "World already exists: " + worldId);
+        }
+    }
+
+    private static String regionOf(String contextWorldId) throws WorkflowException {
+        return WorldId.of(contextWorldId)
+                .orElseThrow(() -> new WorkflowException((String) null, "Invalid context worldId: " + contextWorldId))
+                .getCollectionRegion();
     }
 
     @Override
@@ -80,18 +145,15 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
 
         String instructions = (String) context.getParameters().get(PARAM_INSTRUCTIONS);
 
-        // Get region from context worldId
-        WorldId contextWorld = WorldId.of(context.getWorldId())
-                .orElseThrow(() -> new WorkflowException(null, "Invalid context worldId: " + context.getWorldId()));
-        String regionId = contextWorld.getCollectionRegion();
+        String regionId = regionOf(context.getWorldId());
 
-        // Try to generate a valid and unique world name
-        String worldName = null;
-        String newWorldId = null;
+        // Try to generate a valid and unique world name, if there is none given
+        String worldName = (String) context.getParameters().get(GenesisConst.WORLD_NAME);
+        String newWorldId = worldName == null ? null : regionId + ":" + worldName;
         final int maxAttempts = 10;
         final List<String> rejectedNames = new ArrayList<>();
 
-        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+        for (int attempt = 1; worldName == null && attempt <= maxAttempts; attempt++) {
             log.info("Generating world name, attempt {}/{}", attempt, maxAttempts);
 
             // Generate world name using AI
@@ -149,6 +211,7 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
 
         // Store instructions document ID in journal
         context.addRecord(new InstructionsDocIdRecord(instructionsDocId));
+        saveComposition(context, newWorld, instructionsDocId);
 
         // Start Day1: Create World
         context.updateWorkflowStatus("day1WorldCreate");
@@ -157,7 +220,35 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
                 "genesis-day1-world-create",
                 locationService.getApplicationServiceName(),
                 "Day1: Create World " + finalWorldName,
-                Map.of(GenesisConst.WORLD_ID, finalNewWorldId));
+                selectParameters(context, WORLD_PARAMETERS, Map.of(GenesisConst.WORLD_ID, finalNewWorldId)));
+    }
+
+    /** A given composition takes the place of the translated instructions. */
+    private void saveComposition(WorkflowContext context, WorldId newWorld, String instructionsDocId) {
+        String composition = (String) context.getParameters().get(GenesisConst.COMPOSITION);
+        if (composition == null) {
+            return;
+        }
+        String documentId = UUID.randomUUID().toString();
+        documentService.save(newWorld, TranslateInstructionJobExecutor.TRANSLATIONS_COLLECTION, documentId, doc -> {
+            doc.setName("composition-" + newWorld.getWorldName());
+            doc.setTitle("Composition of " + newWorld.getWorldName());
+            doc.setFormat("json");
+            doc.setContent(composition);
+            doc.setMetadata(new HashMap<>(Map.of("instructionsDocumentId", instructionsDocId)));
+        });
+        context.addRecord(new TranslationDocIdRecord(documentId));
+    }
+
+    private static Map<String, String> selectParameters(
+            WorkflowContext context, List<String> names, Map<String, String> others) {
+        Map<String, String> selected = new HashMap<>(others);
+        for (String name : names) {
+            if (context.getParameters().get(name) instanceof String value) {
+                selected.put(name, value);
+            }
+        }
+        return selected;
     }
 
     @OnSuccess("day1WorldCreate")
@@ -181,6 +272,11 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
                 .orElseThrow(() -> new WorkflowException(null, "instructionsDocId not found"))
                 .getValue();
 
+        Map<String, String> planning = selectParameters(
+                context, COMPOSER_PARAMETERS, Map.of(GenesisConst.INSTRUCTIONS_DOCUMENT_ID, instructionsDocId));
+        context.getLastJournalRecord(TranslationDocIdRecord.class)
+                .ifPresent(translation -> planning.put(GenesisConst.TRANSLATION_DOCUMENT_ID, translation.getValue()));
+
         // Start Day2: Planning (in context of NEW world)
         // location format: serviceName or serviceName:worldId
         context.updateWorkflowStatus("day2Planning");
@@ -189,7 +285,7 @@ public class GenesisWorkflow extends MethodBasedWorkflow {
                 "genesis-day2-planning",
                 locationService.getApplicationServiceName(),
                 "Day2: Planning",
-                Map.of(GenesisConst.INSTRUCTIONS_DOCUMENT_ID, instructionsDocId));
+                planning);
     }
 
     @OnSuccess("day2Planning")

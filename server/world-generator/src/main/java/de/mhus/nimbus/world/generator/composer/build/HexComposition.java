@@ -26,6 +26,9 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import tools.jackson.core.json.JsonReadFeature;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @Data
 @Builder
@@ -90,6 +93,16 @@ public class HexComposition implements BuildFeature {
     private Map<String, String> metadata;
     private FeatureStatus status;
     private String errorMessage;
+
+    /** Read a composition as it is written by people and AI: with comments and unknown fields. */
+    public static HexComposition parse(String json) {
+        return JsonMapper.builder()
+                .disable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+                .enable(JsonReadFeature.ALLOW_JAVA_COMMENTS)
+                .disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+                .build()
+                .readValue(json, HexComposition.class);
+    }
 
     public void initialize() {
         if (compositionId == null || compositionId.isBlank()) {

@@ -111,15 +111,15 @@ public class MountainBiome extends Biome {
         }
 
         // Set landLevel and landOffset based on height
-        getParameters().put("g_asl", String.valueOf(height.getAboveSeaLevel()));
-        getParameters().put("g_offset", String.valueOf(height.getLandOffset()));
-        getParameters().put("g_frequency", String.valueOf(height.getFrequency()));
+        putDefault("g_asl", String.valueOf(height.getAboveSeaLevel()));
+        putDefault("g_offset", String.valueOf(height.getLandOffset()));
+        putDefault("g_frequency", String.valueOf(height.getFrequency()));
 
         // Apply ground type materials if specified
         if (groundType == null) {
             groundType = GroundType.DEFAULT;
         }
-        groundType.applyToParameters(getParameters());
+        putDefaults(groundType.getMaterialParameters());
 
         log.debug(
                 "Applied MountainBiome defaults for '{}': height={}, landLevel={}, landOffset={}, groundType={}",

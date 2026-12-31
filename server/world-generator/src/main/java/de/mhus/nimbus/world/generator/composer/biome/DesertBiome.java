@@ -124,12 +124,12 @@ public class DesertBiome extends Biome {
         }
 
         // Set parameters based on terrain type
-        getParameters().put("g_offset", String.valueOf(terrain.getLandOffset()));
-        getParameters().put("g_asl", String.valueOf(terrain.getAboveSeaLevel()));
-        getParameters().put("g_frequency", String.valueOf(terrain.getFrequency()));
-        getParameters().put("dirtRatio", String.valueOf(terrain.getDirtRatio()));
-        getParameters().put("stoneRatio", String.valueOf(terrain.getStoneRatio()));
-        getParameters().put("gf_density", String.valueOf(terrain.getCactusDensity()));
+        putDefault("g_offset", String.valueOf(terrain.getLandOffset()));
+        putDefault("g_asl", String.valueOf(terrain.getAboveSeaLevel()));
+        putDefault("g_frequency", String.valueOf(terrain.getFrequency()));
+        putDefault("dirtRatio", String.valueOf(terrain.getDirtRatio()));
+        putDefault("stoneRatio", String.valueOf(terrain.getStoneRatio()));
+        putDefault("gf_density", String.valueOf(terrain.getCactusDensity()));
 
         log.debug(
                 "Applied DesertBiome defaults for '{}': terrain={}, landOffset={}, landLevel={}, stoneRatio={}, cactusDensity={}",

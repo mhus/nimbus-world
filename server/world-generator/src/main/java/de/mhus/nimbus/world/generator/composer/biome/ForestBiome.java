@@ -120,17 +120,17 @@ public class ForestBiome extends Biome {
         }
 
         // Set parameters based on density
-        getParameters().put("gf_density", String.valueOf(density.getFloraDensity()));
-        getParameters().put("g_asl", String.valueOf(density.getAboveSeaLevel()));
-        getParameters().put("g_offset", String.valueOf(density.getLandOffset()));
-        getParameters().put("g_frequency", String.valueOf(density.getFrequency()));
-        getParameters().put("dirtRatio", String.valueOf(density.getDirtRatio()));
+        putDefault("gf_density", String.valueOf(density.getFloraDensity()));
+        putDefault("g_asl", String.valueOf(density.getAboveSeaLevel()));
+        putDefault("g_offset", String.valueOf(density.getLandOffset()));
+        putDefault("g_frequency", String.valueOf(density.getFrequency()));
+        putDefault("dirtRatio", String.valueOf(density.getDirtRatio()));
 
         // Apply ground type materials if specified
         if (groundType == null) {
             groundType = GroundType.DEFAULT;
         }
-        groundType.applyToParameters(getParameters());
+        putDefaults(groundType.getMaterialParameters());
 
         log.debug(
                 "Applied ForestBiome defaults for '{}': density={}, floraDensity={}, landLevel={}, landOffset={}, dirtRatio={}, groundType={}",

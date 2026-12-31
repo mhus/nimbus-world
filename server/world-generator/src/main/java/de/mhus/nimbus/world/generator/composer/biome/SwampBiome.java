@@ -112,16 +112,16 @@ public class SwampBiome extends Biome {
         }
 
         // Set swampDepth, landLevel, and landOffset based on depth
-        getParameters().put("swampDepth", String.valueOf(depth.getSwampDepth()));
-        getParameters().put("g_asl", String.valueOf(depth.getAboveSeaLevel()));
-        getParameters().put("g_offset", String.valueOf(depth.getLandOffset()));
-        getParameters().put("g_frequency", String.valueOf(depth.getFrequency()));
+        putDefault("swampDepth", String.valueOf(depth.getSwampDepth()));
+        putDefault("g_asl", String.valueOf(depth.getAboveSeaLevel()));
+        putDefault("g_offset", String.valueOf(depth.getLandOffset()));
+        putDefault("g_frequency", String.valueOf(depth.getFrequency()));
 
         // Apply ground type materials if specified
         if (groundType == null) {
             groundType = GroundType.SWAMPY; // Swamps default to SWAMPY ground type
         }
-        groundType.applyToParameters(getParameters());
+        putDefaults(groundType.getMaterialParameters());
 
         log.debug(
                 "Applied SwampBiome defaults for '{}': depth={}, swampDepth={}, landLevel={}, landOffset={}, groundType={}",

@@ -108,10 +108,10 @@ public class MarshBiome extends Biome {
         }
 
         // Set swampDepth, landLevel, and landOffset based on water level
-        getParameters().put("swampDepth", String.valueOf(waterLevel.getSwampDepth()));
-        getParameters().put("g_asl", String.valueOf(waterLevel.getAboveSeaLevel()));
-        getParameters().put("g_offset", String.valueOf(waterLevel.getLandOffset()));
-        getParameters().put("g_frequency", String.valueOf(waterLevel.getFrequency()));
+        putDefault("swampDepth", String.valueOf(waterLevel.getSwampDepth()));
+        putDefault("g_asl", String.valueOf(waterLevel.getAboveSeaLevel()));
+        putDefault("g_offset", String.valueOf(waterLevel.getLandOffset()));
+        putDefault("g_frequency", String.valueOf(waterLevel.getFrequency()));
 
         // Marsh-specific material defaults (can be overridden)
         getParameters().putIfAbsent("grassMaterial", "DIRT"); // Muddy ground

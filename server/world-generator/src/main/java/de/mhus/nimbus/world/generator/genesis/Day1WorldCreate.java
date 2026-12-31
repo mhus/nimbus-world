@@ -14,10 +14,13 @@ import de.mhus.nimbus.world.shared.workflow.StatusRecord;
 import de.mhus.nimbus.world.shared.workflow.WorkflowContext;
 import de.mhus.nimbus.world.shared.workflow.WorkflowException;
 import de.mhus.nimbus.world.shared.world.WWorldService;
+import de.mhus.nimbus.world.shared.world.WorldInstanceType;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.EnumUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.stereotype.Service;
 
@@ -55,7 +58,20 @@ public class Day1WorldCreate extends MethodBasedWorkflow {
             throw new WorkflowException(null, "Region is not enabled: " + regionId);
         }
 
-        return Map.of(GenesisConst.WORLD_ID, worldId);
+        String instanceType = params.get(GenesisConst.INSTANCE_TYPE);
+        if (Strings.isNotBlank(instanceType) && !EnumUtils.isValidEnum(WorldInstanceType.class, instanceType)) {
+            throw new WorkflowException(null, "Unknown instanceType: " + instanceType);
+        }
+
+        return Map.of(
+                GenesisConst.WORLD_ID,
+                worldId,
+                GenesisConst.TITLE,
+                StringUtils.defaultIfBlank(params.get(GenesisConst.TITLE), "World " + world.getWorldName()),
+                GenesisConst.DESCRIPTION,
+                StringUtils.defaultIfBlank(params.get(GenesisConst.DESCRIPTION), "Genesis world"),
+                GenesisConst.INSTANCE_TYPE,
+                StringUtils.defaultIfBlank(instanceType, WorldInstanceType.NONE.name()));
     }
 
     @Override
@@ -71,13 +87,17 @@ public class Day1WorldCreate extends MethodBasedWorkflow {
                         .hexGridSize(400)
                         .start(TypeUtil.vector3(-10000d, 0d, -10000d))
                         .stop(TypeUtil.vector3(10000d, 300d, 10000d))
-                        .title("World " + worldId.getWorldName())
+                        .title((String) context.getParameters().get(GenesisConst.TITLE))
                         .entryPoint(WorldInfoEntryPointDTO.builder()
                                 .area(TypeUtil.area(0, 60, 0, 0, 0, 0))
                                 .rotation(Rotation.builder().y(0).build())
                                 .build())
-                        .description("Genesis world")
+                        .description((String) context.getParameters().get(GenesisConst.DESCRIPTION))
                         .build());
+        worldService.updateWorld(
+                worldId,
+                world -> world.setInstanceType(WorldInstanceType.valueOf(
+                        (String) context.getParameters().get(GenesisConst.INSTANCE_TYPE))));
         // create layers
         var groundLayer =
                 layerService.createLayer(worldId.getId(), "ground", LayerType.GROUND, 100, true, List.of(), true);

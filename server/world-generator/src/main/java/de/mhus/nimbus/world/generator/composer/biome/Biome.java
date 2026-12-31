@@ -1,11 +1,13 @@
 package de.mhus.nimbus.world.generator.composer.biome;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.world.generator.composer.area.Area;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -22,6 +24,16 @@ public class Biome extends Area {
     private BiomeType type;
     private Map<String, String> parameters;
 
+    /**
+     * Fixed hexes of the biome like "0;0". Without them the composer looks for a place by positions, size and shape,
+     * which are rough (random direction and tolerance); with them the biome is placed exactly there.
+     */
+    private List<String> hexes;
+
+    /** Names of the parameters given by the author, they win over the defaults of type, variation and ground. */
+    @JsonIgnore
+    private Set<String> givenParameters;
+
     // Note: Biome uses Area.Composed (no Biome-specific calculated fields yet)
 
     /**
@@ -36,6 +48,9 @@ public class Biome extends Area {
 
         if (parameters == null) {
             parameters = new HashMap<>();
+        }
+        if (givenParameters == null) {
+            givenParameters = Set.copyOf(parameters.keySet());
         }
 
         // Apply defaults from BiomeType enum
@@ -54,6 +69,17 @@ public class Biome extends Area {
                 parameters.put("p_color", defaultColor);
             }
         }
+    }
+
+    /** Sets a default of a variation; it replaces the default of the type, but not what the author has given. */
+    protected void putDefault(String name, String value) {
+        if (givenParameters == null || !givenParameters.contains(name)) {
+            parameters.put(name, value);
+        }
+    }
+
+    protected void putDefaults(Map<String, String> defaults) {
+        defaults.forEach(this::putDefault);
     }
 
     /**
