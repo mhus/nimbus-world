@@ -208,6 +208,9 @@ class WeatherSimulationServiceTest {
         int runs = 1000;
         HexWeather mix = HexWeather.ofMix(Map.of("thunderstorm", 90.0, "cloudy", 10.0), Map.of());
 
+        when(worldTimeService.getCurrentSeason(any())).thenReturn("summer");
+        when(worldTimeService.getCurrentDaySection(any())).thenReturn("day");
+
         for (int i = 0; i < runs; i++) {
             when(chunkService.getActiveChunks(any())).thenReturn(CHUNKS);
             start(mix);
