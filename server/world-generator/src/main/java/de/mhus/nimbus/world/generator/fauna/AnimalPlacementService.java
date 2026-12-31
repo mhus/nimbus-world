@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.function.IntPredicate;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -57,9 +58,14 @@ public class AnimalPlacementService {
     /** Rectangle in world coordinates. */
     public record Area(int x, int z, int sizeX, int sizeZ) {}
 
-    public record Member(String name, String title, double x, double y, double z) {}
+    /** @param epoches only if they are not the same for the whole herd */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Member(String name, String title, double x, double y, double z, List<Integer> epoches) {}
 
-    /** @param generated true if the group is replaced when its hex is generated again */
+    /**
+     * @param generated true if the group is replaced when its hex is generated again
+     * @param epoches   epochs in which at least one of the animals is
+     */
     public record HerdInfo(
             String group, String model, boolean generated, List<Integer> epoches, List<Member> animals) {}
 
@@ -68,7 +74,11 @@ public class AnimalPlacementService {
 
     private record Ground(WWorld world, WLayer layer, GroundHeights heights) {}
 
-    /** If one of the animals can not live at its place, none is created. */
+    /**
+     * If one of the animals can not live at its place, none is created.
+     *
+     * @param epoch first epoch that gets them, those after it as well if they have the same ground. Null for 0
+     */
     public HerdResult place(String worldId, Integer epoch, List<Placement> placements, boolean preview) {
         if (placements == null || placements.isEmpty()) {
             throw new IllegalArgumentException("No animals");
@@ -78,6 +88,10 @@ public class AnimalPlacementService {
             throw new IllegalArgumentException("Pass 1 to " + MAX_ANIMALS + " animals");
         }
         Ground ground = groundOf(worldId, epoch);
+        int first = epoch == null ? 0 : epoch;
+        List<Integer> epoches = ground.layer().getEpoches().stream()
+                .filter(number -> number >= first)
+                .toList();
         Random random = new Random();
         List<WEntity> animals = new ArrayList<>();
         for (Placement placement : placements) {
@@ -106,7 +120,7 @@ public class AnimalPlacementService {
                     new AnimalFactory.Herd(animal, placement.count(), group, placement.title()),
                     middle,
                     ground.heights(),
-                    ground.layer().getEpoches(),
+                    epoches,
                     random));
         }
         if (!preview) {
@@ -161,11 +175,24 @@ public class AnimalPlacementService {
         return result(preview, animals);
     }
 
-    /** @param names animals or whole groups */
-    public HerdResult remove(String worldId, Collection<String> names, boolean preview) {
-        List<WEntity> animals = require(worldId, names);
-        if (!preview) {
-            store.remove(worldId, animals);
+    /**
+     * @param epoch first epoch without them, they stay in the earlier ones. Null to remove them from all epochs
+     * @param names animals or whole groups
+     * @return the animals with the epochs in which they stay
+     */
+    public HerdResult remove(String worldId, Integer epoch, Collection<String> names, boolean preview) {
+        IntPredicate leaving = number -> epoch == null || number >= epoch;
+        List<WEntity> animals = require(worldId, names).stream()
+                .filter(animal -> epochesOf(animal).isEmpty()
+                        || epochesOf(animal).stream().anyMatch(leaving::test))
+                .toList();
+        if (animals.isEmpty()) {
+            throw new IllegalArgumentException("None of them is in epoch " + epoch + " or later, see animals_find");
+        }
+        if (preview) {
+            animals.forEach(animal -> animal.setEpoches(AnimalStore.remaining(animal, leaving)));
+        } else {
+            store.remove(worldId, animals, leaving);
         }
         return result(preview, animals);
     }
@@ -235,7 +262,7 @@ public class AnimalPlacementService {
 
     private Ground groundOf(String worldId, Integer epoch) {
         WWorld world = requireWorld(worldId);
-        WLayer layer = groundService.requireGroundLayer(worldId, null, epoch);
+        WLayer layer = groundService.requireGroundLayer(worldId, null, epoch == null ? 0 : epoch);
         return new Ground(world, layer, new GroundHeights(layerService, world, layer));
     }
 
@@ -262,22 +289,41 @@ public class AnimalPlacementService {
                 .collect(Collectors.groupingBy(
                         animal -> AnimalNames.groupOf(animal.getName()), LinkedHashMap::new, Collectors.toList()));
         return byGroup.entrySet().stream()
-                .map(herd -> new HerdInfo(
-                        herd.getKey(),
-                        herd.getValue().getFirst().getModelId(),
-                        AnimalStore.GENERATED.equals(herd.getValue().getFirst().getSource()),
-                        herd.getValue().getFirst().getEpoches(),
-                        herd.getValue().stream()
-                                .sorted(Comparator.comparing(WEntity::getName))
-                                .map(animal -> new Member(
-                                        animal.getName(),
-                                        animal.getPublicData() == null
-                                                ? null
-                                                : animal.getPublicData().getTitle(),
-                                        animal.getPosition().getX(),
-                                        animal.getPosition().getY(),
-                                        animal.getPosition().getZ()))
-                                .toList()))
+                .map(herd -> toHerd(herd.getKey(), herd.getValue()))
                 .toList();
+    }
+
+    private static HerdInfo toHerd(String group, List<WEntity> animals) {
+        List<Integer> epoches = animals.stream()
+                .flatMap(animal -> epochesOf(animal).stream())
+                .distinct()
+                .sorted()
+                .toList();
+        return new HerdInfo(
+                group,
+                animals.getFirst().getModelId(),
+                AnimalStore.GENERATED.equals(animals.getFirst().getSource()),
+                epoches,
+                animals.stream()
+                        .sorted(Comparator.comparing(WEntity::getName))
+                        .map(animal -> toMember(animal, epoches))
+                        .toList());
+    }
+
+    private static Member toMember(WEntity animal, List<Integer> epochesOfHerd) {
+        List<Integer> epoches = epochesOf(animal);
+        return new Member(
+                animal.getName(),
+                animal.getPublicData() == null ? null : animal.getPublicData().getTitle(),
+                animal.getPosition().getX(),
+                animal.getPosition().getY(),
+                animal.getPosition().getZ(),
+                epoches.equals(epochesOfHerd) ? null : epoches);
+    }
+
+    private static List<Integer> epochesOf(WEntity animal) {
+        return animal.getEpoches() == null
+                ? List.of()
+                : animal.getEpoches().stream().sorted().toList();
     }
 }

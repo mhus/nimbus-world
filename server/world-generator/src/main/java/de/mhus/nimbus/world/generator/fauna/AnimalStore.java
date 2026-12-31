@@ -7,6 +7,9 @@ import de.mhus.nimbus.world.shared.world.WEntityService;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.function.IntPredicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -52,23 +55,7 @@ class AnimalStore {
 
     /** Replace generated animals by new ones in some epochs. Those that are in other epochs as well stay there. */
     void replace(String worldId, List<WEntity> before, List<WEntity> animals, Collection<Integer> epoches) {
-        List<WEntity> gone = new ArrayList<>();
-        List<WEntity> staying = new ArrayList<>();
-        for (WEntity animal : before) {
-            List<Integer> others = animal.getEpoches() == null
-                    ? List.of()
-                    : animal.getEpoches().stream()
-                            .filter(epoch -> !epoches.contains(epoch))
-                            .toList();
-            if (others.isEmpty()) {
-                gone.add(animal);
-            } else {
-                animal.setEpoches(new ArrayList<>(others));
-                staying.add(animal);
-            }
-        }
-        entityService.deleteAll(gone);
-        entityService.saveAll(staying);
+        leave(before, epoches::contains);
         animals.forEach(animal -> animal.setSource(GENERATED));
         entityService.saveAll(animals);
         publish(worldId, Stream.concat(before.stream(), animals.stream()));
@@ -84,9 +71,28 @@ class AnimalStore {
         publish(worldId, animals.stream());
     }
 
-    void remove(String worldId, List<WEntity> animals) {
-        entityService.deleteAll(animals);
+    /** Remove animals from the epochs. Those that are in other epochs as well stay there. */
+    void remove(String worldId, List<WEntity> animals, IntPredicate epoches) {
+        leave(animals, epoches);
         publish(worldId, animals.stream());
+    }
+
+    /** Epochs in which an animal stays when it leaves some of them. */
+    static List<Integer> remaining(WEntity animal, IntPredicate leaving) {
+        return animal.getEpoches() == null
+                ? List.of()
+                : animal.getEpoches().stream()
+                        .filter(epoch -> !leaving.test(epoch))
+                        .toList();
+    }
+
+    private void leave(List<WEntity> animals, IntPredicate epoches) {
+        animals.forEach(animal -> animal.setEpoches(new ArrayList<>(remaining(animal, epoches))));
+        Map<Boolean, List<WEntity>> byStaying = animals.stream()
+                .collect(
+                        Collectors.partitioningBy(animal -> !animal.getEpoches().isEmpty()));
+        entityService.deleteAll(byStaying.get(false));
+        entityService.saveAll(byStaying.get(true));
     }
 
     private void publish(String worldId, Stream<WEntity> animals) {

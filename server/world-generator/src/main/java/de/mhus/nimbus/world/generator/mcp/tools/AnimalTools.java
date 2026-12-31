@@ -56,7 +56,11 @@ public class AnimalTools implements McpToolBean {
     public AnimalPlacementService.HerdResult place(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Up to 100 animals") List<AnimalRequest> animals,
-            @ToolParam(description = "Epoch of the ground, default 0", required = false) Integer epoch,
+            @ToolParam(
+                            description =
+                                    "First epoch that gets them, the later ones as well if they have the same ground. Default 0",
+                            required = false)
+                    Integer epoch,
             @ToolParam(description = PREVIEW, required = false) Boolean preview) {
         return placementService.place(
                 world(worldId),
@@ -89,12 +93,17 @@ public class AnimalTools implements McpToolBean {
         return placementService.move(world(worldId), epoch, names, dx, dz, Boolean.TRUE.equals(preview));
     }
 
-    @Tool(name = "animals_remove", description = "Remove animals or herds. Can not be undone." + NO_DRAFT)
+    @Tool(
+            name = "animals_remove",
+            description =
+                    "Remove animals or herds, with an epoch only from this one and the later ones. 'epoches' of the result tells where they stay, it is empty if they are gone for good. Can not be undone."
+                            + NO_DRAFT)
     public AnimalPlacementService.HerdResult remove(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = NAMES) List<String> names,
+            @ToolParam(description = "First epoch without them, default all epochs", required = false) Integer epoch,
             @ToolParam(description = PREVIEW, required = false) Boolean preview) {
-        return placementService.remove(world(worldId), names, Boolean.TRUE.equals(preview));
+        return placementService.remove(world(worldId), epoch, names, Boolean.TRUE.equals(preview));
     }
 
     @Tool(

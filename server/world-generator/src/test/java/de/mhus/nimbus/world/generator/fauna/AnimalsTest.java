@@ -181,7 +181,12 @@ class AnimalsTest {
             return call.getArgument(0);
         });
         lenient()
-                .doAnswer(call -> entities.removeAll(call.<Collection<WEntity>>getArgument(0)))
+                .doAnswer(call -> {
+                    List<String> gone = call.<Collection<WEntity>>getArgument(0).stream()
+                            .map(WEntity::getName)
+                            .toList();
+                    return entities.removeIf(entity -> gone.contains(entity.getName()));
+                })
                 .when(entityService)
                 .deleteAll(any());
         lenient()
@@ -308,10 +313,55 @@ class AnimalsTest {
         assertThat(placement.find(WORLD, new Area(0, 0, 16, 16))).isEmpty();
 
         String one = herd.animals().getFirst().name();
-        assertThat(placement.remove(WORLD, List.of(one), false).animals()).isEqualTo(1);
-        assertThat(placement.remove(WORLD, List.of(herd.group()), false).animals())
+        assertThat(placement.remove(WORLD, null, List.of(one), false).animals()).isEqualTo(1);
+        assertThat(placement.remove(WORLD, null, List.of(herd.group()), false).animals())
                 .isEqualTo(2);
         assertThat(entities).isEmpty();
+    }
+
+    @Test
+    void animalsComeAndGoWithTheEpochs() {
+        HerdInfo late = placement
+                .place(WORLD, 2, List.of(new Placement(5, 5, "deer", null, null, 2, null, null)), false)
+                .herds()
+                .getFirst();
+        assertThat(late.epoches()).containsExactly(2);
+
+        HerdInfo herd = placement
+                .place(WORLD, 0, List.of(new Placement(5, 5, "deer", null, null, 2, null, null)), false)
+                .herds()
+                .getFirst();
+        assertThat(herd.epoches()).containsExactly(0, 2);
+
+        String one = herd.animals().getFirst().name();
+        assertThat(placement
+                        .remove(WORLD, 1, List.of(one), true)
+                        .herds()
+                        .getFirst()
+                        .epoches())
+                .containsExactly(0);
+        assertThat(entities)
+                .filteredOn(animal -> animal.getName().equals(one))
+                .singleElement()
+                .satisfies(animal -> assertThat(animal.getEpoches()).containsExactly(0, 2));
+        placement.remove(WORLD, 1, List.of(one), false);
+        assertThat(entities).hasSize(4);
+        assertThat(placement.find(WORLD, new Area(0, 0, 16, 16)))
+                .filteredOn(found -> found.group().equals(herd.group()))
+                .singleElement()
+                .satisfies(found -> {
+                    assertThat(found.epoches()).containsExactly(0, 2);
+                    assertThat(found.animals())
+                            .extracting(AnimalPlacementService.Member::epoches)
+                            .containsExactly(List.of(0), null);
+                });
+        assertThatThrownBy(() -> placement.remove(WORLD, 1, List.of(one), false))
+                .hasMessageContaining("epoch 1 or later");
+
+        placement.remove(WORLD, 0, List.of(herd.group()), false);
+        assertThat(entities)
+                .hasSize(2)
+                .allSatisfy(animal -> assertThat(animal.getName()).startsWith(late.group()));
     }
 
     @Test
@@ -336,7 +386,7 @@ class AnimalsTest {
         verify(entityService, never()).saveAll(any());
 
         store("farmer_1", "npc-generator");
-        assertThatThrownBy(() -> placement.remove(WORLD, List.of("farmer_1"), false))
+        assertThatThrownBy(() -> placement.remove(WORLD, null, List.of("farmer_1"), false))
                 .hasMessageContaining("not found");
     }
 
