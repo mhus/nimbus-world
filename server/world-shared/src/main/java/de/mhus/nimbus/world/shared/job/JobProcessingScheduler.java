@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -28,26 +29,47 @@ public class JobProcessingScheduler {
 
     private static final Duration JOB_LOCK_TTL = Duration.ofMinutes(5);
 
+    @Value("${world.job.processing-interval-ms:5000}")
+    private long idleIntervalMs;
+
+    private long nextLookAt = 0;
+
     /**
-     * Process pending jobs at fixed intervals.
+     * Looks for jobs at the processing interval. As long as there is something to do it looks again after a short break:
+     * each step of a workflow is a job that creates the next one, waiting the whole interval would add up. The breaks
+     * leave the thread to other scheduled tasks.
      */
-    @Scheduled(fixedDelayString = "#{${world.job.processing-interval-ms:5000}}")
-    public void processPendingJobs() {
-        if (!properties.isProcessingEnabled()) {
+    @Scheduled(fixedDelayString = "${world.job.busy-interval-ms:200}")
+    public void lookForJobs() {
+        long now = System.currentTimeMillis();
+        if (now < nextLookAt) {
             return;
         }
+        boolean busy = processPendingJobs() > 0;
+        nextLookAt = busy ? 0 : System.currentTimeMillis() + idleIntervalMs;
+    }
 
+    /**
+     * Process the pending jobs.
+     *
+     * @return number of processed jobs
+     */
+    int processPendingJobs() {
+        if (!properties.isProcessingEnabled()) {
+            return 0;
+        }
+
+        int processed = 0;
         try {
             List<WJob> pendingJobs = jobService.getPendingJobs();
 
             if (pendingJobs.isEmpty()) {
                 log.trace("No pending jobs to process");
-                return;
+                return 0;
             }
 
             log.debug("Found {} pending jobs", pendingJobs.size());
 
-            int processed = 0;
             int skipped = 0;
             int failed = 0;
 
@@ -107,5 +129,6 @@ public class JobProcessingScheduler {
         } catch (Exception e) {
             log.error("Error during job processing cycle", e);
         }
+        return processed;
     }
 }
