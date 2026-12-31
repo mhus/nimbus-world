@@ -1,12 +1,16 @@
 package de.mhus.nimbus.world.generator.mcp.tools;
 
+import de.mhus.nimbus.world.generator.flat.FlatEditService;
+import de.mhus.nimbus.world.generator.flat.GroundDrawService;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpWorkspaceService;
+import de.mhus.nimbus.world.generator.mcp.PngResultConverter;
 import de.mhus.nimbus.world.generator.mcp.dto.ModelBlockRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.PathPointRequest;
 import de.mhus.nimbus.world.generator.mcp.dto.PositionRequest;
 import de.mhus.nimbus.world.shared.layer.GroundEditService;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
+import java.awt.image.BufferedImage;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.tool.annotation.Tool;
@@ -25,6 +29,7 @@ public class GroundTools implements McpToolBean {
     private static final String EPOCH = "Epoch of the draft";
 
     private final GroundEditService groundService;
+    private final GroundDrawService drawService;
     private final McpWorkspaceService workspaceService;
 
     // The layer is not called layerName, because the workspace usually selects a MODEL layer for that
@@ -84,6 +89,31 @@ public class GroundTools implements McpToolBean {
                         : remove.stream()
                                 .map(position -> new BlockPosition(position.x(), position.y(), position.z()))
                                 .toList());
+    }
+
+    @Tool(
+            name = "ground_view",
+            resultConverter = PngResultConverter.class,
+            description =
+                    "Show the ground of an area from above as an image, north at the top, with uncommitted changes and a grid of world coordinates every 50 blocks. Shows heights by shadows, surfaces and water, the ground of buildings is pale. Plants and buildings themselves are not shown.")
+    public BufferedImage view(
+            @ToolParam(description = WORLD_ID) String worldId,
+            @ToolParam(description = "West side") int x,
+            @ToolParam(description = "South side") int z,
+            @ToolParam(description = "Size to the east, up to 640") int sizeX,
+            @ToolParam(description = "Size to the north, up to 640") int sizeZ,
+            @ToolParam(
+                            description = "true to color the heights from green to red instead of the blocks",
+                            required = false)
+                    Boolean heights,
+            @ToolParam(description = LAYER, required = false) String groundLayer,
+            @ToolParam(description = EPOCH, required = false) Integer epoch) {
+        return drawService.view(
+                world(worldId),
+                groundLayer,
+                epoch,
+                new FlatEditService.Area(x, z, sizeX, sizeZ),
+                Boolean.TRUE.equals(heights));
     }
 
     @Tool(

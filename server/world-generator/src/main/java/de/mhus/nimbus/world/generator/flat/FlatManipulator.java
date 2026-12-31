@@ -46,6 +46,14 @@ public interface FlatManipulator {
         }
     }
 
+    /**
+     * Add values that are derived from the ground, e.g. the height of water. They are part of the result, so that the
+     * operation can be repeated or continued in the next hex.
+     */
+    default Map<String, String> complete(WFlat flat, Map<String, String> parameters) {
+        return parameters;
+    }
+
     /** Whether it always works on the whole hex, whatever region is passed. */
     default boolean isWholeHex() {
         return false;

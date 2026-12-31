@@ -7,8 +7,11 @@ import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -30,6 +33,11 @@ public class FaceVisibilityService {
     private static final int BACK = 32;
     private static final int FIXED = 64;
 
+    /** Position of the upper corners in the offsets of a block. */
+    private static final int UPPER_CORNERS = 4;
+
+    private static final float MEETING_TOLERANCE = 0.01f;
+
     private static final Set<BlockTypeType> COVERING_TYPES =
             Set.of(BlockTypeType.GROUND, BlockTypeType.PATH, BlockTypeType.BLOCK);
 
@@ -47,7 +55,10 @@ public class FaceVisibilityService {
     /**
      * Set the face visibility of all GROUND, PATH and BLOCK type blocks of a chunk.
      * A face is hidden only if another block of these types covers it. Faces at the chunk boundary stay
-     * visible. Blocks of other types and blocks with the FIXED bit are not changed.
+     * visible. Water shows its sides only beside air, e.g. at a step or a waterfall. Its neighbors in the next
+     * chunk are not known, there the sides stay hidden: walls in the middle of a lake would be worse than a gap.
+     * They also stay hidden if the surface slopes down to the water below.
+     * Blocks of other types and blocks with the FIXED bit are not changed.
      *
      * @param blocks    all blocks of the chunk
      * @param cx        chunk X coordinate
@@ -67,20 +78,25 @@ public class FaceVisibilityService {
         int minZ = cz * chunkSize;
         int maxZ = minZ + chunkSize - 1;
 
-        Map<String, Boolean> coveringTypes = new HashMap<>();
+        Map<String, Optional<BlockTypeType>> types = new HashMap<>();
         Map<Position, Block> covering = new HashMap<>();
+        Map<Position, Block> water = new HashMap<>();
         for (Block block : blocks) {
             if (block == null || block.getPosition() == null || block.getBlockTypeId() == null) {
                 continue;
             }
-            if (coveringTypes.computeIfAbsent(block.getBlockTypeId(), id -> isCovering(wid, id))) {
+            BlockTypeType type = types.computeIfAbsent(block.getBlockTypeId(), id -> findType(wid, id))
+                    .orElse(null);
+            if (COVERING_TYPES.contains(type)) {
                 covering.put(Position.of(block), block);
+            } else if (type == BlockTypeType.WATER) {
+                water.put(Position.of(block), block);
             }
         }
 
         Set<Position> positions = covering.keySet();
         for (Block block : covering.values()) {
-            if (block.getFaceVisibility() != null && (block.getFaceVisibility() & FIXED) != 0) {
+            if (isFixed(block)) {
                 continue;
             }
             int x = block.getPosition().getX();
@@ -96,15 +112,67 @@ public class FaceVisibilityService {
             if (z == minZ || !positions.contains(new Position(x, y, z - 1))) visible |= BACK;
             block.setFaceVisibility(visible);
         }
+        water.forEach((position, block) -> {
+            if (!isFixed(block)) {
+                block.setFaceVisibility(findOpenFaces(position, covering.keySet(), water, minX, maxX, minZ, maxZ));
+            }
+        });
         log.debug("Applied face visibility to chunk {}:{}, blocks: {}", cx, cz, covering.size());
     }
 
-    private boolean isCovering(WorldId worldId, String blockTypeId) {
+    private static int findOpenFaces(
+            Position position,
+            Set<Position> covering,
+            Map<Position, Block> water,
+            int minX,
+            int maxX,
+            int minZ,
+            int maxZ) {
+        Predicate<Position> open = other -> !covering.contains(other) && !water.containsKey(other);
+        int x = position.x();
+        int y = position.y();
+        int z = position.z();
+        Block block = water.get(position);
+        int visible = 0;
+        if (open.test(new Position(x, y + 1, z))) visible |= TOP;
+        if (open.test(new Position(x, y - 1, z))) visible |= BOTTOM;
+        if (x > minX
+                && open.test(new Position(x - 1, y, z))
+                && !meets(block, 0, 3, water.get(new Position(x - 1, y - 1, z)), 1, 2)) visible |= LEFT;
+        if (x < maxX
+                && open.test(new Position(x + 1, y, z))
+                && !meets(block, 1, 2, water.get(new Position(x + 1, y - 1, z)), 0, 3)) visible |= RIGHT;
+        if (z < maxZ
+                && open.test(new Position(x, y, z + 1))
+                && !meets(block, 3, 2, water.get(new Position(x, y - 1, z + 1)), 0, 1)) visible |= FRONT;
+        if (z > minZ
+                && open.test(new Position(x, y, z - 1))
+                && !meets(block, 0, 1, water.get(new Position(x, y - 1, z - 1)), 3, 2)) visible |= BACK;
+        return visible;
+    }
+
+    /** If the surface of the upper water ends at the height of the surface of the lower water beside it. */
+    private static boolean meets(Block upper, int upperA, int upperB, Block lower, int lowerA, int lowerB) {
+        return lower != null
+                && raised(upper, upperA) + 1 <= raised(lower, lowerA) + MEETING_TOLERANCE
+                && raised(upper, upperB) + 1 <= raised(lower, lowerB) + MEETING_TOLERANCE;
+    }
+
+    /** @param corner of the upper side, order (x0,z0), (x1,z0), (x1,z1), (x0,z1) */
+    private static float raised(Block block, int corner) {
+        List<Float> offsets = block.getOffsets();
+        int index = (UPPER_CORNERS + corner) * 3 + 1;
+        return offsets == null || offsets.size() <= index || offsets.get(index) == null ? 0 : offsets.get(index);
+    }
+
+    private static boolean isFixed(Block block) {
+        return block.getFaceVisibility() != null && (block.getFaceVisibility() & FIXED) != 0;
+    }
+
+    private Optional<BlockTypeType> findType(WorldId worldId, String blockTypeId) {
         return blockTypeService
                 .findByBlockId(worldId, blockTypeId)
                 .map(WBlockType::getPublicData)
-                .map(data -> data.getType())
-                .map(COVERING_TYPES::contains)
-                .orElse(false);
+                .map(data -> data.getType());
     }
 }

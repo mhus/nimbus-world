@@ -15,6 +15,8 @@ import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.storage.StorageService;
+import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.generator.blocks.BridgeDrawService;
 import de.mhus.nimbus.world.generator.flat.FlatEditService.Area;
 import de.mhus.nimbus.world.generator.flat.FlatEditService.Operation;
 import de.mhus.nimbus.world.generator.flat.manipulator.CompositionManipulator;
@@ -27,10 +29,13 @@ import de.mhus.nimbus.world.generator.flat.manipulator.IslandsManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.LakesManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.ProtectBlendManipulator;
 import de.mhus.nimbus.world.generator.flat.manipulator.SetMaterialManipulator;
+import de.mhus.nimbus.world.generator.flat.water.LakeManipulator;
+import de.mhus.nimbus.world.generator.flat.water.RiverManipulator;
 import de.mhus.nimbus.world.shared.edit.BlockUpdateService;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
 import de.mhus.nimbus.world.shared.generator.WFlatStepService;
+import de.mhus.nimbus.world.shared.layer.EditDraftService;
 import de.mhus.nimbus.world.shared.layer.GroundEditService;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
@@ -111,7 +116,7 @@ class FlatEditIntegrationTest {
                     @ComponentScan.Filter(
                             type = FilterType.REGEX,
                             pattern = ".*\\.(WLayerService|LayerModelResolver|WLayerModelChangeService"
-                                    + "|WLayerTerrainChangeService|LayerWriteLock|GroundEditService"
+                                    + "|ModelEditService|ModelSitePlanner|WLayerTerrainChangeService|LayerWriteLock|GroundEditService"
                                     + "|TerrainCommitService|EditDraftService|WEditCacheService"
                                     + "|WEditCacheDirtyService)"))
     @Import({
@@ -124,6 +129,10 @@ class FlatEditIntegrationTest {
         PlantCleanupService.class,
         FlatManipulatorService.class,
         FlatEditService.class,
+        GroundDrawService.class,
+        BridgeDrawService.class,
+        RiverManipulator.class,
+        LakeManipulator.class,
         CompositionManipulator.class,
         CraterManipulator.class,
         FlatTerrainManipulator.class,
@@ -193,6 +202,15 @@ class FlatEditIntegrationTest {
 
     @Autowired
     private PlantCleanupService cleanupService;
+
+    @Autowired
+    private GroundDrawService drawService;
+
+    @Autowired
+    private EditDraftService draftService;
+
+    @Autowired
+    private BridgeDrawService bridgeService;
 
     private final Map<String, byte[]> storage = new HashMap<>();
 
@@ -677,7 +695,7 @@ class FlatEditIntegrationTest {
         assertThat(service.profile(WORLD, FLAT, WEST_SIDE - 3, 0, WEST_SIDE, 0))
                 .hasSize(4)
                 .first()
-                .isEqualTo(new FlatEditService.ProfileColumn(WEST_SIDE - 3, 0, GROUND, null));
+                .isEqualTo(new FlatEditService.ProfileColumn(WEST_SIDE - 3, 0, GROUND, null, null));
     }
 
     @Test
@@ -919,6 +937,103 @@ class FlatEditIntegrationTest {
         assertThat(cleanupService.removeAfloat(WORLD, 0, all, false)).isEmpty();
         groundService.undo(WORLD, "flora", null, false);
         assertThat(plants(0, 40)).hasSize(3 + palm.size());
+    }
+
+    @Test
+    void drawsARiverIntoTheWorldAsADraft() {
+        editorInstance();
+        savePlants(tree(-10, GROUND, 0, "gp_0_0_1_palm"));
+        savePlants(tree(-10, GROUND, 40, "gp_0_0_2_palm"));
+        save(MODELS, List.of(block(5, GROUND + 1, 0, "n:wall")));
+        Map<Integer, String> before = blocks(-20, 0);
+
+        var preview = drawService.draw(WORLD, river(true));
+        assertThat(preview.waterColumns()).isPositive();
+        assertThat(draftService.list(WORLD, 0)).isEmpty();
+        var result = drawService.draw(WORLD, river(false));
+
+        assertThat(result.drafted()).isEqualTo(preview.drafted());
+        assertThat(result.parameters().get("points")).isEqualTo("-40;0;69 20;0;69");
+        assertThat(result.replaced()).containsOnlyKeys("n:clay");
+        assertThat(result.plants()).hasSize(1);
+        assertThat(result.plants().getFirst().removed()).isEqualTo(1);
+        assertThat(blocks(-20, 0)).isEqualTo(before);
+
+        // A second operation continues with the draft
+        var lake = drawService.draw(
+                WORLD,
+                new GroundDrawService.DrawRequest(
+                        "lake",
+                        Map.of("center", "20;0", "sizeX", "12", "seed", "1", "irregular", "0"),
+                        null,
+                        0,
+                        false));
+        assertThat(lake.parameters()).containsEntry("level", "69");
+        assertThat(drawService.view(WORLD, null, 0, new Area(-40, -20, 60, 40), false))
+                .isNotNull();
+
+        draftService.commit(WORLD, "ground", 0);
+        draftService.commit(WORLD, "flora", 0);
+        assertThat(blocks(-20, 0))
+                .containsEntry(69, "n:w")
+                .containsEntry(66, "n:sa")
+                .doesNotContainKey(GROUND);
+        assertThat(blocks(5, 0)).containsEntry(GROUND, "n:clay").doesNotContainValue("n:w");
+        assertThat(blocks(-20, 20)).containsOnlyKeys(GROUND);
+        assertThat(plants(-20, 0))
+                .hasSize(30)
+                .allSatisfy((key, block) -> assertThat(key).matches(".*/(38|39|40|41|42)"));
+
+        groundService.undo(WORLD, null, 0, false);
+        assertThat(blocks(-20, 0)).isEqualTo(before);
+    }
+
+    private static GroundDrawService.DrawRequest river(boolean preview) {
+        return new GroundDrawService.DrawRequest(
+                "river", Map.of("points", "-40;0 20;0", "seed", "4", "curves", "0"), null, 0, preview);
+    }
+
+    @Test
+    void drawsABridgeOverADraftedRiver() {
+        editorInstance();
+        drawService.draw(WORLD, river(false));
+
+        var result = bridgeService.draw(WORLD, bridge().build());
+
+        assertThat(result.waterColumns()).isPositive();
+        // The water is at 69, so its surface is at 70
+        assertThat(result.top()).isGreaterThanOrEqualTo(72.6);
+        assertThat(result.slope()).isLessThanOrEqualTo(0.6);
+        assertThat(draftService.list(WORLD, 0)).anyMatch(draft -> "bridge".equals(draft.model()));
+        assertThatThrownBy(() ->
+                        bridgeService.draw(WORLD, bridge().model("wet").fromZ(0).build()))
+                .hasMessageContaining("in the water");
+        assertThatThrownBy(() -> bridgeService.draw(
+                        WORLD, bridge().model("steep").clearance(12).build()))
+                .hasMessageContaining("steep");
+    }
+
+    private static BridgeDrawService.BridgeRequest.BridgeRequestBuilder bridge() {
+        return BridgeDrawService.BridgeRequest.builder()
+                .layer("structures")
+                .model("bridge")
+                .fromX(-20)
+                .fromZ(-10)
+                .toX(-18)
+                .toZ(10)
+                .block("n:planks")
+                .railing("n:fence")
+                .epoch(0);
+    }
+
+    /** Drafts belong to the instance of the editors. */
+    private void editorInstance() {
+        WWorld base = worldService.getByWorldId(WORLD).orElseThrow();
+        WWorld instance = new WWorld();
+        String id = WorldId.worldWithInstance(WORLD, "e-0");
+        instance.setWorldId(id);
+        instance.setPublicData(base.getPublicData());
+        when(worldService.getByWorldId(id)).thenReturn(Optional.of(instance));
     }
 
     private FlatEditService.ExportResult lower(FlatEditService.ColumnChange... changes) {

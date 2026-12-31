@@ -17,7 +17,9 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -57,7 +59,22 @@ public class FlatPlantService {
      */
     public PlantChange calculate(
             WWorld world, WLayer layer, GroundSurface before, GroundSurface after, Collection<String> groundChunks) {
-        Map<String, LayerChunkData> chunks = loadChunks(world, layer, groundChunks);
+        return calculate(
+                world,
+                key -> layerService.loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), key),
+                before,
+                after,
+                groundChunks);
+    }
+
+    /** @param source content of the layer with the plants by chunk key. It is changed */
+    public PlantChange calculate(
+            WWorld world,
+            Function<String, Optional<LayerChunkData>> source,
+            GroundSurface before,
+            GroundSurface after,
+            Collection<String> groundChunks) {
+        Map<String, LayerChunkData> chunks = loadChunks(world, source, groundChunks);
         Map<String, List<LayerBlock>> groups = new HashMap<>();
         for (LayerChunkData chunk : chunks.values()) {
             for (LayerBlock block : chunk.getBlocks()) {
@@ -138,7 +155,8 @@ public class FlatPlantService {
     }
 
     /** Also the chunks around, a plant may reach into them. */
-    private Map<String, LayerChunkData> loadChunks(WWorld world, WLayer layer, Collection<String> groundChunks) {
+    private Map<String, LayerChunkData> loadChunks(
+            WWorld world, Function<String, Optional<LayerChunkData>> source, Collection<String> groundChunks) {
         int chunkSize = world.getPublicData().getChunkSize();
         int reach = Math.ceilDiv(MAX_RADIUS, chunkSize);
         Set<String> keys = new HashSet<>();
@@ -153,9 +171,7 @@ public class FlatPlantService {
             }
         }
         Map<String, LayerChunkData> chunks = new HashMap<>();
-        keys.forEach(key -> layerService
-                .loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), key)
-                .ifPresent(chunk -> chunks.put(key, chunk)));
+        keys.forEach(key -> source.apply(key).ifPresent(chunk -> chunks.put(key, chunk)));
         return chunks;
     }
 }

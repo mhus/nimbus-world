@@ -5,6 +5,7 @@ import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.BlockDef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.generator.flat.water.FlatWater;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
 import de.mhus.nimbus.world.shared.generator.WFlatState;
@@ -132,9 +133,12 @@ public class FlatEditService {
      */
     public record PlantResult(String layer, int moved, int removed, int blocks) {}
 
-    /** @param block surface, null for columns that belong to the neighbors or are not shaped yet */
+    /**
+     * @param block surface, null for columns that belong to the neighbors or are not shaped yet
+     * @param water height of the water above it, null if it is dry
+     */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record ProfileColumn(int x, int z, int level, String block) {}
+    public record ProfileColumn(int x, int z, int level, String block, Integer water) {}
 
     /**
      * Rectangle of columns to set.
@@ -319,6 +323,7 @@ public class FlatEditService {
         if (manipulator.getParameters().stream().anyMatch(parameter -> FlatParameter.SEED.equals(parameter.name()))) {
             parameters.computeIfAbsent(FlatParameter.SEED, name -> String.valueOf(new Random().nextInt(1_000_000)));
         }
+        parameters = new TreeMap<>(manipulator.complete(flat, parameters));
         FlatPreview.Section section = toSection(flat, operation.area());
         WFlatState before = flat.state();
         manipulatorService.executeManipulator(
@@ -331,7 +336,8 @@ public class FlatEditService {
         return new Operation(operation.name(), parameters, operation.area(), operation.fade());
     }
 
-    private void requireKnownBlocks(WFlat flat, WFlatState before) {
+    /** Refuse materials that were added since and have an unknown block. */
+    void requireKnownBlocks(WFlat flat, WFlatState before) {
         WorldId worldId = WorldId.of(flat.getWorldId()).orElseThrow();
         flat.getMaterials().forEach((id, material) -> {
             if (before.materials().containsKey(Byte.toUnsignedInt(id))) {
@@ -381,6 +387,7 @@ public class FlatEditService {
         WFlat flat = requireFlat(worldId, flatId);
         int length = Math.max(Math.abs(toX - fromX), Math.abs(toZ - fromZ));
         int columns = Math.min(length + 1, MAX_PROFILE_COLUMNS);
+        FlatWater water = new FlatWater(flat);
         List<ProfileColumn> profile = new ArrayList<>();
         for (int i = 0; i < columns; i++) {
             double share = columns == 1 ? 0 : i / (double) (columns - 1);
@@ -388,8 +395,13 @@ public class FlatEditService {
             int z = (int) Math.round(fromZ + (toZ - fromZ) * share);
             int level = flat.getLevelRobust(x - flat.getMountX(), z - flat.getMountZ());
             if (level >= 0) {
+                int surface = water.surfaceAt(x - flat.getMountX(), z - flat.getMountZ());
                 profile.add(new ProfileColumn(
-                        x, z, level, blockOf(flat, flat.getColumn(x - flat.getMountX(), z - flat.getMountZ()))));
+                        x,
+                        z,
+                        level,
+                        blockOf(flat, flat.getColumn(x - flat.getMountX(), z - flat.getMountZ())),
+                        surface == FlatWater.NONE ? null : surface));
             }
         }
         return profile;

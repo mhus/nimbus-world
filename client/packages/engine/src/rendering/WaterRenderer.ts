@@ -1,7 +1,7 @@
 /**
  * WaterRenderer - Renders water-shaped blocks
  *
- * Creates mesh geometry for water blocks with only the top face visible.
+ * Creates mesh geometry for water blocks: the top face, and the sides beside air, e.g. of a waterfall.
  * Supports transparency and color tinting for different water types.
  */
 
@@ -10,16 +10,32 @@ import { getLogger, FaceFlag, FaceVisibilityHelper } from '@nimbus/shared';
 import type { Block, BlockType, TextureDefinition, TextureKey, BlockModifier } from '@nimbus/shared';
 import type { ClientBlock } from '../types';
 import { BlockRenderer } from './BlockRenderer';
-import { RenderService, RenderContext } from '../services/RenderService';
+import type { RenderContext } from '../services/RenderService';
 import type { TextureAtlas, AtlasUV } from './TextureAtlas';
 
 const logger = getLogger('WaterRenderer');
+
+/** Side of a block, its corners are ordered like in CubeRenderer */
+interface WaterFace {
+  flag: FaceFlag;
+  corners: [number, number, number, number];
+  normal: [number, number, number];
+}
+
+const TOP: WaterFace = { flag: FaceFlag.TOP, corners: [4, 5, 6, 7], normal: [0, 1, 0] };
+
+const SIDES: WaterFace[] = [
+  { flag: FaceFlag.LEFT, corners: [0, 3, 7, 4], normal: [-1, 0, 0] },
+  { flag: FaceFlag.RIGHT, corners: [2, 1, 5, 6], normal: [1, 0, 0] },
+  { flag: FaceFlag.FRONT, corners: [3, 2, 6, 7], normal: [0, 0, 1] },
+  { flag: FaceFlag.BACK, corners: [1, 0, 4, 5], normal: [0, 0, -1] },
+];
 
 /**
  * WaterRenderer - Renders water blocks
  *
  * Creates optimized mesh data for water-shaped blocks.
- * Only renders the top face with transparency and color tinting.
+ * Renders the top face and open sides with transparency and color tinting.
  * Supports scaling, rotation, and offsets like CubeRenderer.
  */
 export class WaterRenderer extends BlockRenderer {
@@ -60,7 +76,6 @@ export class WaterRenderer extends BlockRenderer {
     renderContext: RenderContext,
     block: ClientBlock,
   ): Promise<void> {
-    const renderService = renderContext.renderService;
     const worldX = block.block.position.x;
     const worldY = block.block.position.y;
     const worldZ = block.block.position.z;
@@ -90,22 +105,14 @@ export class WaterRenderer extends BlockRenderer {
     // Use TOP texture (index 1) if available, otherwise fallback to ALL (index 7) or default (index 0)
     const topIndex = textures[1] ? 1 : (textures[7] ? 7 : 0);
 
-    // Check face visibility - only render top face
+    // Check face visibility - the top is always wanted
     const isTopVisible = FaceVisibilityHelper.isVisible(block, FaceFlag.TOP);
 
-    // Get material for top face (only if visible)
-    const topMaterial = isTopVisible && topIndex ? await renderService.materialService.getMaterial(modifier, topIndex) : null;
-
-    logger.debug('Face visibility and material', {
-      top: { visible: isTopVisible, hasMaterial: !!topMaterial }
-    });
-
-    // Only render if top face is visible
-    if (!isTopVisible) {
-      logger.debug('Top face not visible, skipping water block', {
-        blockTypeId: block.blockType.name,
-        position: { x: worldX, y: worldY, z: worldZ }
-      });
+    // The server only knows the open sides of water if it calculated the visibility. Without that
+    // all of them would count as visible, also those between two water blocks.
+    const visibility = block.block.faceVisibility ?? 0;
+    const sides = SIDES.filter(side => (visibility & side.flag) !== 0);
+    if (!isTopVisible && sides.length === 0) {
       return;
     }
 
@@ -117,6 +124,11 @@ export class WaterRenderer extends BlockRenderer {
     const centerZ = worldZ + size / 2;
 
     const corners = [
+      // Bottom face (y = y)
+      [worldX, worldY, worldZ], // 0: left-back-bottom
+      [worldX + size, worldY, worldZ], // 1: right-back-bottom
+      [worldX + size, worldY, worldZ + size], // 2: right-front-bottom
+      [worldX, worldY, worldZ + size], // 3: left-front-bottom
       // Top face (y = y + size)
       [worldX, worldY + size, worldZ], // 4: left-back-top
       [worldX + size, worldY + size, worldZ], // 5: right-back-top
@@ -127,9 +139,8 @@ export class WaterRenderer extends BlockRenderer {
     // Apply edge offsets if available
     const offsets = block.block.offsets;
     if (offsets && offsets.length >= 3) {
-      // Apply offsets to the 4 top corners (corner indices 4-7 in CubeRenderer, 0-3 here)
-      for (let i = 0; i < 4; i++) {
-        const cornerIndex = i + 4; // Map to original cube corner indices (4-7)
+      // Only the top corners are moved, the bottom has to meet the water below
+      for (let cornerIndex = 4; cornerIndex < 8; cornerIndex++) {
         if (!offsets[cornerIndex * 3] && !offsets[cornerIndex * 3 + 1] && !offsets[cornerIndex * 3 + 2]) {
           continue; // No offset for this corner
         }
@@ -137,9 +148,9 @@ export class WaterRenderer extends BlockRenderer {
         const offsetY = offsets[cornerIndex * 3 + 1];
         const offsetZ = offsets[cornerIndex * 3 + 2];
 
-        corners[i][0] += offsetX ?? 0;
-        corners[i][1] += offsetY ?? 0;
-        corners[i][2] += offsetZ ?? 0;
+        corners[cornerIndex][0] += offsetX ?? 0;
+        corners[cornerIndex][1] += offsetY ?? 0;
+        corners[cornerIndex][2] += offsetZ ?? 0;
       }
     }
 
@@ -149,7 +160,7 @@ export class WaterRenderer extends BlockRenderer {
     const scalingZ = modifier.visibility.scalingZ ?? 1.0;
 
     if (scalingX !== 1.0 || scalingY !== 1.0 || scalingZ !== 1.0) {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < corners.length; i++) {
         // Translate to origin (relative to center)
         corners[i][0] -= centerX;
         corners[i][1] -= centerY;
@@ -180,7 +191,7 @@ export class WaterRenderer extends BlockRenderer {
       const rotationMatrix = Matrix.RotationYawPitchRoll(radY, radX, 0);
 
       // Apply rotation to each corner around the block center
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < corners.length; i++) {
         // Translate to origin (relative to center)
         const relativePos = new Vector3(
           corners[i][0] - centerX,
@@ -219,18 +230,21 @@ export class WaterRenderer extends BlockRenderer {
       alpha: waterAlpha
     });
 
-    // Render top face
     const texture = textures[topIndex] ? this.normalizeTexture(textures[topIndex]) : null;
-    await this.addFace(
-      corners[0], corners[1], corners[2], corners[3],  // left-back, right-back, right-front, left-front
-      [0, 1, 0],  // Normal pointing up
-      texture,
-      modifier,
-      block.block,
-      renderContext,
-      false,  // reverseWinding
-      waterColorR, waterColorG, waterColorB, waterAlpha
-    );
+    const faces = isTopVisible ? [TOP, ...sides] : sides;
+    for (const face of faces) {
+      const [corner0, corner1, corner2, corner3] = face.corners.map(index => corners[index]);
+      await this.addFace(
+        corner0, corner1, corner2, corner3,
+        face.normal,
+        texture,
+        modifier,
+        block.block,
+        renderContext,
+        false,  // reverseWinding
+        waterColorR, waterColorG, waterColorB, waterAlpha
+      );
+    }
 
     logger.debug('Water rendered', {
       blockTypeId: block.blockType.name,

@@ -14,6 +14,7 @@ spring:
         tool-response-mime-type:
           texture_sheet: image/png
           flat_view: image/png
+          ground_view: image/png
           hex_map_view: image/png
         instructions: >-
           Start with workspace_set to select the world, then omit worldId in all other tools.
@@ -23,6 +24,8 @@ spring:
           look at them and call draft_commit only when asked to.
           To shape the terrain of a hex use flat_open, flat_apply, flat_set and flat_view as often as needed. flat_export
           changes the world for all players at once, call it only when asked to.
+          river_draw, lake_draw, swamp_draw and bridge_draw change the world without a flat, as drafts. Look at them with
+          ground_view.
           Block types and textures are saved in the library of the workspace, by default the region.
           Use a shared collection only when asked to, it changes all worlds.
   mongodb:

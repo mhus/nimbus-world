@@ -17,27 +17,35 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.TreeMap;
-import lombok.RequiredArgsConstructor;
+import java.util.function.Function;
 
 /**
  * The surface of a GROUND layer as it is stored, the rendered chunks may be older. Every chunk is read only once,
  * so use a new instance after changes.
  */
-@RequiredArgsConstructor
 public class GroundSurface {
 
     private static final String BEDROCK = "n:b";
 
-    private final WLayerService layerService;
     private final WWorld world;
-    private final WLayer layer;
-    /** Content that is not stored yet by chunk key, it counts instead of the stored one. */
-    private final Map<String, LayerChunkData> planned;
+    /** Content by chunk key. */
+    private final Function<String, Optional<LayerChunkData>> source;
 
     private final Map<String, Map<TerrainColumn, GroundColumn>> chunks = new HashMap<>();
 
     public GroundSurface(WLayerService layerService, WWorld world, WLayer layer) {
         this(layerService, world, layer, Map.of());
+    }
+
+    /** @param planned content that is not stored yet by chunk key, it counts instead of the stored one */
+    public GroundSurface(WLayerService layerService, WWorld world, WLayer layer, Map<String, LayerChunkData> planned) {
+        this(world, key -> layerService.loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), key), planned);
+    }
+
+    public GroundSurface(
+            WWorld world, Function<String, Optional<LayerChunkData>> source, Map<String, LayerChunkData> planned) {
+        this.world = world;
+        this.source = key -> Optional.ofNullable(planned.get(key)).or(() -> source.apply(key));
     }
 
     /**
@@ -57,9 +65,9 @@ public class GroundSurface {
      * @param ground height of the ground
      * @param water  height of the water above it, the same as the ground if there is none
      */
-    record Footing(int ground, int water) {
+    public record Footing(int ground, int water) {
 
-        boolean isFlooded() {
+        public boolean isFlooded() {
             return water > ground;
         }
 
@@ -71,6 +79,11 @@ public class GroundSurface {
         int standingLevel(boolean afloat) {
             return afloat ? water : ground;
         }
+    }
+
+    /** @return null if there is no ground */
+    public Footing findFooting(int x, int z) {
+        return findFooting(new TerrainColumn(x, z));
     }
 
     /** @return null if there is no ground */
@@ -120,10 +133,8 @@ public class GroundSurface {
     }
 
     private Map<TerrainColumn, GroundColumn> load(String chunkKey) {
-        List<LayerBlock> blocks = Optional.ofNullable(planned.get(chunkKey))
-                .or(() -> layerService.loadTerrainChunk(layer.getWorldId(), layer.getLayerDataId(), chunkKey))
-                .map(chunk -> chunk.getBlocks())
-                .orElseGet(List::of);
+        List<LayerBlock> blocks =
+                source.apply(chunkKey).map(chunk -> chunk.getBlocks()).orElseGet(List::of);
         Map<TerrainColumn, TreeMap<Integer, LayerBlock>> columns = new HashMap<>();
         for (LayerBlock block : blocks) {
             if (block.getBlock() == null || block.getBlock().getPosition() == null) {

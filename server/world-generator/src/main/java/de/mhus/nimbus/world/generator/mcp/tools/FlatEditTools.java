@@ -124,7 +124,7 @@ public class FlatEditTools implements McpToolBean {
     @Tool(
             name = "flat_profile",
             description =
-                    "Heights and surface blocks of a flat along a line, e.g. to check the slope of a shore or the transition to a neighbor. At most 200 columns, longer lines are sampled.")
+                    "Heights, surface blocks and water of a flat along a line, e.g. to check the slope of a shore or the transition to a neighbor. At most 200 columns, longer lines are sampled.")
     public List<FlatEditService.ProfileColumn> profile(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = FLAT_ID) String flatId,

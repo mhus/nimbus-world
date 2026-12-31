@@ -110,6 +110,15 @@ public class EditDraftService {
         return blocks;
     }
 
+    /** The content of a GROUND layer with its uncommitted blocks. */
+    public DraftedTerrain openTerrain(WLayer layer, int epoch) {
+        WWorld world = worldService
+                .getByWorldId(layer.getWorldId())
+                .orElseThrow(() -> new IllegalArgumentException("World not found: " + layer.getWorldId()));
+        return new DraftedTerrain(
+                layerService, layer, world, findBlocks(layer, epoch, "").values());
+    }
+
     /** Uncommitted block of a layer at a position, air if it is removed. */
     Optional<DraftBlock> findBlock(WLayer layer, int epoch, Vector3Int position) {
         return entries(layer, epoch).stream()
@@ -123,7 +132,7 @@ public class EditDraftService {
      *
      * @param blocks blocks at their world position, air to remove one
      */
-    void write(WLayer layer, int epoch, String model, Collection<LayerBlock> blocks) {
+    public void write(WLayer layer, int epoch, String model, Collection<LayerBlock> blocks) {
         cacheService.setAndSendBlocks(requireInstance(layer, epoch), layer.getLayerDataId(), model, blocks);
     }
 

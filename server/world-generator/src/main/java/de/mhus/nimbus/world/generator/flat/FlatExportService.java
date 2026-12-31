@@ -8,6 +8,8 @@ import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.BlockDef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.generator.flat.water.FlatWater;
+import de.mhus.nimbus.world.generator.flat.water.WaterSlope;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
 import de.mhus.nimbus.world.shared.layer.GroundHeights;
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
@@ -131,10 +134,24 @@ public class FlatExportService {
      * @param unchanged columns that stay as they are in the layer, by their index in the flat
      */
     public Calculation calculate(WFlat flat, WWorld world, WLayer layer, boolean smoothCorners, BitSet unchanged) {
+        return calculate(
+                flat,
+                world,
+                key -> layerService.loadTerrainChunk(world.getWorldId(), layer.getLayerDataId(), key),
+                smoothCorners,
+                unchanged);
+    }
+
+    /** @param source content of the layer before the export, by chunk key. It is changed */
+    public Calculation calculate(
+            WFlat flat,
+            WWorld world,
+            Function<String, Optional<LayerChunkData>> source,
+            boolean smoothCorners,
+            BitSet unchanged) {
         String flatId = flat.getFlatId();
         String worldId = world.getWorldId();
         WorldId worldIdObj = WorldId.of(worldId).orElseThrow();
-        String layerDataId = layer.getLayerDataId();
 
         // Map to store modified chunks: chunkKey -> LayerChunkData
         Map<String, LayerChunkData> modifiedChunks = new HashMap<>();
@@ -147,6 +164,7 @@ public class FlatExportService {
         // Pre-build extraBlocks cache: "x/z" -> String[] (indexed by Y)
         // This avoids repeated iteration through all extraBlocks for each column
         Map<String, String[]> extraBlocksCache = buildExtraBlocksCache(flat);
+        WaterSlope waterSlope = new WaterSlope(flat, new FlatWater(flat));
 
         int exportedColumns = 0;
         int skippedColumns = 0;
@@ -182,7 +200,7 @@ public class FlatExportService {
                 // Get or create chunk data
                 LayerChunkData layerChunkData = modifiedChunks.computeIfAbsent(chunkKey, key -> {
                     // Try to load existing chunk
-                    Optional<LayerChunkData> existing = layerService.loadTerrainChunk(worldId, layerDataId, key);
+                    Optional<LayerChunkData> existing = source.apply(key);
                     if (existing.isPresent()) {
                         removeExportedColumns(existing.get(), flat, unchanged);
                         return existing.get();
@@ -259,7 +277,8 @@ public class FlatExportService {
                             wid,
                             localX,
                             localZ,
-                            extraBlocksCache);
+                            extraBlocksCache,
+                            waterSlope);
                     exportedColumns++;
                 } else {
                     skippedColumns++;
@@ -276,7 +295,8 @@ public class FlatExportService {
                             wid,
                             localX,
                             localZ,
-                            extraBlocksCache);
+                            extraBlocksCache,
+                            waterSlope);
                 }
             }
         }
@@ -725,7 +745,8 @@ public class FlatExportService {
             WorldId wid,
             int localX,
             int localZ,
-            Map<String, String[]> extraBlocksCache) {
+            Map<String, String[]> extraBlocksCache,
+            WaterSlope waterSlope) {
         // Get extra blocks for this column
         String[] extraBlocks = extraBlocksCache.getOrDefault(localX + "/" + localZ, NO_EXTRA_BLOCKS);
 
@@ -801,6 +822,13 @@ public class FlatExportService {
                         smoothCorners,
                         columnDef,
                         extraBlocksCache);
+            }
+
+            if (smoothCorners && y == level && block.getOffsets() != null) {
+                waterSlope.keepBedCovered(block.getOffsets(), localX, localZ, level);
+            }
+            if (smoothCorners && FlatWater.isFreshWater(block.getBlockTypeId())) {
+                block.setOffsets(waterSlope.findOffsets(localX, y, localZ));
             }
 
             // Determine groupId based on position and block type

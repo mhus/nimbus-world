@@ -10,7 +10,9 @@ import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.ChangedColumns;
 import de.mhus.nimbus.world.shared.layer.WLayerTerrainChangeService.TerrainColumn;
 import de.mhus.nimbus.world.shared.world.WWorld;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -40,6 +42,26 @@ public class FlatProtectionService {
         columns.addAll(findUserChanges(flat).columns());
         columns.removeIf(column -> surface.findBlock(column) == null);
         assign(flat, world, surface, columns);
+    }
+
+    /**
+     * Lock the columns on which buildings stand. Unlike {@link #protect}, columns below a bridge or a roof and paths
+     * can be changed.
+     */
+    void lockBuildings(WFlat flat, WWorld world, GroundReader reader, GroundSurface surface) {
+        findBuildingBottoms(flat, world).forEach((column, bottom) -> {
+            int x = column.x() - flat.getMountX();
+            int z = column.z() - flat.getMountZ();
+            Integer ground = surface.findLevel(column.x(), column.z());
+            if (x >= 0
+                    && z >= 0
+                    && x < flat.getSizeX()
+                    && z < flat.getSizeZ()
+                    && ground != null
+                    && bottom <= ground + 1) {
+                reader.lock(x, z);
+            }
+        });
     }
 
     /** Give protected columns back to the flat, with the height and surface they have in the world. */
@@ -103,7 +125,12 @@ public class FlatProtectionService {
     }
 
     private Set<TerrainColumn> findBuildingColumns(WFlat flat, WWorld world) {
-        Set<TerrainColumn> columns = new HashSet<>();
+        return new HashSet<>(findBuildingBottoms(flat, world).keySet());
+    }
+
+    /** Lowest blocks of the buildings. */
+    private Map<TerrainColumn, Integer> findBuildingBottoms(WFlat flat, WWorld world) {
+        Map<TerrainColumn, Integer> columns = new HashMap<>();
         int epoch = flat.getEpoch() == null ? 0 : flat.getEpoch();
         for (WLayer layer : layerService.findEnabledByWorldId(world.getWorldId(), epoch)) {
             if (layer.getLayerType() != LayerType.MODEL) {
@@ -119,7 +146,8 @@ public class FlatProtectionService {
                     .filter(block ->
                             block.getBlock() != null && block.getBlock().getPosition() != null)
                     .map(block -> block.getBlock().getPosition())
-                    .forEach(position -> columns.add(new TerrainColumn(position.getX(), position.getZ())));
+                    .forEach(position -> columns.merge(
+                            new TerrainColumn(position.getX(), position.getZ()), position.getY(), Math::min));
         }
         return columns;
     }

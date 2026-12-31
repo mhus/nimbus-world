@@ -11,6 +11,8 @@ import de.mhus.nimbus.generated.types.BlockTypeType;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +36,7 @@ class FaceVisibilityServiceTest {
         service = new FaceVisibilityService(blockTypeService);
         type("n:ground", BlockTypeType.GROUND);
         type("n:stairs", BlockTypeType.STAIRS);
+        type("n:w", BlockTypeType.WATER);
     }
 
     @Test
@@ -73,6 +76,45 @@ class FaceVisibilityServiceTest {
     }
 
     @Test
+    void waterShowsItsSidesOnlyBesideAir() {
+        Block upper = block("n:w", 5, 11, 5);
+        Block bed = block("n:ground", 5, 10, 5);
+        Block lower = block("n:w", 6, 10, 5);
+        Block bank = block("n:ground", 5, 11, 6);
+        Block neighbor = block("n:w", 5, 11, 4);
+
+        apply(upper, bed, lower, bank, neighbor, block("n:ground", 4, 11, 5));
+
+        // Open to the top and over the lower water
+        assertThat(upper.getFaceVisibility()).isEqualTo(1 + 8);
+        // The ground is visible through the water
+        assertThat(bed.getFaceVisibility()).isEqualTo(ALL);
+    }
+
+    @Test
+    void waterHidesItsSideAboveASlope() {
+        Block upper = block("n:w", 5, 11, 5);
+        upper.setOffsets(raise(0, -0.5f, -0.5f, 0));
+        Block lower = block("n:w", 6, 10, 5);
+        lower.setOffsets(raise(0.5f, 0, 0, 0.5f));
+        Block lowest = block("n:w", 5, 10, 6);
+
+        apply(upper, lower, lowest);
+
+        // The slope meets the lower water in the east, but not the flat water in the front
+        assertThat(upper.getFaceVisibility() & (8 + 16)).isEqualTo(16);
+    }
+
+    @Test
+    void waterHidesItsSidesAtTheBoundary() {
+        Block water = block("n:w", 0, 10, 31);
+
+        apply(water);
+
+        assertThat(water.getFaceVisibility()).isEqualTo(1 + 2 + 8 + 32);
+    }
+
+    @Test
     void keepsFixedFaces() {
         Block fixed = block("n:ground", 5, 10, 5);
         fixed.setFaceVisibility(64 | 1);
@@ -105,6 +147,14 @@ class FaceVisibilityServiceTest {
         WBlockType entity = new WBlockType();
         entity.setPublicData(data);
         lenient().when(blockTypeService.findByBlockId(any(), eq(id))).thenReturn(Optional.of(entity));
+    }
+
+    private static List<Float> raise(float... corners) {
+        List<Float> offsets = new ArrayList<>(Collections.nCopies(24, 0f));
+        for (int corner = 0; corner < corners.length; corner++) {
+            offsets.set((4 + corner) * 3 + 1, corners[corner]);
+        }
+        return offsets;
     }
 
     private static Block block(String type, int x, int y, int z) {

@@ -367,6 +367,11 @@ public class GroundEditService {
         return found;
     }
 
+    /** The epoch drafts of a layer belong to, by default the first one of the layer. */
+    public int epochOf(WLayer layer, Integer epoch) {
+        return ModelEditService.epochOf(layer, epoch);
+    }
+
     static LayerBlock block(Vector3Int position, String blockId, String group) {
         return LayerBlock.builder()
                 .block(Block.builder().position(position).blockTypeId(blockId).build())

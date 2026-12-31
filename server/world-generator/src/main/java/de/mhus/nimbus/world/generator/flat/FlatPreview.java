@@ -1,16 +1,15 @@
 package de.mhus.nimbus.world.generator.flat;
 
 import de.mhus.nimbus.shared.types.BlockDef;
+import de.mhus.nimbus.world.generator.flat.water.FlatWater;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
 
 /** Draws a flat from above, north at the top, with shadows that show the shape of the terrain. */
-@RequiredArgsConstructor
 class FlatPreview {
 
     private static final int GRID = 50;
@@ -27,6 +26,12 @@ class FlatPreview {
             "n:o", 0x2E5FB0);
 
     private final WFlat flat;
+    private final FlatWater water;
+
+    FlatPreview(WFlat flat) {
+        this.flat = flat;
+        this.water = new FlatWater(flat);
+    }
 
     /** Part of the flat in local coordinates. */
     record Section(int x, int z, int sizeX, int sizeZ) {}
@@ -56,18 +61,22 @@ class FlatPreview {
         int level = flat.getLevel(x, z);
         int column = flat.getColumn(x, z);
         Color color;
-        if (level <= flat.getSeaLevel() - 1) {
-            float depth = Math.min(1f, (flat.getSeaLevel() - level) / 30f);
-            color = new Color(0.25f - 0.2f * depth, 0.55f - 0.35f * depth, 0.85f - 0.35f * depth);
+        int surface = water.surfaceAt(x, z);
+        if (surface != FlatWater.NONE) {
+            float depth = Math.min(1f, (surface - level) / 30f);
+            color = surface == flat.getSeaLevel()
+                    ? new Color(0.25f - 0.2f * depth, 0.55f - 0.35f * depth, 0.85f - 0.35f * depth)
+                    : new Color(0.3f - 0.2f * depth, 0.65f - 0.35f * depth, 0.95f - 0.35f * depth);
         } else if (heights) {
             float share = (level - range[0]) / (float) Math.max(1, range[1] - range[0]);
             color = Color.getHSBColor(0.33f * (1 - share), 0.65f, 0.9f);
         } else {
-            color = new Color(blockColor(x, z, column));
+            color = new Color(blockColor(column));
         }
-        int west = flat.getLevelRobust(x - 1, z);
-        int north = flat.getLevelRobust(x, z + 1);
-        int slope = (west < 0 ? 0 : level - west) + (north < 0 ? 0 : level - north);
+        int west = visibleLevel(x - 1, z);
+        int north = visibleLevel(x, z + 1);
+        int visible = visibleLevel(x, z);
+        int slope = (west < 0 ? 0 : visible - west) + (north < 0 ? 0 : visible - north);
         double light = Math.clamp(1 + slope * 0.09, 0.45, 1.35);
         // What belongs to the neighbors or was not shaped yet stays pale
         double paleness = column == WFlat.MATERIAL_NOT_SET || column == WFlat.MATERIAL_NOT_SET_MUTABLE ? 0.55 : 0;
@@ -78,10 +87,12 @@ class FlatPreview {
                 .getRGB();
     }
 
-    private int blockColor(int x, int z, int column) {
-        if (flat.getExtraBlocks().containsKey(x + "/" + z + "/" + (flat.getLevel(x, z) + 1))) {
-            return BLOCK_COLORS.get("n:w");
-        }
+    /** Height of the ground or of the water above it. */
+    private int visibleLevel(int x, int z) {
+        return Math.max(flat.getLevelRobust(x, z), water.surfaceAt(x, z));
+    }
+
+    private int blockColor(int column) {
         WFlat.MaterialDefinition material = column == WFlat.MATERIAL_NOT_SET ? null : flat.getMaterial(column);
         return material == null
                 ? UNKNOWN_BLOCK

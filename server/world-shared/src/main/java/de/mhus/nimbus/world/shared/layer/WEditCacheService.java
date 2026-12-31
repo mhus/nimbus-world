@@ -148,7 +148,8 @@ public class WEditCacheService {
                 .forEach(cache -> existing.put(cache.getBlock().getBlock().getPosition(), cache));
 
         String source = layerDataId + ":" + (modelName == null ? "" : modelName);
-        List<WEditCache> entries = new ArrayList<>();
+        List<WEditCache> added = new ArrayList<>();
+        List<WEditCache> changed = new ArrayList<>();
         for (LayerBlock block : blocks) {
             Vector3Int position = block.getBlock().getPosition();
             block.getBlock().setSource(source);
@@ -164,13 +165,16 @@ public class WEditCacheService {
                         .chunk(world.getChunkKey(position.getX(), position.getZ()))
                         .build();
                 cache.touchCreate();
+                added.add(cache);
             } else {
                 cache.touchUpdate();
+                changed.add(cache);
             }
             cache.setBlock(block);
-            entries.add(cache);
         }
-        repository.saveAll(entries);
+        // Written at once, others are written one by one
+        repository.insert(added);
+        repository.saveAll(changed);
         blockUpdateService.sendBlockUpdates(
                 world, blocks.stream().map(LayerBlock::getBlock).toList(), source);
     }
