@@ -36,6 +36,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 public class WEditCacheService {
 
+    private static final int DELETE_BATCH = 5000;
+
     private final WEditCacheRepository repository;
     private final BlockUpdateService blockUpdateService;
     private final MongoTemplate mongoTemplate;
@@ -223,7 +225,10 @@ public class WEditCacheService {
 
     @Transactional
     public void deleteEntries(List<WEditCache> entries) {
-        repository.deleteAll(entries);
+        List<String> ids = entries.stream().map(WEditCache::getId).toList();
+        for (int from = 0; from < ids.size(); from += DELETE_BATCH) {
+            repository.deleteByIdIn(ids.subList(from, Math.min(ids.size(), from + DELETE_BATCH)));
+        }
     }
 
     /**

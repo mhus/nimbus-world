@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.layer;
 
+import java.util.Collection;
 import java.util.List;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
@@ -74,6 +75,9 @@ public interface WEditCacheRepository extends MongoRepository<WEditCache, String
      * @param layerDataId Layer data identifier
      */
     void deleteByWorldIdAndLayerDataId(String worldId, String layerDataId);
+
+    /** Delete many cached blocks with one request, deleteAll sends one for each. */
+    void deleteByIdIn(Collection<String> ids);
 
     /**
      * Delete the cached blocks of one model.

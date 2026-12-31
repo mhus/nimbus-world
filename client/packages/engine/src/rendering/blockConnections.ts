@@ -4,6 +4,10 @@
 
 import { BlockTypeType, Shape, TransparencyMode } from '@nimbus/shared';
 import type { ClientBlock } from '../types';
+import { hasOffsets, offsetAt } from './blockOffsets';
+
+/** Highest step between two sloped fences that still belong together */
+const MAX_STEP = 0.3;
 
 /** Direction to a horizontal neighbor */
 export interface Side {
@@ -43,6 +47,21 @@ export function connectsTo(shape: Shape, neighbor: ClientBlock | undefined): boo
   return isConnectingShape(other) || (shape === Shape.POST_WALL && isGate(neighbor)) || isFullCube(neighbor);
 }
 
+/**
+ * Whether a block connects to its neighbor one block higher or lower: only if both are of the
+ * same kind and moved corners bring them to the same height, e.g. the railing of a bridge.
+ */
+export function connectsOnSlope(shape: Shape, block: ClientBlock, neighbor: ClientBlock | undefined, side: Side): boolean {
+  if (!neighbor || shapeOf(neighbor) !== shape || !(hasOffsets(block.block) || hasOffsets(neighbor.block))) {
+    return false;
+  }
+  const x = (1 + side.x) / 2;
+  const z = (1 + side.z) / 2;
+  const height = block.block.position.y + offsetAt(block.block, x, 0, z)[1];
+  const other = neighbor.block.position.y + offsetAt(neighbor.block, 1 - x, 0, 1 - z)[1];
+  return Math.abs(height - other) <= MAX_STEP;
+}
+
 /** A gate has the type of a fence but its own shape. The server sends the name of the type. */
 function isGate(block: ClientBlock): boolean {
   const type: unknown = block.blockType.type;
@@ -51,7 +70,7 @@ function isGate(block: ClientBlock): boolean {
 
 function isFullCube(block: ClientBlock): boolean {
   const modifier = block.currentModifier;
-  if (shapeOf(block) !== Shape.CUBE || !modifier?.physics?.solid || block.block.offsets?.some((offset) => offset)) {
+  if (shapeOf(block) !== Shape.CUBE || !modifier?.physics?.solid || hasOffsets(block.block)) {
     return false;
   }
   // Leaves and other cut out textures have no closed side

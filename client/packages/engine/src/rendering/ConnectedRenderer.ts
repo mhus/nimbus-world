@@ -2,15 +2,17 @@
  * ConnectedRenderer - Renders fences, walls and panes
  *
  * Draws a post and an arm to each neighbor the block connects to. Textures keep their
- * scale: each face shows the part of the texture at its place in the block.
+ * scale: each face shows the part of the texture at its place in the block. Offsets of the
+ * corners bend all parts, so a fence can follow a slope.
  */
 
 import { getLogger, Shape } from '@nimbus/shared';
 import type { TextureDefinition } from '@nimbus/shared';
 import type { ClientBlock } from '../types';
 import { BlockRenderer } from './BlockRenderer';
-import { connectsTo, SIDES } from './blockConnections';
+import { connectsOnSlope, connectsTo, SIDES } from './blockConnections';
 import type { Side } from './blockConnections';
+import { offsetAt } from './blockOffsets';
 import type { RenderContext } from '../services/RenderService';
 import type { AtlasUV, TextureAtlas } from './TextureAtlas';
 
@@ -118,7 +120,13 @@ export class ConnectedRenderer extends BlockRenderer {
     }
     const shape = visibility?.shape ?? Shape.FENCE;
     const { x, y, z } = block.block.position;
-    const sides = SIDES.filter((side) => connectsTo(shape, this.getBlockAt(x + side.x, y, z + side.z)));
+    const sides = SIDES.filter(
+      (side) =>
+        connectsTo(shape, this.getBlockAt(x + side.x, y, z + side.z)) ||
+        [y - 1, y + 1].some((level) =>
+          connectsOnSlope(shape, block, this.getBlockAt(x + side.x, level, z + side.z), side)
+        )
+    );
     const boxes = connectedBoxes(shape, sides, this.getBlockAt(x, y + 1, z) !== undefined);
 
     for (const face of FACES) {
@@ -140,7 +148,8 @@ export class ConnectedRenderer extends BlockRenderer {
       const x = corner[0] ? part.max[0] : part.min[0];
       const y = corner[1] ? part.max[1] : part.min[1];
       const z = corner[2] ? part.max[2] : part.min[2];
-      faceData.positions.push(origin.x + x, origin.y + y, origin.z + z);
+      const [offsetX, offsetY, offsetZ] = offsetAt(block.block, x, y, z);
+      faceData.positions.push(origin.x + x + offsetX, origin.y + y + offsetY, origin.z + z + offsetZ);
       faceData.normals.push(...face.normal);
       const [u, v] = face.uv(x, y, z);
       if (atlasUV) {

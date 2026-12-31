@@ -3,7 +3,7 @@ import type { ClientBlock } from '../types';
 import type { RenderContext } from '../services/RenderService';
 import type { TextureAtlas } from './TextureAtlas';
 import { ConnectedRenderer, connectedBoxes } from './ConnectedRenderer';
-import { connectsTo, hasConnectingBlockAtBorder } from './blockConnections';
+import { connectsOnSlope, connectsTo, hasConnectingBlockAtBorder } from './blockConnections';
 
 const block = (x: number, z: number, shape: Shape, extra: Record<string, unknown> = {}): ClientBlock =>
   ({
@@ -36,6 +36,29 @@ describe('connectsTo', () => {
     expect(connectsTo(Shape.PANE, block(1, 0, Shape.POST_WALL))).toBe(true);
     expect(connectsTo(Shape.POST_WALL, block(1, 0, Shape.PANE))).toBe(true);
     expect(connectsTo(Shape.PANE, block(1, 0, Shape.FENCE))).toBe(false);
+  });
+});
+
+/** Offsets that lift the lower and upper corners in the west and in the east */
+const slope = (west: number, east: number): number[] =>
+  [west, east, east, west, west, east, east, west].flatMap((height) => [0, height, 0]);
+
+describe('connectsOnSlope', () => {
+  const at = (y: number, offsets?: number[]): ClientBlock => {
+    const result = block(0, 0, Shape.FENCE, { offsets });
+    result.block.position.y = y;
+    return result;
+  };
+
+  it('connects fences on different levels if their sides meet', () => {
+    const lower = at(0, slope(-0.5, 0));
+    const upper = at(1, slope(-1, -0.5));
+
+    expect(connectsOnSlope(Shape.FENCE, lower, upper, EAST)).toBe(true);
+    expect(connectsOnSlope(Shape.FENCE, upper, lower, WEST)).toBe(true);
+    expect(connectsOnSlope(Shape.FENCE, lower, upper, WEST)).toBe(false);
+    expect(connectsOnSlope(Shape.FENCE, at(0), at(1), EAST)).toBe(false);
+    expect(connectsOnSlope(Shape.FENCE, lower, undefined, EAST)).toBe(false);
   });
 });
 
@@ -84,5 +107,20 @@ describe('ConnectedRenderer', () => {
     expect(faceData.positions.slice(0, 3)).toEqual([10.375, 1, 5.375]);
     expect(faceData.uvs.slice(0, 2)).toEqual([0.1875, 0.1875]);
     expect(Math.max(...faceData.uvs)).toBeLessThanOrEqual(0.5);
+  });
+
+  it('follows the corners and the fence one block higher', async () => {
+    const atlas = { getTextureUV: async () => null } as unknown as TextureAtlas;
+    const neighbor = block(11, 5, Shape.FENCE, { offsets: slope(-1, -0.5) });
+    neighbor.block.position.y = 1;
+    const renderer = new ConnectedRenderer(atlas, (x, y, z) => (x === 11 && y === 1 && z === 5 ? neighbor : undefined));
+    const faceData = { positions: [] as number[], normals: [], uvs: [], indices: [] };
+    const context = { faceData, vertexOffset: 0 } as unknown as RenderContext;
+
+    await renderer.render(context, block(10, 5, Shape.FENCE, { offsets: slope(-0.5, 0) }));
+
+    expect(context.vertexOffset).toBe(3 * 6 * 4);
+    // Upper side of the post, half a block lower in the west than in the east
+    expect(faceData.positions.slice(0, 6)).toEqual([10.375, 0.6875, 5.375, 10.625, 0.8125, 5.375]);
   });
 });
