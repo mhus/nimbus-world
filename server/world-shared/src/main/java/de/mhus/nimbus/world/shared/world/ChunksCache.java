@@ -15,8 +15,7 @@ import lombok.extern.slf4j.Slf4j;
  * Provides direct world-coordinate access to height data without requiring
  * the caller to know about chunk keys or chunk-local coordinates.
  * <p>
- * Resolves the epoch from the world instance (via WWorldInstanceService) so that
- * epoch-correct chunk data is loaded automatically.
+ * It holds the chunks of a single epoch. An instance goes on to other epochs, so it needs another cache then.
  * <p>
  * Not a Spring component — create per use-case via the builder, passing
  * the required services and worldId.
@@ -93,6 +92,11 @@ public class ChunksCache {
         return chunkData;
     }
 
+    /** Load the chunk again the next time, because it has changed. */
+    public void remove(String chunkKey) {
+        cache.remove(chunkKey);
+    }
+
     /**
      * Clear all cached chunks.
      */
@@ -118,8 +122,8 @@ public class ChunksCache {
     public static class Builder {
         private WChunkService chunkService;
         private WWorldService worldService;
-        private WWorldInstanceService instanceService;
         private WorldId worldId;
+        private int epoch;
 
         public Builder chunkService(WChunkService chunkService) {
             this.chunkService = chunkService;
@@ -131,20 +135,19 @@ public class ChunksCache {
             return this;
         }
 
-        public Builder instanceService(WWorldInstanceService instanceService) {
-            this.instanceService = instanceService;
+        public Builder worldId(WorldId worldId) {
+            this.worldId = worldId;
             return this;
         }
 
-        public Builder worldId(WorldId worldId) {
-            this.worldId = worldId;
+        public Builder epoch(int epoch) {
+            this.epoch = epoch;
             return this;
         }
 
         public ChunksCache build() {
             if (chunkService == null) throw new IllegalStateException("chunkService is required");
             if (worldService == null) throw new IllegalStateException("worldService is required");
-            if (instanceService == null) throw new IllegalStateException("instanceService is required");
             if (worldId == null) throw new IllegalStateException("worldId is required");
 
             WorldId baseWorldId = worldId.toBaseWorldId();
@@ -152,20 +155,8 @@ public class ChunksCache {
                     .getByWorldId(baseWorldId.getId())
                     .orElseThrow(() -> new IllegalStateException("World not found: " + baseWorldId.getId()));
 
-            int epoch = resolveEpoch();
-
             log.debug("[chunks-cache] Created for world {} epoch {}", worldId.getId(), epoch);
             return new ChunksCache(chunkService, world, baseWorldId, epoch);
-        }
-
-        private int resolveEpoch() {
-            if (!worldId.isInstance()) {
-                return 0;
-            }
-            return instanceService
-                    .findByInstanceIdWithValidation(worldId.getId())
-                    .map(WWorldInstance::getEpoch)
-                    .orElse(0);
         }
     }
 }

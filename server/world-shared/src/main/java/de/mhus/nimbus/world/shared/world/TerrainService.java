@@ -30,17 +30,18 @@ public class TerrainService {
 
     private final WChunkService chunkService;
     private final WWorldService worldService;
-    private final WWorldInstanceService instanceService;
 
-    /** WorldId string -> SoftReference<ChunksCache> -- one cache per world/instance. */
-    private final Map<String, SoftReference<ChunksCache>> cacheMap = new ConcurrentHashMap<>();
+    private record WorldEpoch(String baseWorldId, int epoch) {}
+
+    /** One cache per world and epoch, instances in the same epoch have the same ground. */
+    private final Map<WorldEpoch, SoftReference<ChunksCache>> cacheMap = new ConcurrentHashMap<>();
 
     /**
-     * Get or create a ChunksCache for the given worldId.
+     * Get or create a ChunksCache for an epoch of the world.
      * Uses SoftReferences so caches can be GC'd under memory pressure.
      */
-    public ChunksCache getChunksCache(WorldId worldId) {
-        String key = worldId.getId();
+    public ChunksCache getChunksCache(WorldId worldId, int epoch) {
+        WorldEpoch key = new WorldEpoch(worldId.toBaseWorldId().getId(), epoch);
         SoftReference<ChunksCache> ref = cacheMap.get(key);
         if (ref != null) {
             ChunksCache cached = ref.get();
@@ -53,25 +54,22 @@ public class TerrainService {
         ChunksCache chunksCache = ChunksCache.builder()
                 .chunkService(chunkService)
                 .worldService(worldService)
-                .instanceService(instanceService)
                 .worldId(worldId)
+                .epoch(epoch)
                 .build();
         cacheMap.put(key, new SoftReference<>(chunksCache));
         return chunksCache;
     }
 
-    /**
-     * Get ground height at world position (x, z).
-     * First tries to use HeightData if available, otherwise searches downward.
-     *
-     * @param worldId World identifier
-     * @param x X coordinate (world space)
-     * @param z Z coordinate (world space)
-     * @param startY Starting Y coordinate for downward search
-     * @return Y coordinate of ground surface (top of highest solid block), or 64 if not found
-     */
-    public int getGroundHeight(WorldId worldId, int x, int z, int startY) {
-        return getGroundHeight(worldId, x, z, startY, false, 0);
+    /** The chunk was rendered again, so its ground may have another height in any of the epochs. */
+    public void forgetChunk(WorldId worldId, String chunkKey) {
+        String baseWorldId = worldId.toBaseWorldId().getId();
+        cacheMap.forEach((key, reference) -> {
+            ChunksCache cached = reference.get();
+            if (cached != null && key.baseWorldId().equals(baseWorldId)) {
+                cached.remove(chunkKey);
+            }
+        });
     }
 
     /**
@@ -88,7 +86,7 @@ public class TerrainService {
      */
     public int getGroundHeight(WorldId worldId, int x, int z, int startY, boolean canWalkOnWater, int epoch) {
         try {
-            ChunksCache cache = getChunksCache(worldId);
+            ChunksCache cache = getChunksCache(worldId, epoch);
             ChunkData chunkData = cache.getChunkData(x, z);
 
             if (chunkData == null) {
@@ -189,7 +187,7 @@ public class TerrainService {
      */
     public int getWaterPosition(WorldId worldId, int x, int z, int epoch) {
         try {
-            ChunksCache cache = getChunksCache(worldId);
+            ChunksCache cache = getChunksCache(worldId, epoch);
             var heightDataDto = cache.getHeightDataAt(x, z);
 
             if (heightDataDto != null && heightDataDto.hasWater()) {
