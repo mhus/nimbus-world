@@ -97,6 +97,8 @@ export class EntityService {
   private entityModelCache: Map<string, EntityModel> = new Map();
   private entityCache: Map<string, ClientEntity> = new Map();
   private entityPathwayCache: Map<string, EntityPathway> = new Map(); // entityId -> pathway
+  /** Entities that are being loaded. All callers have to get the same object, only one of them is rendered. */
+  private loadingEntities: Map<string, Promise<ClientEntity | null>> = new Map();
 
   // Event system
   private eventListeners: Map<EntityEventType, Set<EntityEventListener>> = new Map();
@@ -260,15 +262,24 @@ export class EntityService {
    * Get entity by ID (lazy loading with cache)
    */
   async getEntity(entityId: string): Promise<ClientEntity | null> {
-    try {
-      // Check cache
-      const cached = this.entityCache.get(entityId);
-      if (cached) {
-        cached.lastAccess = Date.now();
-        logger.debug('Entity cache hit', { entityId });
-        return cached;
-      }
+    const cached = this.entityCache.get(entityId);
+    if (cached) {
+      cached.lastAccess = Date.now();
+      logger.debug('Entity cache hit', { entityId });
+      return cached;
+    }
 
+    let loading = this.loadingEntities.get(entityId);
+    if (!loading) {
+      loading = this.loadEntity(entityId).finally(() => this.loadingEntities.delete(entityId));
+      this.loadingEntities.set(entityId, loading);
+    }
+    return loading;
+  }
+
+  /** Load an entity from the REST API into the cache */
+  private async loadEntity(entityId: string): Promise<ClientEntity | null> {
+    try {
       // Load from REST API
       const url = this.networkService.getEntityUrl(entityId);
       logger.debug('Loading entity from API', { entityId, url });
