@@ -357,14 +357,24 @@ public class GroundEditService {
                                 && (epoch == null
                                         || layer.getEpoches() != null
                                                 && layer.getEpoches().contains(epoch))
-                        : layer.getName().equals(layerName))
-                .max(Comparator.comparingInt(WLayer::getOrder))
+                        : layer.getName().equals(layerName) || isDetached(layer, layerName, epoch))
+                .max(Comparator.comparing((WLayer layer) -> isDetached(layer, layerName, epoch))
+                        .thenComparingInt(WLayer::getOrder))
                 .orElseThrow(() -> new IllegalArgumentException(
                         (StringUtils.isBlank(layerName) ? "No base ground" : "Not a GROUND layer: " + layerName)
                                 + ". GROUND layers of " + worldId + ": "
                                 + layers.stream().map(WLayer::getName).collect(Collectors.joining(", "))));
         ModelEditService.requireEpoch(found, epoch);
         return found;
+    }
+
+    /** Names mean the layer of the epoch, e.g. "flora" the one that was detached from it for this epoch. */
+    private static boolean isDetached(WLayer layer, String layerName, Integer epoch) {
+        return epoch != null
+                && layerName != null
+                && layerName.equals(layer.getOrigin())
+                && layer.getEpoches() != null
+                && layer.getEpoches().contains(epoch);
     }
 
     /** The epoch drafts of a layer belong to, by default the first one of the layer. */

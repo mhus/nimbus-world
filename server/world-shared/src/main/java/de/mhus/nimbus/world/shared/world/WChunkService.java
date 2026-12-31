@@ -1189,8 +1189,17 @@ public class WChunkService implements StorageProvider {
      */
     @Transactional(readOnly = true)
     public Optional<WChunkInfo> getChunkInfo(WorldId worldId, String chunkKey) {
-        var lookupWorld = worldId.toBaseWorldId();
-        return chunkInfoRepository.findByWorldIdAndChunk(lookupWorld.getId(), chunkKey);
+        // Editors work in an epoch, others mean the first one that is there
+        if (worldId.isEditorInstance()) {
+            return getChunkInfo(worldId, chunkKey, worldId.getEditorEpoch());
+        }
+        return chunkInfoRepository
+                .findAllByWorldIdAndChunk(worldId.toBaseWorldId().getId(), chunkKey)
+                .stream()
+                .min(Comparator.comparingInt(info -> info.getEpoches().stream()
+                        .mapToInt(Integer::intValue)
+                        .min()
+                        .orElse(Integer.MAX_VALUE)));
     }
 
     /**
@@ -1203,7 +1212,8 @@ public class WChunkService implements StorageProvider {
     }
 
     /**
-     * Save or update WChunkInfo with block group and layer data.
+     * Save WChunkInfo with block group and layer data for the epochs a chunk was rendered for, other epochs of the
+     * chunk keep theirs. Without epochs it is the only one.
      * Called by WLayerOverlayService during chunk generation where layer context is available.
      * If saving fails (e.g. document too large), the error is logged and any existing
      * WChunkInfo for this chunk is deleted to avoid stale data. The chunk generation
@@ -1216,29 +1226,39 @@ public class WChunkService implements StorageProvider {
             Map<String, String> blockGroups,
             Map<String, String> blockLayers) {
         try {
-            WChunkInfo info = chunkInfoRepository
-                    .findByWorldIdAndChunk(worldId, chunkKey)
-                    .orElseGet(() -> {
-                        WChunkInfo neu = WChunkInfo.builder()
-                                .worldId(worldId)
-                                .chunk(chunkKey)
-                                .build();
-                        neu.touchCreate();
-                        return neu;
-                    });
-
-            info.setEpoches(epoches != null ? epoches : List.of());
-            info.setBlockGroups(blockGroups);
-            info.setBlockLayers(blockLayers);
-            info.touchUpdate();
+            WChunkInfo info = WChunkInfo.builder()
+                    .worldId(worldId)
+                    .chunk(chunkKey)
+                    .epoches(epoches)
+                    .blockGroups(blockGroups)
+                    .blockLayers(blockLayers)
+                    .build();
+            info.touchCreate();
+            List<WChunkInfo> previous = chunkInfoRepository.findAllByWorldIdAndChunk(worldId, chunkKey);
             chunkInfoRepository.save(info);
+            previous.forEach(old -> leaveEpoches(old, epoches));
         } catch (Exception e) {
             log.error("Failed to save WChunkInfo for chunk {} world={}, deleting stale info", chunkKey, worldId, e);
             try {
-                chunkInfoRepository.deleteByWorldIdAndChunk(worldId, chunkKey);
+                chunkInfoRepository.deleteAllByWorldIdAndChunk(worldId, chunkKey);
             } catch (Exception deleteEx) {
                 log.error("Failed to delete stale WChunkInfo for chunk {} world={}", chunkKey, worldId, deleteEx);
             }
+        }
+    }
+
+    /** Take epochs from an info that has been replaced for them. */
+    private void leaveEpoches(WChunkInfo info, List<Integer> epoches) {
+        List<Integer> remaining = info.getEpoches().stream()
+                .filter(epoch -> !epoches.contains(epoch))
+                .toList();
+        if (epoches.isEmpty() || remaining.isEmpty()) {
+            chunkInfoRepository.delete(info);
+        } else if (remaining.size() < info.getEpoches().size()) {
+            mongoTemplate.updateFirst(
+                    new Query(Criteria.where("id").is(info.getId())),
+                    new Update().set("epoches", remaining),
+                    WChunkInfo.class);
         }
     }
 
@@ -1255,6 +1275,7 @@ public class WChunkService implements StorageProvider {
      * Propagate a new epoch by copying it into documents that hold the source epoch.
      */
     public EpochProcessResult createEpoch(String worldId, int sourceEpoch, int newEpoch) {
+        EpochArrayHelper.create(mongoTemplate, WChunkInfo.class, "chunk-info", worldId, sourceEpoch, newEpoch);
         return EpochArrayHelper.create(mongoTemplate, WChunk.class, "chunk", worldId, sourceEpoch, newEpoch);
     }
 
@@ -1262,6 +1283,7 @@ public class WChunkService implements StorageProvider {
      * Remove an epoch from all of this world's chunk documents.
      */
     public EpochProcessResult deleteEpoch(String worldId, int epoch) {
+        EpochArrayHelper.delete(mongoTemplate, WChunkInfo.class, "chunk-info", worldId, epoch);
         return EpochArrayHelper.delete(mongoTemplate, WChunk.class, "chunk", worldId, epoch);
     }
 }

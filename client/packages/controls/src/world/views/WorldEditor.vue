@@ -1389,6 +1389,7 @@
                     <th class="w-20">Epoch</th>
                     <th class="w-24">Parent</th>
                     <th>Name</th>
+                    <th>Title</th>
                     <th>Description</th>
                     <th class="w-24">World Status</th>
                     <th>Splash Screen</th>
@@ -1422,6 +1423,14 @@
                         v-model="ep.name"
                         type="text"
                         placeholder="e.g. base, farming, magic"
+                        class="input input-bordered input-sm w-full"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        v-model="ep.title"
+                        type="text"
+                        placeholder="Shown to the players"
                         class="input input-bordered input-sm w-full"
                       />
                     </td>
@@ -1477,7 +1486,7 @@
                     </td>
                   </tr>
                   <tr v-if="formData.epoches.length === 0">
-                    <td colspan="8" class="text-center text-base-content/50">No epochs defined</td>
+                    <td colspan="9" class="text-center text-base-content/50">No epochs defined</td>
                   </tr>
                 </tbody>
               </table>
@@ -1791,7 +1800,7 @@ const formData = ref({
   editor: [] as string[],
   supporter: [] as string[],
   player: [] as string[],
-  epoches: [] as { epoch: number; parentEpoch: number | null; name: string; description: string; worldStatus: string; splashScreen: string; splashScreenAudio: string }[],
+  epoches: [] as { epoch: number; parentEpoch: number | null; name: string; title: string; description: string; worldStatus: string; splashScreen: string; splashScreenAudio: string }[],
   groundLevel: 20,
   oceanLevel: 50,
   groundBlockType: 'n:g',
@@ -2116,7 +2125,7 @@ const loadWorld = () => {
     editor: world.editor ? [...world.editor] : [],
     supporter: world.supporter ? [...world.supporter] : [],
     player: world.player ? [...world.player] : [],
-    epoches: world.epoches ? world.epoches.map(e => ({ ...e, parentEpoch: e.parentEpoch ?? null, worldStatus: e.worldStatus ?? 'default', splashScreen: e.splashScreen ?? '', splashScreenAudio: e.splashScreenAudio ?? '' })) : [],
+    epoches: world.epoches ? world.epoches.map(e => ({ ...e, parentEpoch: e.parentEpoch ?? null, title: e.title ?? '', worldStatus: e.worldStatus ?? 'default', splashScreen: e.splashScreen ?? '', splashScreenAudio: e.splashScreenAudio ?? '' })) : [],
     groundLevel: world.groundLevel,
     oceanLevel: world.oceanLevel ?? 50,
     groundBlockType: world.groundBlockType,
@@ -2159,7 +2168,7 @@ const addEpoch = () => {
   const nextEpoch = formData.value.epoches.length > 0
     ? Math.max(...formData.value.epoches.map(e => e.epoch)) + 1
     : 0;
-  formData.value.epoches.push({ epoch: nextEpoch, parentEpoch: null, name: '', description: '', worldStatus: 'default', splashScreen: '', splashScreenAudio: '' });
+  formData.value.epoches.push({ epoch: nextEpoch, parentEpoch: null, name: '', title: '', description: '', worldStatus: 'default', splashScreen: '', splashScreenAudio: '' });
 };
 
 const removeEpoch = (index: number) => {

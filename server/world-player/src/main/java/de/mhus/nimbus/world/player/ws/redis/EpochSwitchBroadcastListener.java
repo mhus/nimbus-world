@@ -6,34 +6,38 @@ import de.mhus.nimbus.world.player.ws.ChunkSenderService;
 import de.mhus.nimbus.world.player.ws.ChunkSenderService.ChunkCoord;
 import de.mhus.nimbus.world.player.ws.SessionManager;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
+import de.mhus.nimbus.world.shared.world.EpochService;
+import de.mhus.nimbus.world.shared.world.EpochSwitchMessage;
+import de.mhus.nimbus.world.shared.world.WEpochMeta;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * Redis listener for epoch switch events.
- * When an epoch switch occurs, all sessions for the affected world update their epoch
+ * When an epoch switch occurs, all sessions of the affected instance update their epoch
  * and resend all registered chunks to the client with the new epoch data.
  *
  * Redis channel: world:{baseWorldId}:epoch.switch
- * Message format: {"epoch": 1}
+ * Message format: {"epoch": 1, "instanceId": "ymir:Mist::abc"}
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class EpochSwitchBroadcastListener {
 
-    public static final String CHANNEL = "epoch.switch";
+    private static final String NOTIFICATION_OVERLAY_BIG = "20";
 
     private final WorldRedisMessagingService redisMessaging;
     private final SessionManager sessionManager;
     private final ChunkSenderService chunkSenderService;
     private final ClientService clientService;
+    private final EpochService epochService;
     private final ObjectMapper objectMapper;
 
     private final Set<String> subscribedWorlds = java.util.concurrent.ConcurrentHashMap.newKeySet();
@@ -56,7 +60,7 @@ public class EpochSwitchBroadcastListener {
                 return;
             }
 
-            redisMessaging.subscribe(baseWorldId, CHANNEL, (topic, message) -> {
+            redisMessaging.subscribe(baseWorldId, EpochSwitchMessage.CHANNEL, (topic, message) -> {
                 handleEpochSwitch(baseWorldId, message);
             });
 
@@ -67,39 +71,37 @@ public class EpochSwitchBroadcastListener {
 
     /**
      * Handle incoming epoch switch event from Redis.
-     * Updates epoch on all sessions for this world and resends their registered chunks.
+     * Updates the epoch of all sessions of the instance and resends their registered chunks.
      */
     private void handleEpochSwitch(String baseWorldId, String message) {
         try {
-            JsonNode data = objectMapper.readTree(message);
-            int newEpoch = data.get("epoch").asInt();
-
-            log.info("Epoch switch received: world={}, newEpoch={}", baseWorldId, newEpoch);
-
+            EpochSwitchMessage epochSwitch = objectMapper.readValue(message, EpochSwitchMessage.class);
+            String title = epochService
+                    .find(baseWorldId, epochSwitch.epoch())
+                    .map(WEpochMeta::getTitle)
+                    .orElse(null);
             int updatedSessions = 0;
             for (PlayerSession session : sessionManager.getAllSessions().values()) {
-                if (!session.isAuthenticated()) continue;
-                if (session.getWorldId() == null || !session.getWorldId().matchesBaseWorld(baseWorldId)) continue;
+                if (!session.isAuthenticated() || !epochSwitch.concerns(session.getWorldId())) continue;
 
-                int oldEpoch = session.getEpoch();
-                session.setEpoch(newEpoch);
+                session.setEpoch(epochSwitch.epoch());
                 updatedSessions++;
 
-                log.debug("Updated epoch for session {}: {} -> {}", session.getSessionId(), oldEpoch, newEpoch);
-
-                // Send reloadWorldConfig command so client reloads WorldInfo (incl. worldStatus)
+                // The client reloads WorldInfo (incl. worldStatus)
                 sendReloadWorldConfigCommand(session);
-
-                // Resend all registered chunks with new epoch data
                 resendRegisteredChunks(session);
+                // Title, sound and weather of the hex can be others now, they are looked up again
+                session.setCurrentHex(null);
+                if (StringUtils.isNotBlank(title)) {
+                    clientService.sendCommand(
+                            session, "notification", List.of(NOTIFICATION_OVERLAY_BIG, "null", title));
+                }
             }
-
             log.info(
-                    "Epoch switch completed: world={}, epoch={}, sessions updated={}",
-                    baseWorldId,
-                    newEpoch,
+                    "Epoch switch: instance={}, epoch={}, sessions={}",
+                    epochSwitch.instanceId(),
+                    epochSwitch.epoch(),
                     updatedSessions);
-
         } catch (Exception e) {
             log.error("Failed to handle epoch switch from Redis: {}", message, e);
         }

@@ -26,6 +26,7 @@ import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
 import de.mhus.nimbus.world.shared.world.EntitiesChangedMessage;
 import de.mhus.nimbus.world.shared.world.EntitySchedulePhase;
+import de.mhus.nimbus.world.shared.world.EpochSwitchMessage;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
 import de.mhus.nimbus.world.shared.world.WEntityType;
@@ -48,7 +49,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -151,9 +151,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         multiWorldChunkService.addWorldChunkChangeListener(this);
 
         // Subscribe to epoch switch events for all worlds
-        redisMessaging.subscribeToAllWorlds("epoch.switch", (topic, message) -> {
-            handleEpochSwitch(topic, message);
-        });
+        redisMessaging.subscribeToAllWorlds(EpochSwitchMessage.CHANNEL, (topic, message) -> handleEpochSwitch(message));
         log.info("Subscribed to epoch switch events for all worlds");
         redisMessaging.subscribeToAllWorlds(EntitiesChangedMessage.CHANNEL, this::handleEntitiesChanged);
     }
@@ -207,32 +205,31 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
 
     /**
      * Handle epoch switch event from Redis.
-     * Updates cached epoch and reloads all entities for the affected world.
+     * Only the affected instance goes on, the others stay in their epoch.
      */
-    private void handleEpochSwitch(String topic, String message) {
+    void handleEpochSwitch(String message) {
         try {
-            // Extract worldId from topic: "world:{fullBaseWorldId}:epoch.switch", e.g. "ymir:Mist::"
-            String baseWorldId = topic.substring("world:".length(), topic.lastIndexOf(":epoch.switch"));
-
-            // Parse new epoch from message
-            JsonNode data = objectMapper.readTree(message);
-            int newEpoch = data.get("epoch").asInt();
-
-            log.info("Epoch switch received in world-life: world={}, newEpoch={}", baseWorldId, newEpoch);
-
-            // Find all matching worlds in simulation and update epoch + reload
-            List<WorldId> matchingWorlds = worldSimulationStates.keySet().stream()
-                    .filter(wid -> wid.matchesFullWorld(baseWorldId))
+            EpochSwitchMessage epochSwitch = objectMapper.readValue(message, EpochSwitchMessage.class);
+            // The epoch is known longer than the simulation runs
+            worldEpoches.replaceAll((worldId, epoch) -> epochSwitch.concerns(worldId) ? epochSwitch.epoch() : epoch);
+            List<WorldId> simulated = worldSimulationStates.keySet().stream()
+                    .filter(epochSwitch::concerns)
                     .toList();
-
-            for (WorldId worldId : matchingWorlds) {
-                worldEpoches.put(worldId, newEpoch);
-                int reloaded = reloadEntities(worldId);
-                log.info("Epoch switch: world={}, newEpoch={}, reloaded {} entities", worldId, newEpoch, reloaded);
+            for (WorldId worldId : simulated) {
+                worldEpoches.put(worldId, epochSwitch.epoch());
+                // Those of the old epoch disappear, those of the new one follow
+                refreshEntities(
+                        worldId, Set.copyOf(worldSimulationStates.get(worldId).keySet()));
+                onChunksActivated(worldId, multiWorldChunkService.getActiveChunks(worldId));
+                log.info(
+                        "Epoch switch: {} is now in epoch {}, {} entities",
+                        worldId,
+                        epochSwitch.epoch(),
+                        worldSimulationStates.get(worldId).size());
             }
 
         } catch (Exception e) {
-            log.error("Failed to handle epoch switch: topic={}, message={}", topic, message, e);
+            log.error("Failed to handle epoch switch: {}", message, e);
         }
     }
 

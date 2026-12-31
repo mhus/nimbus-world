@@ -122,6 +122,31 @@ public class LayerTools implements McpToolBean {
         return Map.of("id", saved.getId());
     }
 
+    @Tool(
+            name = "layer_detach",
+            description =
+                    "Let a layer go on separately from an epoch on: the epoch and those after it get a copy, from then on they can be edited without touching the earlier ones. Needed before editing terrain (ground) and plants (flora) of a later epoch. The copy is called <name>-<epoch>, tools find it by the old name and the epoch. For new buildings create a layer of their own instead.")
+    public Map<String, Object> detachLayer(
+            @ToolParam(description = "World ID") String worldId,
+            @ToolParam(description = "Layer, e.g. 'ground'") String layerName,
+            @ToolParam(description = "First epoch of the copy") Integer epoch) {
+        WorldId world = WorldId.of(worldId).orElseThrow(() -> new McpToolException("Invalid worldId: " + worldId));
+        String baseWorldId = world.toBaseWorldId().getId();
+        WLayer source = layerService
+                .findByWorldIdAndName(baseWorldId, layerName, epoch)
+                .orElseThrow(() -> new McpToolException("No layer " + layerName + " in epoch " + epoch));
+        String origin = source.getOrigin() == null ? source.getName() : source.getOrigin();
+        List<Integer> later = source.getEpoches().stream()
+                .filter(number -> number >= epoch)
+                .sorted()
+                .toList();
+        try {
+            return toLayerDto(layerService.detachEpoches(baseWorldId, source.getName(), later, origin + "-" + epoch));
+        } catch (IllegalArgumentException e) {
+            throw new McpToolException(e.getMessage(), e);
+        }
+    }
+
     private Map<String, Object> toLayerDto(WLayer layer) {
         Map<String, Object> dto = new HashMap<>();
         dto.put("id", layer.getId());
@@ -132,6 +157,7 @@ public class LayerTools implements McpToolBean {
         dto.put("allChunks", layer.isAllChunks());
         dto.put("affectedChunks", layer.getAffectedChunks());
         dto.put("order", layer.getOrder());
+        dto.put("origin", layer.getOrigin());
         dto.put("enabled", layer.isEnabled());
         dto.put("baseGround", layer.isBaseGround());
         dto.put("groups", layer.getGroups());

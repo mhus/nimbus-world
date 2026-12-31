@@ -33,6 +33,7 @@ class LogicEditServiceTest {
                 new LogicEffect("block_status", Map.of("value", "open", "blockKey", "1, 2")),
                 "blockKey is x,y,z");
         assertInvalid("state.a == 1", new LogicEffect("state_update", Map.of("delay", "3")), "needs parameters");
+        assertInvalid("state.a == 1", new LogicEffect("epoch_switch", Map.of("epoch", "castle")), "is a number");
     }
 
     @Test

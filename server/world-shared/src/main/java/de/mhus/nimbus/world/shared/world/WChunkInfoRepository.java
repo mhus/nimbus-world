@@ -8,8 +8,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface WChunkInfoRepository extends MongoRepository<WChunkInfo, String> {
 
-    Optional<WChunkInfo> findByWorldIdAndChunk(String worldId, String chunk);
-
     List<WChunkInfo> findAllByWorldIdAndChunk(String worldId, String chunk);
 
     void deleteByWorldIdAndChunk(String worldId, String chunk);

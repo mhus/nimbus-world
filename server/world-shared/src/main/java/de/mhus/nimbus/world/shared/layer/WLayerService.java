@@ -55,6 +55,9 @@ public class WLayerService implements StorageProvider {
     public static final String STORAGE_SCHEMA = "WLayerTerrainStorage";
     public static final SchemaVersion STORAGE_SCHEMA_VERSION = SchemaVersion.create("1.0.1");
 
+    /** A layer without epochs would not be visible at all, epoch-create takes it over to later ones. */
+    private static final int BASE_EPOCH = 0;
+
     private final WLayerRepository layerRepository;
     private final WLayerTerrainRepository terrainRepository;
     private final WLayerModelRepository modelRepository;
@@ -132,6 +135,7 @@ public class WLayerService implements StorageProvider {
                 .affectedChunks(affectedChunks != null ? affectedChunks : List.of())
                 .enabled(true)
                 .baseGround(baseGround)
+                .epoches(new ArrayList<>(List.of(BASE_EPOCH)))
                 .build();
         layer.touchCreate();
 
@@ -139,6 +143,114 @@ public class WLayerService implements StorageProvider {
         log.info("Created layer: world={} name={} type={} order={}", worldId, name, layerType, order);
 
         return saved;
+    }
+
+    /**
+     * The layer that is used by this name in an epoch: the one itself, or the one that was detached from it.
+     */
+    @Transactional(readOnly = true)
+    public Optional<WLayer> findByWorldIdAndName(String worldId, String layerName, int epoch) {
+        return findByWorldId(worldId, epoch).stream()
+                .filter(layer -> layerName.equals(layer.getName()) || layerName.equals(layer.getOrigin()))
+                .findFirst();
+    }
+
+    /**
+     * Let a layer go on separately in some of its epochs. They get a copy with the same content, from now on changes
+     * of one do not touch the other. The chunks stay as they are because nothing looks different yet.
+     *
+     * @param epoches epochs that leave the layer, at least one has to stay
+     * @param newName name of the copy
+     * @throws IllegalArgumentException if the layer does not belong to these epochs or the name is taken
+     */
+    @Transactional
+    public WLayer detachEpoches(String worldId, String layerName, List<Integer> epoches, String newName) {
+        String baseWorldId = WorldId.of(worldId).orElseThrow().toBaseWorldId().getId();
+        WLayer source = layerRepository
+                .findByWorldIdAndName(baseWorldId, layerName)
+                .orElseThrow(() -> new IllegalArgumentException("Layer not found: " + layerName));
+        List<Integer> staying = new ArrayList<>(source.getEpoches() == null ? List.of() : source.getEpoches());
+        if (epoches.isEmpty() || !staying.containsAll(epoches)) {
+            throw new IllegalArgumentException(
+                    "Layer " + layerName + " belongs to the epochs " + staying + ", not to all of " + epoches);
+        }
+        staying.removeAll(epoches);
+        if (staying.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Layer " + layerName + " belongs to no other epochs than " + epoches + ", it is separate already");
+        }
+        if (layerRepository.findByWorldIdAndName(baseWorldId, newName).isPresent()) {
+            throw new IllegalArgumentException("Layer exists already: " + newName);
+        }
+
+        WLayer detached = WLayer.builder()
+                .worldId(baseWorldId)
+                .name(newName)
+                .title(source.getTitle())
+                .origin(source.getOrigin() == null ? source.getName() : source.getOrigin())
+                .layerType(source.getLayerType())
+                .layerDataId(UUID.randomUUID().toString())
+                .allChunks(source.isAllChunks())
+                .affectedChunks(source.getAffectedChunks())
+                .order(source.getOrder())
+                .enabled(source.isEnabled())
+                .groups(new HashMap<>(source.getGroups() == null ? Map.of() : source.getGroups()))
+                .baseGround(source.isBaseGround())
+                .epoches(new ArrayList<>(epoches))
+                .build();
+        detached.touchCreate();
+        // The data first, an epoch must never have a layer without it
+        int models = copyModels(source, detached);
+        int chunks = copyTerrain(source, detached);
+        WLayer saved = layerRepository.save(detached);
+        source.setEpoches(staying);
+        source.touchUpdate();
+        layerRepository.save(source);
+        log.info(
+                "Detached layer: world={} name={} newName={} epoches={} chunks={} models={}",
+                baseWorldId,
+                layerName,
+                newName,
+                epoches,
+                chunks,
+                models);
+        return saved;
+    }
+
+    private int copyModels(WLayer source, WLayer target) {
+        if (source.getLayerType() != LayerType.MODEL) {
+            return 0;
+        }
+        List<WLayerModel> copies = modelRepository.findByLayerDataIdOrderByOrder(source.getLayerDataId()).stream()
+                .map(model -> model.toBuilder()
+                        .id(null)
+                        .layerDataId(target.getLayerDataId())
+                        .build())
+                .toList();
+        copies.forEach(WLayerModel::touchCreate);
+        modelRepository.saveAll(copies);
+        return copies.size();
+    }
+
+    private int copyTerrain(WLayer source, WLayer target) {
+        List<WLayerTerrain> copies = new ArrayList<>();
+        for (WLayerTerrain terrain :
+                terrainRepository.findByWorldIdAndLayerDataId(source.getWorldId(), source.getLayerDataId())) {
+            WLayerTerrain copy = WLayerTerrain.builder()
+                    .worldId(target.getWorldId())
+                    .layerDataId(target.getLayerDataId())
+                    .chunkKey(terrain.getChunkKey())
+                    .storageId(
+                            terrain.getStorageId() == null
+                                    ? null
+                                    : storageService.duplicate(terrain.getStorageId(), target.getWorldId()))
+                    .compressed(terrain.isCompressed())
+                    .build();
+            copy.touchCreate();
+            copies.add(copy);
+        }
+        terrainRepository.saveAll(copies);
+        return copies.size();
     }
 
     /**

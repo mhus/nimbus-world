@@ -35,6 +35,11 @@ public class WEpochMeta {
     private String name;
 
     /**
+     * Display title, shown to the players when their instance goes to this epoch. Nothing is shown without it.
+     */
+    private String title;
+
+    /**
      * Human-readable description of what this epoch adds.
      */
     private String description;

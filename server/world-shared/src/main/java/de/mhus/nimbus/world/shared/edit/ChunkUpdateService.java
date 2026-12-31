@@ -147,9 +147,7 @@ public class ChunkUpdateService {
             }
 
             // Generate chunk from specific layer subset with epoch for hex grid filtering
-            Integer representativeEpoch = epoches.isEmpty() ? null : epoches.getFirst();
-            Optional<ChunkData> chunkDataOpt =
-                    overlayService.generateChunk(worldId, chunkKey, layers, representativeEpoch);
+            Optional<ChunkData> chunkDataOpt = overlayService.generateChunk(worldId, chunkKey, layers, epoches);
 
             if (chunkDataOpt.isEmpty()) {
                 log.debug("Empty chunk for epoch group {}: world={} chunk={}", epoches, worldId, chunkKey);

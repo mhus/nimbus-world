@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.life.model.ChunkCoordinate;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
+import de.mhus.nimbus.world.shared.world.EpochSwitchMessage;
 import de.mhus.nimbus.world.shared.world.HexChangedMessage;
 import de.mhus.nimbus.world.shared.world.HexSettingsService;
 import de.mhus.nimbus.world.shared.world.HexWeather;
@@ -81,6 +82,7 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
         multiWorldChunkService.addWorldChunkChangeListener(this);
         redisMessaging.subscribeToAllWorlds(HexChangedMessage.CHANNEL, this::handleHexChanged);
         redisMessaging.subscribeToAllWorlds(HexWeatherNowMessage.CHANNEL, this::handleWeatherNow);
+        redisMessaging.subscribeToAllWorlds(EpochSwitchMessage.CHANNEL, this::handleEpochSwitch);
         log.info("WeatherSimulationService initialized");
     }
 
@@ -154,6 +156,20 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
             findActiveWorlds(topic, HexChangedMessage.CHANNEL)
                     .forEach(worldId -> reloadWeather(worldId, TypeUtil.hexVector2(changed.q(), changed.r())));
         }
+    }
+
+    /** Another epoch can have another weather in every hex. */
+    private void handleEpochSwitch(String topic, String message) {
+        EpochSwitchMessage epochSwitch = objectMapper.readValue(message, EpochSwitchMessage.class);
+        worldWeatherStates.keySet().stream()
+                .map(WorldId::unchecked)
+                .filter(epochSwitch::concerns)
+                .forEach(world -> {
+                    String worldId = world.getFullId();
+                    epochCache.put(worldId, epochSwitch.epoch());
+                    findHexes(worldId, multiWorldChunkService.getActiveChunks(world))
+                            .forEach(hex -> reloadWeather(worldId, hex));
+                });
     }
 
     private void handleWeatherNow(String topic, String message) {

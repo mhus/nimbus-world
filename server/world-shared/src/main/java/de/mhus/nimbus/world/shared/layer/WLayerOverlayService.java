@@ -67,7 +67,7 @@ public class WLayerOverlayService {
      * @return Merged ChunkData or empty Optional if no layers
      */
     public Optional<ChunkData> generateChunk(String worldId, String chunkKey, List<WLayer> layers) {
-        return generateChunk(worldId, chunkKey, layers, null);
+        return generateChunk(worldId, chunkKey, layers, List.of());
     }
 
     /**
@@ -76,10 +76,12 @@ public class WLayerOverlayService {
      * @param worldId  World identifier
      * @param chunkKey Chunk key (format: "cx:cz")
      * @param layers   Pre-selected layers to overlay (sorted by order)
-     * @param epoch    Optional epoch for hex grid filtering (null = use first found)
+     * @param epoches  Epochs the chunk is rendered for, the first one selects the hex grid (empty = use first found)
      * @return Merged ChunkData or empty Optional if no layers
      */
-    public Optional<ChunkData> generateChunk(String worldId, String chunkKey, List<WLayer> layers, Integer epoch) {
+    public Optional<ChunkData> generateChunk(
+            String worldId, String chunkKey, List<WLayer> layers, List<Integer> epoches) {
+        Integer epoch = epoches.isEmpty() ? null : epoches.getFirst();
 
         var world = worldService
                 .getByWorldId(worldId)
@@ -149,7 +151,6 @@ public class WLayerOverlayService {
         result.setA(areaData);
 
         // Save WChunkInfo with block group and layer data
-        List<Integer> epoches = epoch != null ? List.of(epoch) : List.of();
         chunkService.saveChunkInfo(worldId, chunkKey, epoches, blockGroups, blockLayers);
 
         log.debug("Generated chunk {} from {} layers, {} blocks", chunkKey, layers.size(), blockMap.size());

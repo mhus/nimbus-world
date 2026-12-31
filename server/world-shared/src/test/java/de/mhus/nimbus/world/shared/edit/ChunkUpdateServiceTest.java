@@ -84,15 +84,15 @@ class ChunkUpdateServiceTest {
     void rendersAllVersionsBeforeItReplacesTheOldOnes() {
         ChunkData today = new ChunkData();
         ChunkData ruins = new ChunkData();
-        when(overlayService.generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(0)))
+        when(overlayService.generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(List.of(0, 1))))
                 .thenReturn(Optional.of(today));
-        when(overlayService.generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(2)))
+        when(overlayService.generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(List.of(2))))
                 .thenReturn(Optional.of(ruins));
 
         assertThat(service.regenerateChunk(WORLD, CHUNK)).isTrue();
 
         var order = inOrder(overlayService, chunkService);
-        order.verify(overlayService).generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(2));
+        order.verify(overlayService).generateChunk(eq(WORLD), eq(CHUNK), anyList(), eq(List.of(2)));
         order.verify(chunkService)
                 .replaceChunkVersions(
                         any(WorldId.class),

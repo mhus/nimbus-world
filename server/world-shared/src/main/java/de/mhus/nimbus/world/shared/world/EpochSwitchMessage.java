@@ -1,10 +1,22 @@
 package de.mhus.nimbus.world.shared.world;
 
+import de.mhus.nimbus.shared.types.WorldId;
+
 /**
- * Redis message payload for the "epoch.switch" channel.
- * Serialized to {@code {"epoch": <int>}} and consumed by world-life and
- * world-player epoch-switch listeners.
+ * Redis message payload for the "epoch.switch" channel of a world: one of its instances goes to another epoch. The
+ * channel belongs to the world, all of its instances listen to it.
  *
- * @param epoch the new epoch value of the affected world instance
+ * @param epoch      the new epoch
+ * @param instanceId full worldId of the instance, e.g. "ymir:Mist::abc"
  */
-public record EpochSwitchMessage(int epoch) {}
+public record EpochSwitchMessage(int epoch, String instanceId) {
+
+    public static final String CHANNEL = "epoch.switch";
+
+    /** Every instance has its own epoch, the others stay as they are. */
+    public boolean concerns(WorldId worldId) {
+        return worldId != null
+                && instanceId != null
+                && worldId.getFullId().equals(WorldId.unchecked(instanceId).getFullId());
+    }
+}

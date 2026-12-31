@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -133,6 +134,24 @@ class SimulatorServiceTest {
     }
 
     @Test
+    void inAnotherEpochOthersArePresent() {
+        WorldId story = WorldId.unchecked("earth:town::abc");
+        WorldId elsewhere = WorldId.unchecked("earth:town::other");
+        when(multiWorldChunkService.getActiveChunks(story)).thenReturn(Set.of(CHUNK));
+        service.onChunksActivated(story, Set.of(CHUNK));
+        service.onChunksActivated(elsewhere, Set.of(CHUNK));
+        when(entityService.findEnabledByChunks(eq(story), any(), eq(1)))
+                .thenReturn(List.of(animal("fox", 1), animal("wolf", 1)));
+
+        service.handleEpochSwitch("{\"epoch\":1,\"instanceId\":\"earth:town::abc\"}");
+
+        assertThat(service.getSimulationStates(story)).containsOnlyKeys("fox", "wolf");
+        assertThat(service.getSimulationStates(elsewhere)).containsOnlyKeys("deer", "fox");
+        verify(entityStatusPublisher)
+                .publishStatusUpdate(story.getId(), "deer", Map.of(EntityStatusPublisher.GONE, 1), null);
+    }
+
+    @Test
     void letsDeletedEntitiesDisappear() {
         stored.removeFirst();
 
@@ -150,9 +169,12 @@ class SimulatorServiceTest {
         var epochs = ArgumentCaptor.forClass(BiConsumer.class);
         verify(redisMessaging).subscribeToAllWorlds(eq("epoch.switch"), epochs.capture());
 
-        epochs.getValue().accept("world:" + WORLD.getFullBaseId() + ":epoch.switch", "{\"epoch\":3}");
+        epochs.getValue()
+                .accept(
+                        "world:" + WORLD.getFullBaseId() + ":epoch.switch",
+                        "{\"epoch\":3,\"instanceId\":\"earth:town\"}");
 
-        verify(entityService).findEnabledByChunks(any(), any(), eq(3));
+        verify(entityService, atLeastOnce()).findEnabledByChunks(any(), any(), eq(3));
     }
 
     @Test

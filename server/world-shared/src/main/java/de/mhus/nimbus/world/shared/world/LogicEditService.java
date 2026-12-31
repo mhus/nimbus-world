@@ -23,10 +23,18 @@ public class LogicEditService {
     public static final String STATE_UPDATE = "state_update";
     public static final String BLOCK_STATUS = "block_status";
     public static final String APPLY_RULE = "apply_rule";
+    public static final String EPOCH_SWITCH = "epoch_switch";
 
     /** Parameters every effect of a type needs. */
     private static final Map<String, List<String>> REQUIRED_PARAMETERS = Map.of(
-            STATE_UPDATE, List.of(), BLOCK_STATUS, List.of("blockKey", "value"), APPLY_RULE, List.of("ruleName"));
+            STATE_UPDATE,
+            List.of(),
+            BLOCK_STATUS,
+            List.of("blockKey", "value"),
+            APPLY_RULE,
+            List.of("ruleName"),
+            EPOCH_SWITCH,
+            List.of("epoch"));
 
     private static final Pattern NAME = Pattern.compile("[a-zA-Z_]\\w*");
     private static final Pattern BLOCK_KEY = Pattern.compile("-?\\d+,-?\\d+,-?\\d+");
@@ -230,6 +238,9 @@ public class LogicEditService {
         if (BLOCK_STATUS.equals(effect.getType())
                 && !BLOCK_KEY.matcher(parameters.get("blockKey")).matches()) {
             throw new IllegalArgumentException("The blockKey is x,y,z, not " + parameters.get("blockKey"));
+        }
+        if (EPOCH_SWITCH.equals(effect.getType()) && !StringUtils.isNumeric(parameters.get("epoch"))) {
+            throw new IllegalArgumentException("The epoch is a number, not " + parameters.get("epoch"));
         }
     }
 

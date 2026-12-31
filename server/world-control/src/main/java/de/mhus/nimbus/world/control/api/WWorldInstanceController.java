@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.*;
 public class WWorldInstanceController extends BaseEditorController {
 
     private final WWorldInstanceService instanceService;
-    private final WWorldService worldService;
+    private final EpochService epochService;
     private final AccessValidator accessValidator;
 
     // DTOs
@@ -217,27 +217,10 @@ public class WWorldInstanceController extends BaseEditorController {
         }
 
         try {
-            // Find instance to get worldId
-            var instanceOpt = instanceService.findByInstanceId(instanceId);
-            if (instanceOpt.isEmpty()) {
+            if (instanceService.findByInstanceId(instanceId).isEmpty()) {
                 return notFound("Instance not found: " + instanceId);
             }
-
-            // Validate epoch exists in world definition
-            String worldId = instanceOpt.get().getWorldId();
-            var worldOpt = worldService.getByWorldId(worldId);
-            if (worldOpt.isEmpty()) {
-                return bad("World not found: " + worldId);
-            }
-
-            List<WEpochMeta> epoches = worldOpt.get().getEpoches();
-            boolean epochExists = epoches != null && epoches.stream().anyMatch(e -> e.getEpoch() == newEpoch);
-            if (!epochExists) {
-                return bad("Epoch " + newEpoch + " does not exist in world " + worldId);
-            }
-
-            boolean updated = instanceService.switchInstanceEpoch(instanceId, newEpoch);
-            if (!updated) {
+            if (!epochService.switchTo(instanceId, newEpoch)) {
                 return bad("Epoch switch failed for instance: " + instanceId);
             }
 

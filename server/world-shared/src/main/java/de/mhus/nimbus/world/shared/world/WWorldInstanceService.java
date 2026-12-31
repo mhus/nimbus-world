@@ -759,13 +759,15 @@ public class WWorldInstanceService {
             return false;
         }
 
-        String baseWorldId = instanceOpt.get().getWorldId();
+        WWorldInstance instance = instanceOpt.get();
+        String baseWorldId = instance.getWorldId();
         log.info("Epoch switch: instanceId={}, newEpoch={}, baseWorldId={}", instanceId, newEpoch, baseWorldId);
 
         // Publish epoch switch event via Redis (typed DTO instead of hand-built JSON)
         try {
-            String payload = objectMapper.writeValueAsString(new EpochSwitchMessage(newEpoch));
-            redisMessaging.publish(baseWorldId, "epoch.switch", payload);
+            String payload = objectMapper.writeValueAsString(
+                    new EpochSwitchMessage(newEpoch, instance.getWorldWithInstanceId()));
+            redisMessaging.publish(baseWorldId, EpochSwitchMessage.CHANNEL, payload);
         } catch (tools.jackson.core.JacksonException e) {
             log.error("Failed to serialize epoch switch event: instanceId={}, newEpoch={}", instanceId, newEpoch, e);
             return false;

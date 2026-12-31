@@ -12,6 +12,7 @@ import { apiService } from '@/services/ApiService';
 export interface WorldEpoch {
   epoch: number;
   name: string;
+  title?: string;
   description: string;
   parentEpoch?: number | null;
   worldStatus?: string;

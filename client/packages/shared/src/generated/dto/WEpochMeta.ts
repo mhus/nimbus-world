@@ -7,6 +7,7 @@ export interface WEpochMeta {
   epoch: number;
   parentEpoch: number;
   name: string;
+  title: string;
   description: string;
   worldStatus: string;
   splashScreen: string;

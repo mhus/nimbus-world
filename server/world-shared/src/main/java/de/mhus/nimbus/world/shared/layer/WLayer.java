@@ -51,6 +51,13 @@ public class WLayer implements Identifiable, EpochEntity {
     @TypeScript(optional = true)
     private String title;
 
+    /**
+     * Name of the layer this one was detached from to go on separately in later epochs. Names are unique in a world,
+     * this tells that e.g. "flora-1" is the "flora" of its epochs.
+     */
+    @TypeScript(optional = true)
+    private String origin;
+
     @TypeScript(follow = true)
     private LayerType layerType;
 

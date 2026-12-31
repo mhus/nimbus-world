@@ -9,6 +9,7 @@ export interface WLayer {
   worldId: string;
   name: string;
   title?: string;
+  origin?: string;
   layerType: LayerType;
   layerDataId: string;
   allChunks: boolean;
