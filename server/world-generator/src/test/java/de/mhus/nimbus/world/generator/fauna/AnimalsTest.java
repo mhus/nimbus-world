@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.fauna;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
@@ -18,6 +19,7 @@ import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.world.generator.fauna.AnimalPlacementService.Area;
 import de.mhus.nimbus.world.generator.fauna.AnimalPlacementService.HerdInfo;
 import de.mhus.nimbus.world.generator.fauna.AnimalPlacementService.Placement;
+import de.mhus.nimbus.world.generator.fauna.FaunaGeneratorService.Variation;
 import de.mhus.nimbus.world.shared.layer.GroundEditService;
 import de.mhus.nimbus.world.shared.layer.LayerBlock;
 import de.mhus.nimbus.world.shared.layer.LayerChunkData;
@@ -89,6 +91,7 @@ class AnimalsTest {
     private WorldRedisMessagingService messagingService;
 
     private final List<WEntity> entities = new ArrayList<>();
+    private final WHexGrid hex = new WHexGrid();
     private FaunaGeneratorService generator;
     private AnimalPlacementService placement;
     private AnimalCatalogService catalog;
@@ -112,13 +115,17 @@ class AnimalsTest {
         world.setPublicData(info);
         world.setSeaLevel(62);
         lenient().when(worldService.getByWorldId(WORLD)).thenReturn(Optional.of(world));
-        WHexGrid hex = new WHexGrid();
         hex.setPublicData(HexGrid.builder()
                 .position(HexVector2.builder().q(0).r(0).build())
                 .build());
         hex.setParameters(Map.of("gf_fauna", "coast"));
-        lenient().when(hexGridService.findByWorldIdAndPosition(any(), any())).thenReturn(Optional.of(hex));
+        lenient()
+                .when(hexGridService.findByWorldIdAndPositions(any(), any(), anyInt()))
+                .thenReturn(Map.of("0;0", hex));
         lenient().when(layerService.findByWorldIdAndName(WORLD, "ground")).thenReturn(Optional.of(GROUND));
+        lenient()
+                .when(layerService.findByWorldIdAndName(eq(WORLD), eq("ground"), anyInt()))
+                .thenReturn(Optional.of(GROUND));
         lenient().when(groundService.requireGroundLayer(any(), any(), any())).thenReturn(GROUND);
         lenient()
                 .when(layerService.loadTerrainChunk(any(), eq("ground"), anyString()))
@@ -193,10 +200,11 @@ class AnimalsTest {
 
     @Test
     void generatesHerdsThatAreVisibleAndStandNextToEachOther() {
-        assertThat(generator.generateFauna(WORLD, 0, 0, true).created()).isEqualTo(14);
+        assertThat(generator.generateFauna(WORLD, 0, 0, Variation.NONE, true).created())
+                .isEqualTo(14);
         assertThat(entities).isEmpty();
 
-        var result = generator.generateFauna(WORLD, 0, 0, false);
+        var result = generator.generateFauna(WORLD, 0, 0, Variation.NONE, false);
 
         assertThat(result.animals()).isEqualTo(Map.of("deer", 10, "fish_school", 4));
         assertThat(result.removed()).isZero();
@@ -227,7 +235,7 @@ class AnimalsTest {
         store("gp_0_0_deer_abc_placed", "fauna-placed");
         store("gf_0_0_deer_0_foreign", "npc-generator");
 
-        var result = generator.generateFauna(WORLD, 0, 0, false);
+        var result = generator.generateFauna(WORLD, 0, 0, Variation.NONE, false);
 
         assertThat(result.removed()).isEqualTo(1);
         assertThat(entities)
@@ -237,6 +245,41 @@ class AnimalsTest {
                 .doesNotContain("gf_0_0_deer_0_old");
         // Those that are gone have to disappear as well
         verify(messagingService).publish(any(), any(), contains("gf_0_0_deer_0_old"));
+    }
+
+    @Test
+    void laterEpochGetsItsOwnAnimalsAndTheEarlierOneKeepsThem() {
+        generator.generateFauna(WORLD, 0, 0, Variation.NONE, false);
+        List<String> before = entities.stream().map(WEntity::getName).toList();
+
+        var result = generator.generateFauna(WORLD, 0, 0, new Variation(2, null), false);
+
+        assertThat(result.epoches()).containsExactly(2);
+        assertThat(result.removed()).isEqualTo(14);
+        Map<List<Integer>, List<WEntity>> byEpoches =
+                entities.stream().collect(Collectors.groupingBy(WEntity::getEpoches));
+        assertThat(byEpoches).containsOnlyKeys(List.of(0), List.of(2));
+        assertThat(byEpoches.get(List.of(0))).extracting(WEntity::getName).containsExactlyInAnyOrderElementsOf(before);
+        assertThat(byEpoches.get(List.of(2))).hasSize(14);
+        // A herd belongs to one of them only
+        assertThat(byEpoches.get(List.of(2)))
+                .extracting(animal -> AnimalNames.groupOf(animal.getName()))
+                .doesNotContainAnyElementsOf(
+                        before.stream().map(AnimalNames::groupOf).toList());
+
+        // Once they are separate, a new generation replaces only those of the epoch
+        generator.generateFauna(WORLD, 0, 0, new Variation(2, null), false);
+        assertThat(entities).hasSize(28).extracting(WEntity::getName).containsAll(before);
+    }
+
+    @Test
+    void leavesEpochsWithAnotherHexAlone() {
+        hex.setEpoches(List.of(0, 1));
+
+        assertThat(generator.generateFauna(WORLD, 0, 0, Variation.NONE, true).epoches())
+                .containsExactly(0);
+        assertThatThrownBy(() -> generator.generateFauna(WORLD, 0, 0, new Variation(0, "moon"), true))
+                .hasMessageContaining("Unknown fauna: moon");
     }
 
     @Test

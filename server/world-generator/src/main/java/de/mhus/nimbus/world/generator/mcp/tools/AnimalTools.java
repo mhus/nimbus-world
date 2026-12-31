@@ -100,14 +100,21 @@ public class AnimalTools implements McpToolBean {
     @Tool(
             name = "animals_generate",
             description =
-                    "Generate the animals of the biome of a hex again. Uses the parameter gf_fauna of the hex, see get_hexgrid. Replaces the generated animals of this hex, those that were placed on purpose stay. The preview shows how many there would be, numbers and places are random each time. Can not be undone."
+                    "Generate the animals of the biome of a hex again. Uses the parameter gf_fauna of the hex, see get_hexgrid. Replaces the generated animals of this hex, those that were placed on purpose stay. The preview shows how many there would be, numbers and places are random each time. For another epoch than the first pass it: the new animals count for this epoch and the later ones that have the same ground and hex, the earlier ones keep theirs. 'epoches' of the result tells which. Can not be undone."
                             + NO_DRAFT)
     public FaunaGeneratorService.FaunaResult generate(
             @ToolParam(description = WORLD_ID) String worldId,
             @ToolParam(description = "Hex q") int q,
             @ToolParam(description = "Hex r") int r,
+            @ToolParam(
+                            description = "First epoch that gets the new animals, default the first one of the ground",
+                            required = false)
+                    Integer epoch,
+            @ToolParam(description = "Type of the fauna instead of gf_fauna, see animals_list", required = false)
+                    String fauna,
             @ToolParam(description = PREVIEW, required = false) Boolean preview) {
-        return generatorService.generateFauna(world(worldId), q, r, Boolean.TRUE.equals(preview));
+        return generatorService.generateFauna(
+                world(worldId), q, r, new FaunaGeneratorService.Variation(epoch, fauna), Boolean.TRUE.equals(preview));
     }
 
     private String world(String worldId) {

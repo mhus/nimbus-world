@@ -4,6 +4,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.EntityChangePublisher;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityService;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.stream.Stream;
@@ -49,9 +50,25 @@ class AnimalStore {
                 .toList();
     }
 
-    /** Replace generated animals by new ones. */
-    void replace(String worldId, List<WEntity> before, List<WEntity> animals) {
-        entityService.deleteAll(before);
+    /** Replace generated animals by new ones in some epochs. Those that are in other epochs as well stay there. */
+    void replace(String worldId, List<WEntity> before, List<WEntity> animals, Collection<Integer> epoches) {
+        List<WEntity> gone = new ArrayList<>();
+        List<WEntity> staying = new ArrayList<>();
+        for (WEntity animal : before) {
+            List<Integer> others = animal.getEpoches() == null
+                    ? List.of()
+                    : animal.getEpoches().stream()
+                            .filter(epoch -> !epoches.contains(epoch))
+                            .toList();
+            if (others.isEmpty()) {
+                gone.add(animal);
+            } else {
+                animal.setEpoches(new ArrayList<>(others));
+                staying.add(animal);
+            }
+        }
+        entityService.deleteAll(gone);
+        entityService.saveAll(staying);
         animals.forEach(animal -> animal.setSource(GENERATED));
         entityService.saveAll(animals);
         publish(worldId, Stream.concat(before.stream(), animals.stream()));

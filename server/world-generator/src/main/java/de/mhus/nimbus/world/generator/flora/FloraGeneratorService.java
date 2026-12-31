@@ -114,9 +114,7 @@ public class FloraGeneratorService {
         WWorld world = worldService
                 .getByWorldId(worldId)
                 .orElseThrow(() -> new ModelBuilderException("World not found: " + worldId));
-        WHexGrid hexGrid = hexGridService
-                .findByWorldIdAndPosition(
-                        worldId, HexVector2.builder().q(hexQ).r(hexR).build())
+        WHexGrid hexGrid = findHex(worldId, HexVector2.builder().q(hexQ).r(hexR).build(), variation.epoch())
                 .orElseThrow(() -> new ModelBuilderException("HexGrid not found: " + hexQ + ";" + hexR));
         WLayer floraLayer = findLayer(worldId, FLORA_LAYER_NAME, variation.epoch())
                 .orElseThrow(() -> new ModelBuilderException("Flora layer not found for world: " + worldId));
@@ -156,6 +154,14 @@ public class FloraGeneratorService {
                 changes.result().blocks(),
                 changes.result().chunks(),
                 changes.conflict());
+    }
+
+    private Optional<WHexGrid> findHex(String worldId, HexVector2 position, Integer epoch) {
+        return epoch == null
+                ? hexGridService.findByWorldIdAndPosition(worldId, position)
+                : Optional.ofNullable(hexGridService
+                        .findByWorldIdAndPositions(worldId, List.of(position), epoch)
+                        .get(TypeUtil.toStringHexCoord(position)));
     }
 
     private Optional<WLayer> findLayer(String worldId, String name, Integer epoch) {

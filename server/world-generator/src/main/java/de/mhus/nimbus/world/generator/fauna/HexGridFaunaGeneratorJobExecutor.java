@@ -7,6 +7,7 @@ import java.util.HashMap;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 /**
@@ -17,6 +18,10 @@ import org.springframework.stereotype.Component;
  * Required parameters:
  * - hexQ: Hex axial coordinate Q
  * - hexR: Hex axial coordinate R
+ *
+ * Optional parameters:
+ * - epoch: First epoch that gets the animals, default the first one of the ground
+ * - fauna: Type of the fauna instead of gf_fauna
  *
  * Output:
  * - success: hexQ, hexR, entityCount
@@ -49,10 +54,15 @@ public class HexGridFaunaGeneratorJobExecutor implements JobExecutor {
             int hexQ = Integer.parseInt(hexQStr);
             int hexR = Integer.parseInt(hexRStr);
 
+            String epoch = job.getParameters().get("epoch");
+            FaunaGeneratorService.Variation variation = new FaunaGeneratorService.Variation(
+                    StringUtils.isBlank(epoch) ? null : Integer.valueOf(epoch.trim()),
+                    job.getParameters().get("fauna"));
+
             log.info("Generating fauna for hex {},{} in world {}", hexQ, hexR, job.getWorldId());
 
             int entityCount = faunaGeneratorService
-                    .generateFauna(job.getWorldId(), hexQ, hexR, false)
+                    .generateFauna(job.getWorldId(), hexQ, hexR, variation, false)
                     .created();
 
             log.info("Fauna generation complete for hex {},{}: {} entities created", hexQ, hexR, entityCount);

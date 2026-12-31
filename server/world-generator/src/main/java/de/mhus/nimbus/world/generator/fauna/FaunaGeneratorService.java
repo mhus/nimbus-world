@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.fauna;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.Vector2Int;
+import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.generator.modelbuilder.ConditionEvaluator;
 import de.mhus.nimbus.world.shared.layer.GroundHeights;
 import de.mhus.nimbus.world.shared.layer.WLayer;
@@ -13,12 +14,15 @@ import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
@@ -44,46 +48,115 @@ public class FaunaGeneratorService {
     private final AnimalStore store;
 
     /**
-     * @param fauna   type of fauna of the hex, null if it has none
-     * @param animals number of animals by name
-     * @param removed animals of this hex that were generated before
+     * @param fauna    type of fauna of the hex, null if it has none
+     * @param epoches  epochs that get the new animals
+     * @param animals  number of animals by name
+     * @param removed  animals of this hex that were generated before and are in none of these epochs any more
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record FaunaResult(boolean preview, String fauna, Map<String, Integer> animals, int created, int removed) {}
+    public record FaunaResult(
+            boolean preview,
+            String fauna,
+            List<Integer> epoches,
+            Map<String, Integer> animals,
+            int created,
+            int removed) {}
 
-    /** Generate the animals of a hex and replace those that were generated before. Placed ones stay. */
-    public FaunaResult generateFauna(String worldId, int hexQ, int hexR, boolean preview) {
+    /**
+     * What differs from the parameters of the hex.
+     *
+     * @param epoch first epoch that gets new animals, null for the first one of the original ground
+     * @param fauna type of the fauna instead of gf_fauna
+     */
+    public record Variation(Integer epoch, String fauna) {
+
+        public static final Variation NONE = new Variation(null, null);
+    }
+
+    /**
+     * Generate the animals of a hex and replace those that were generated before. Placed ones stay. It counts for the
+     * epoch and the later ones, as long as they have the same ground and the same hex. The animals of the others stay.
+     */
+    public FaunaResult generateFauna(String worldId, int hexQ, int hexR, Variation variation, boolean preview) {
         WWorld world = worldService
                 .getByWorldId(worldId)
                 .orElseThrow(() -> new IllegalArgumentException("World not found: " + worldId));
+        WLayer ground = findGround(worldId, variation.epoch());
+        int epoch = variation.epoch() == null ? Collections.min(ground.getEpoches()) : variation.epoch();
+        HexVector2 position = HexVector2.builder().q(hexQ).r(hexR).build();
         WHexGrid hexGrid = hexGridService
-                .findByWorldIdAndPosition(
-                        worldId, HexVector2.builder().q(hexQ).r(hexR).build())
-                .orElseThrow(() -> new IllegalArgumentException("HexGrid not found: " + hexQ + ";" + hexR));
-        String faunaType = hexGrid.getParameters().get("gf_fauna");
+                .findByWorldIdAndPositions(worldId, List.of(position), epoch)
+                .get(TypeUtil.toStringHexCoord(position));
+        if (hexGrid == null) {
+            throw new IllegalArgumentException("HexGrid not found: " + hexQ + ";" + hexR + " in epoch " + epoch);
+        }
+        List<Integer> epoches = ground.getEpoches().stream()
+                .filter(number -> number >= epoch && hexGrid.existsInEpoch(number))
+                .sorted()
+                .toList();
+        String faunaType =
+                Strings.isBlank(variation.fauna()) ? hexGrid.getParameters().get("gf_fauna") : variation.fauna();
         FaunaTypeDefinition fauna = Strings.isBlank(faunaType)
                 ? null
                 : catalogService.findFauna(worldId, faunaType).orElse(null);
+        if (fauna == null && !Strings.isBlank(variation.fauna())) {
+            throw new IllegalArgumentException("Unknown fauna: " + faunaType + ", see animals_list");
+        }
         if (fauna == null || fauna.getAnimals() == null || fauna.getAnimals().isEmpty()) {
             log.info("Fauna type '{}' has no animals for hex {},{}", faunaType, hexQ, hexR);
-            return new FaunaResult(preview, null, Map.of(), 0, 0);
+            return new FaunaResult(preview, null, epoches, Map.of(), 0, 0);
         }
 
-        List<WEntity> animals = populate(world, hexGrid, fauna, hexQ, hexR);
-        List<WEntity> before = store.findGenerated(worldId, hexQ, hexR);
+        List<WEntity> generated = store.findGenerated(worldId, hexQ, hexR);
+        List<WEntity> before =
+                generated.stream().filter(animal -> isInOneOf(animal, epoches)).toList();
+        // Herds of other epochs keep their names, otherwise both would be moved and removed together
+        Set<String> takenGroups = generated.stream()
+                .filter(animal -> hasOtherEpoch(animal, epoches))
+                .map(animal -> AnimalNames.groupOf(animal.getName()))
+                .collect(Collectors.toSet());
+        List<WEntity> animals = populate(world, hexGrid, fauna, ground, epoches, takenGroups, hexQ, hexR);
         if (!preview) {
-            store.replace(worldId, before, animals);
-            log.info("Generated fauna for hex {},{}: {} entities", hexQ, hexR, animals.size());
+            store.replace(worldId, before, animals, epoches);
+            log.info("Generated fauna for hex {},{} epochs {}: {} entities", hexQ, hexR, epoches, animals.size());
         }
         Map<String, Integer> counts = new TreeMap<>();
         animals.forEach(animal -> counts.merge(AnimalNames.animalOf(animal.getName()), 1, Integer::sum));
-        return new FaunaResult(preview, faunaType, counts, animals.size(), before.size());
+        return new FaunaResult(preview, faunaType, epoches, counts, animals.size(), before.size());
     }
 
-    private List<WEntity> populate(WWorld world, WHexGrid hexGrid, FaunaTypeDefinition fauna, int hexQ, int hexR) {
-        WLayer ground = layerService
-                .findByWorldIdAndName(world.getWorldId(), GROUND_LAYER_NAME)
-                .orElse(null);
+    private WLayer findGround(String worldId, Integer epoch) {
+        WLayer ground = (epoch == null
+                        ? layerService.findByWorldIdAndName(worldId, GROUND_LAYER_NAME)
+                        : layerService.findByWorldIdAndName(worldId, GROUND_LAYER_NAME, epoch))
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "World " + worldId + " has no ground" + (epoch == null ? "" : " in epoch " + epoch)));
+        if (ground.getEpoches() == null || ground.getEpoches().isEmpty()) {
+            throw new IllegalArgumentException("Layer " + ground.getName() + " has no epochs");
+        }
+        return ground;
+    }
+
+    /** An animal without epochs is seen by nobody, so it is replaced as well. */
+    private static boolean isInOneOf(WEntity animal, List<Integer> epoches) {
+        return animal.getEpoches() == null
+                || animal.getEpoches().isEmpty()
+                || animal.getEpoches().stream().anyMatch(epoches::contains);
+    }
+
+    private static boolean hasOtherEpoch(WEntity animal, List<Integer> epoches) {
+        return animal.getEpoches() != null && !epoches.containsAll(animal.getEpoches());
+    }
+
+    private List<WEntity> populate(
+            WWorld world,
+            WHexGrid hexGrid,
+            FaunaTypeDefinition fauna,
+            WLayer ground,
+            List<Integer> epoches,
+            Set<String> takenGroups,
+            int hexQ,
+            int hexR) {
         Integer seaLevel = world.getSeaLevel();
         Random random = new Random();
         GroundHeights heights = new GroundHeights(layerService, world, ground);
@@ -114,16 +187,20 @@ public class FaunaGeneratorService {
             if (candidates.isEmpty() || groups <= 0) {
                 continue;
             }
+            int number = 0;
             for (int index = 0; index < groups; index++) {
+                while (takenGroups.contains(AnimalNames.generatedGroup(hexQ, hexR, animal.getName(), number))) {
+                    number++;
+                }
                 int size = amount / groups + (index < amount % groups ? 1 : 0);
                 AnimalPlace middle = candidates.get(random.nextInt(candidates.size()));
                 animals.addAll(animalFactory.create(
                         world,
                         new AnimalFactory.Herd(
-                                animal, size, AnimalNames.generatedGroup(hexQ, hexR, animal.getName(), index), null),
+                                animal, size, AnimalNames.generatedGroup(hexQ, hexR, animal.getName(), number++), null),
                         middle,
                         heights,
-                        ground == null ? List.of(0) : ground.getEpoches(),
+                        epoches,
                         random));
             }
         }
