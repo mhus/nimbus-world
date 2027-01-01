@@ -48,16 +48,21 @@
     </main>
 
     <!-- Map Content -->
-    <main v-else class="flex-1 flex flex-col items-center justify-center gap-4 p-4">
+    <main v-else class="flex-1 min-h-0 flex flex-col sm:flex-row gap-4 p-4">
       <!-- Quests, the places of the active one are marked -->
-      <div v-if="quests.length > 0" class="flex flex-wrap justify-center gap-2" role="radiogroup" aria-label="Active quest">
+      <div
+        v-if="quests.length > 0"
+        class="map-height sm:w-64 shrink-0 flex flex-col gap-2 overflow-y-auto"
+        role="radiogroup"
+        aria-label="Active quest"
+      >
         <button
           v-for="quest in quests"
           :key="quest.name"
           type="button"
           role="radio"
           :aria-checked="quest.active"
-          class="max-w-xs px-3 py-2 rounded border text-left transition-colors"
+          class="w-full shrink-0 px-3 py-2 rounded border text-left transition-colors"
           :class="quest.active
             ? 'border-amber-500 bg-amber-900/40'
             : 'border-gray-700 bg-gray-800 text-gray-400 hover:bg-gray-700'"
@@ -68,95 +73,97 @@
         </button>
       </div>
 
-      <div class="relative inline-block">
-        <!-- Map image container -->
-        <div class="relative">
-          <img
-            v-if="mapImageUrl && !mapImageMissing"
-            :src="mapImageUrl"
-            alt="Map"
-            class="max-w-full max-h-[80vh] cursor-crosshair"
-            title="Click to set your marker"
-            @click="setMarker"
-            @error="mapImageMissing = true"
-            @load="onMapImageLoad"
-          />
-          <div v-else class="w-[70vh] max-w-full h-[60vh] flex items-center justify-center text-gray-500">
-            There is no map of this area
-          </div>
-          <!-- Player position overlay (only on home hex) -->
-          <div
-            v-if="isHome && playerPosition"
-            class="absolute pointer-events-none"
-            :style="playerOverlayStyle"
-          >
-            <!-- Crosshair -->
-            <div class="relative w-6 h-6">
-              <div class="absolute left-1/2 top-0 w-0.5 h-full bg-red-500 -translate-x-1/2"></div>
-              <div class="absolute top-1/2 left-0 h-0.5 w-full bg-red-500 -translate-y-1/2"></div>
-              <div class="absolute left-1/2 top-1/2 w-2 h-2 bg-red-500 rounded-full -translate-x-1/2 -translate-y-1/2"></div>
+      <div class="flex-1 min-w-0 flex items-center justify-center">
+        <div class="relative inline-block">
+          <!-- Map image container -->
+          <div class="relative">
+            <img
+              v-if="mapImageUrl && !mapImageMissing"
+              :src="mapImageUrl"
+              alt="Map"
+              class="map-height max-w-full cursor-crosshair"
+              title="Click to set your marker"
+              @click="setMarker"
+              @error="mapImageMissing = true"
+              @load="onMapImageLoad"
+            />
+            <div v-else class="w-[70vh] max-w-full h-[60vh] flex items-center justify-center text-gray-500">
+              There is no map of this area
             </div>
+            <!-- Player position overlay (only on home hex) -->
+            <div
+              v-if="isHome && playerPosition"
+              class="absolute pointer-events-none"
+              :style="playerOverlayStyle"
+            >
+              <!-- Crosshair -->
+              <div class="relative w-6 h-6">
+                <div class="absolute left-1/2 top-0 w-0.5 h-full bg-red-500 -translate-x-1/2"></div>
+                <div class="absolute top-1/2 left-0 h-0.5 w-full bg-red-500 -translate-y-1/2"></div>
+                <div class="absolute left-1/2 top-1/2 w-2 h-2 bg-red-500 rounded-full -translate-x-1/2 -translate-y-1/2"></div>
+              </div>
+            </div>
+            <!-- Markers, the player can only remove the own ones -->
+            <button
+              v-for="marker in visibleMarkers"
+              :key="marker.id"
+              type="button"
+              class="map-marker"
+              :class="{ 'cursor-help': marker.group !== CUSTOM_GROUP }"
+              :style="{ ...positionStyle(marker.x, marker.z), color: marker.color }"
+              :title="marker.group === CUSTOM_GROUP ? 'Remove your marker' : i18n(marker.title)"
+              @click="removeMarker(marker)"
+            >{{ marker.label }}</button>
           </div>
-          <!-- Markers, the player can only remove the own ones -->
+
+          <!-- Navigation buttons -->
+          <!-- NW -->
           <button
-            v-for="marker in visibleMarkers"
-            :key="marker.id"
-            type="button"
-            class="map-marker"
-            :class="{ 'cursor-help': marker.group !== CUSTOM_GROUP }"
-            :style="{ ...positionStyle(marker.x, marker.z), color: marker.color }"
-            :title="marker.group === CUSTOM_GROUP ? 'Remove your marker' : i18n(marker.title)"
-            @click="removeMarker(marker)"
-          >{{ marker.label }}</button>
-        </div>
+            v-if="neighborByEdge('NW')?.canNavigate"
+            class="absolute nav-btn nav-nw"
+            :title="neighborByEdge('NW')?.title || 'NW'"
+            @click="navigateTo(neighborByEdge('NW')!)"
+          >NW</button>
+          <!-- NE -->
+          <button
+            v-if="neighborByEdge('NE')?.canNavigate"
+            class="absolute nav-btn nav-ne"
+            :title="neighborByEdge('NE')?.title || 'NE'"
+            @click="navigateTo(neighborByEdge('NE')!)"
+          >NE</button>
+          <!-- W -->
+          <button
+            v-if="neighborByEdge('W')?.canNavigate"
+            class="absolute nav-btn nav-w"
+            :title="neighborByEdge('W')?.title || 'W'"
+            @click="navigateTo(neighborByEdge('W')!)"
+          >W</button>
+          <!-- E -->
+          <button
+            v-if="neighborByEdge('E')?.canNavigate"
+            class="absolute nav-btn nav-e"
+            :title="neighborByEdge('E')?.title || 'E'"
+            @click="navigateTo(neighborByEdge('E')!)"
+          >E</button>
+          <!-- SW -->
+          <button
+            v-if="neighborByEdge('SW')?.canNavigate"
+            class="absolute nav-btn nav-sw"
+            :title="neighborByEdge('SW')?.title || 'SW'"
+            @click="navigateTo(neighborByEdge('SW')!)"
+          >SW</button>
+          <!-- SE -->
+          <button
+            v-if="neighborByEdge('SE')?.canNavigate"
+            class="absolute nav-btn nav-se"
+            :title="neighborByEdge('SE')?.title || 'SE'"
+            @click="navigateTo(neighborByEdge('SE')!)"
+          >SE</button>
 
-        <!-- Navigation buttons -->
-        <!-- NW -->
-        <button
-          v-if="neighborByEdge('NW')?.canNavigate"
-          class="absolute nav-btn nav-nw"
-          :title="neighborByEdge('NW')?.title || 'NW'"
-          @click="navigateTo(neighborByEdge('NW')!)"
-        >NW</button>
-        <!-- NE -->
-        <button
-          v-if="neighborByEdge('NE')?.canNavigate"
-          class="absolute nav-btn nav-ne"
-          :title="neighborByEdge('NE')?.title || 'NE'"
-          @click="navigateTo(neighborByEdge('NE')!)"
-        >NE</button>
-        <!-- W -->
-        <button
-          v-if="neighborByEdge('W')?.canNavigate"
-          class="absolute nav-btn nav-w"
-          :title="neighborByEdge('W')?.title || 'W'"
-          @click="navigateTo(neighborByEdge('W')!)"
-        >W</button>
-        <!-- E -->
-        <button
-          v-if="neighborByEdge('E')?.canNavigate"
-          class="absolute nav-btn nav-e"
-          :title="neighborByEdge('E')?.title || 'E'"
-          @click="navigateTo(neighborByEdge('E')!)"
-        >E</button>
-        <!-- SW -->
-        <button
-          v-if="neighborByEdge('SW')?.canNavigate"
-          class="absolute nav-btn nav-sw"
-          :title="neighborByEdge('SW')?.title || 'SW'"
-          @click="navigateTo(neighborByEdge('SW')!)"
-        >SW</button>
-        <!-- SE -->
-        <button
-          v-if="neighborByEdge('SE')?.canNavigate"
-          class="absolute nav-btn nav-se"
-          :title="neighborByEdge('SE')?.title || 'SE'"
-          @click="navigateTo(neighborByEdge('SE')!)"
-        >SE</button>
-
-        <!-- Hex coordinates display -->
-        <div class="absolute bottom-2 left-2 bg-black/60 text-gray-300 text-xs px-2 py-1 rounded">
-          {{ currentQ }}, {{ currentR }}
+          <!-- Hex coordinates display -->
+          <div class="absolute bottom-2 left-2 bg-black/60 text-gray-300 text-xs px-2 py-1 rounded">
+            {{ currentQ }}, {{ currentR }}
+          </div>
         </div>
       </div>
     </main>
@@ -432,6 +439,11 @@ onUnmounted(() => window.removeEventListener('focus', refresh));
 .nav-btn {
   @apply px-3 py-1.5 rounded bg-amber-700/80 hover:bg-amber-600 text-white text-xs font-bold
          transition-colors shadow-lg border border-amber-500/50 backdrop-blur-sm;
+}
+
+/* What is left below the header, the panel must not scroll */
+.map-height {
+  max-height: calc(100vh - 7rem);
 }
 
 .map-marker {
