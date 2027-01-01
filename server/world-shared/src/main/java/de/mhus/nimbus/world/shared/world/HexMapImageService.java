@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Images of the map, one asset per hex and epoch. An epoch without an own image shows the one of the epoch it descends
- * from.
+ * from. Assets of a zone belong to its main world, so the maps of a zone have their own folder there.
  */
 @Service
 @RequiredArgsConstructor
@@ -30,7 +30,7 @@ public class HexMapImageService {
 
     /** What players in this epoch see. Old images of the flats are used as long as there is no map. */
     public Optional<HexMapImage> find(WorldId worldId, HexVector2 position, int epoch) {
-        return Stream.concat(epochPaths(worldId, position, epoch), Stream.of(folderOf(position) + "level.png"))
+        return Stream.concat(epochPaths(worldId, position, epoch), Stream.of(folderOf(worldId, position) + "level.png"))
                 .map(path -> findImage(worldId, path))
                 .flatMap(Optional::stream)
                 .findFirst();
@@ -38,17 +38,17 @@ public class HexMapImageService {
 
     /** Only the map that was generated for this epoch. */
     public Optional<HexMapImage> findGenerated(WorldId worldId, HexVector2 position, int epoch) {
-        return findImage(worldId, pathOf(position, epoch));
+        return findImage(worldId, pathOf(worldId, position, epoch));
     }
 
     /** Replaces the map of this epoch. */
     public HexMapImage save(WorldId worldId, HexVector2 position, int epoch, byte[] png) {
-        String path = pathOf(position, epoch);
+        String path = pathOf(worldId, position, epoch);
         ByteArrayInputStream content = new ByteArrayInputStream(png);
         SAsset saved = assetService
                 .findByPath(worldId, path)
                 .map(existing -> assetService.updateContent(existing, content))
-                .orElseGet(() -> assetService.saveAsset(worldId.toBaseWorldId(), path, content, CREATOR, null));
+                .orElseGet(() -> assetService.saveAsset(worldId.toMainWorld(), path, content, CREATOR, null));
         return toImage(path, saved);
     }
 
@@ -58,7 +58,8 @@ public class HexMapImageService {
                         worldService.getEpochOrder(worldId.getId(), epoch).stream()
                                 .map(WEpochMeta::getEpoch))
                 .distinct()
-                .flatMap(current -> Stream.of(pathOf(position, current), folderOf(position) + current + "_level.png"));
+                .flatMap(current -> Stream.of(
+                        pathOf(worldId, position, current), folderOf(worldId, position) + current + "_level.png"));
     }
 
     private Optional<HexMapImage> findImage(WorldId worldId, String path) {
@@ -69,11 +70,12 @@ public class HexMapImageService {
         return new HexMapImage(path, asset.getUpdatedAt() == null ? asset.getCreatedAt() : asset.getUpdatedAt());
     }
 
-    private static String pathOf(HexVector2 position, int epoch) {
-        return folderOf(position) + epoch + ".png";
+    private static String pathOf(WorldId worldId, HexVector2 position, int epoch) {
+        return folderOf(worldId, position) + epoch + ".png";
     }
 
-    private static String folderOf(HexVector2 position) {
-        return "w:map/" + position.getQ() + "_" + position.getR() + "/";
+    private static String folderOf(WorldId worldId, HexVector2 position) {
+        return (worldId.isZone() ? "w:map/zones/" + worldId.getZone() + "/" : "w:map/") + position.getQ() + "_"
+                + position.getR() + "/";
     }
 }

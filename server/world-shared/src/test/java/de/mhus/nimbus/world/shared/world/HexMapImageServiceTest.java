@@ -90,6 +90,25 @@ class HexMapImageServiceTest {
         assertThat(service.save(WORLD, HEX, 0, new byte[] {1})).isEqualTo(new HexMapImage("w:map/-9_1/0.png", CREATED));
     }
 
+    @Test
+    void aZoneDoesNotShowTheMapOfTheMainWorld() {
+        WorldId zone = WorldId.unchecked("earth:town:cellar:i-1");
+        SAsset mainMap = store("w:map/-9_1/0.png");
+        lenient().when(assetService.findByPath(zone, "w:map/-9_1/0.png")).thenReturn(Optional.of(mainMap));
+
+        assertThat(service.find(zone, HEX, 0)).isEmpty();
+    }
+
+    @Test
+    void theMapOfAZoneIsStoredInItsOwnFolderOfTheMainWorld() {
+        String path = "w:map/zones/cellar/-9_1/0.png";
+        when(assetService.saveAsset(eq(WORLD), eq(path), any(), anyString(), any()))
+                .thenReturn(SAsset.builder().createdAt(CREATED).build());
+
+        assertThat(service.save(WorldId.unchecked("earth:town:cellar"), HEX, 0, new byte[] {1}))
+                .isEqualTo(new HexMapImage(path, CREATED));
+    }
+
     private SAsset store(String path) {
         SAsset asset =
                 SAsset.builder().path(path).enabled(true).createdAt(CREATED).build();
