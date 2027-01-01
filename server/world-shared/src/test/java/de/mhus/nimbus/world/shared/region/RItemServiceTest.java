@@ -37,6 +37,13 @@ class RItemServiceTest {
     }
 
     @Test
+    void theCollectionOfARegionBelongsToTheRegion() {
+        assertThat(RItemService.regionOf(WorldId.unchecked("ymir:Rabenbucht::i-1")))
+                .isEqualTo("ymir");
+        assertThat(RItemService.regionOf(WorldId.unchecked("@region:ymir"))).isEqualTo("ymir");
+    }
+
+    @Test
     void aNewItemTakesTheValuesOfItsTemplate() {
         when(templates.findByItemId(WORLD, "sword"))
                 .thenReturn(Optional.of(WItem.builder()

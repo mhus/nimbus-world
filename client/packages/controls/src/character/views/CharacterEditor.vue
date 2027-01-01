@@ -740,21 +740,33 @@
             </button>
           </div>
 
+          <p class="text-sm text-base-content/70 mb-2">
+            Weapons, armor, tools and everything that can be worn are unique: each piece gets its own ID and condition when
+            the character is saved. Removed unique items are deleted.
+          </p>
+
           <!-- Existing Items -->
           <div v-if="backpackItems && Object.keys(backpackItems).length > 0" class="overflow-x-auto">
             <table class="table table-zebra">
               <thead>
                 <tr>
-                  <th>Item ID</th>
-                  <th>Count</th>
+                  <th>Item</th>
+                  <th>Count / Condition</th>
                   <th>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 <tr v-for="(count, itemId) in backpackItems" :key="itemId">
-                  <td class="font-mono">{{ itemId }}</td>
                   <td>
+                    <div v-if="itemDetails[itemId]">{{ itemDetails[itemId].title }}</div>
+                    <div class="font-mono text-xs opacity-70">{{ itemId }}</div>
+                  </td>
+                  <td>
+                    <span v-if="isUniqueItemId(itemId)" class="badge badge-secondary">
+                      unique, {{ conditionPercent(itemDetails[itemId]?.condition ?? 1) }} %
+                    </span>
                     <input
+                      v-else
                       type="number"
                       :value="count"
                       @input="handleItemCountChange(itemId, $event)"
@@ -808,10 +820,12 @@
                       <input
                         v-model="wearingItems[slot]"
                         type="text"
+                        :readonly="isUniqueItemId(wearingItems[slot] ?? '')"
                         :placeholder="`Item ID for ${formatSlotName(slot).toLowerCase()}`"
                         class="input input-bordered input-sm flex-1"
                       />
                       <button
+                        v-if="!isUniqueItemId(wearingItems[slot] ?? '')"
                         type="button"
                         class="btn btn-sm btn-square btn-outline"
                         @click="openItemSelectorForSlot(slot)"
@@ -822,15 +836,21 @@
                         </svg>
                       </button>
                     </div>
+                    <div v-if="itemDetails[wearingItems[slot] ?? '']" class="text-xs opacity-70 mt-1">
+                      {{ itemDetails[wearingItems[slot]!].title }}
+                      <span v-if="itemDetails[wearingItems[slot]!].condition !== undefined">
+                        ({{ conditionPercent(itemDetails[wearingItems[slot]!].condition!) }} %)
+                      </span>
+                    </div>
                   </td>
                   <td>
                     <button
                       v-if="wearingItems[slot]"
                       type="button"
                       class="btn btn-sm btn-ghost"
-                      @click="wearingItems[slot] = ''"
+                      @click="handleTakeOff(slot)"
                     >
-                      Clear
+                      {{ isUniqueItemId(wearingItems[slot] ?? '') ? 'Into backpack' : 'Clear' }}
                     </button>
                   </td>
                 </tr>
@@ -873,8 +893,10 @@
 import { ref, computed, onMounted } from 'vue';
 import { DEFAULT_STATE_VALUES, WEARABLE_SLOT } from '@nimbus/shared';
 import { useRegion } from '@/composables/useRegion';
-import { characterService, type RCharacter, type PlayerInfo } from '../services/CharacterService';
+import { characterService, type CharacterDetails, type RCharacter, type PlayerInfo } from '../services/CharacterService';
 import type { PlayerBackpack } from '@nimbus/shared';
+import { conditionPercent, isUniqueItemId } from '@/types/PlayerItem';
+import type { PlayerItem } from '@/types/PlayerItem';
 import { userService, type RUser } from '../../user/services/UserService';
 import EntityModelSelectorDialog from '@components/EntityModelSelectorDialog.vue';
 import ItemSelectorDialog from '@components/ItemSelectorDialog.vue';
@@ -965,6 +987,23 @@ const newItemCount = ref(1);
 const wearableSlots = Object.keys(WEARABLE_SLOT).filter(k => isNaN(Number(k))) as WearableSlot[];
 type WearableSlot = keyof typeof WEARABLE_SLOT;
 const wearingItems = ref<Record<string, string>>({});
+/** Details by item id of everything the character carries, known for saved items only */
+const itemDetails = ref<Record<string, PlayerItem>>({});
+
+const showItems = (character: CharacterDetails) => {
+  backpackItems.value = { ...(character.backpack?.itemIds ?? {}) };
+  wearingItems.value = { ...(character.backpack?.wearingItemIds ?? {}) };
+  itemDetails.value = Object.fromEntries((character.items ?? []).map(item => [item.itemId, item]));
+};
+
+/** A unique item stays with the character, it goes back into the backpack */
+const handleTakeOff = (slot: string) => {
+  const itemId = wearingItems.value[slot];
+  if (itemId && isUniqueItemId(itemId)) {
+    backpackItems.value = { ...backpackItems.value, [itemId]: 1 };
+  }
+  wearingItems.value[slot] = '';
+};
 
 const formatSlotName = (slot: string): string => {
   return slot
@@ -1026,11 +1065,20 @@ const loadCharacter = () => {
   // Initialize movement state values
   stateValues.value = characterData.value.publicData?.stateValues || {} as any;
 
-  // Initialize backpack items
-  backpackItems.value = characterData.value.backpack?.itemIds || {};
+  showItems(characterData.value);
+  loadItemDetails(characterData.value);
+};
 
-  // Initialize wearing items
-  wearingItems.value = { ...(characterData.value.backpack?.wearingItemIds ?? {}) };
+/** The list of characters has no details of their items */
+const loadItemDetails = async (character: RCharacter) => {
+  try {
+    showItems(
+      await characterService.getCharacter(character.regionId, character.id, character.userId, character.name)
+    );
+  } catch (e) {
+    console.error('[CharacterEditor] Failed to load items:', e);
+    error.value = 'Failed to load the items of the character';
+  }
 };
 
 const handleSave = async () => {
@@ -1094,6 +1142,8 @@ const handleSave = async () => {
       successMessage.value = 'Character updated successfully';
       // Update local character with response
       characterData.value = updatedChar;
+      // new unique items have got their ids
+      showItems(updatedChar);
     }
 
     setTimeout(() => {

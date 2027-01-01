@@ -320,7 +320,8 @@ export class ItemRenderer extends BlockRenderer {
     if (itemBlockRef.title) {
       labelText = itemBlockRef.title;
     }
-    if (itemBlockRef.amount && itemBlockRef.amount > 1) {
+    // stacks always show their number, unique items have none
+    if (itemBlockRef.amount) {
       labelText += labelText ? ` (${itemBlockRef.amount})` : `${itemBlockRef.amount}`;
     }
 

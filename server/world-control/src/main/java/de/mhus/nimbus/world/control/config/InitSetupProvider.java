@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.control.config;
 import de.mhus.nimbus.generated.network.ClientType;
 import de.mhus.nimbus.shared.types.PlayerData;
 import de.mhus.nimbus.shared.types.PlayerId;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.region.RRegion;
 import de.mhus.nimbus.world.shared.region.RRegionService;
@@ -41,6 +42,7 @@ public class InitSetupProvider {
     private final ObjectMapper objectMapper;
     private final RUserService userService;
     private final RCharacterService characterService;
+    private final InventoryService inventoryService;
     private final RRegionService regionService;
     private final InitSectorService initRegionService; // be sure InitRegionService is initialized first
 
@@ -130,9 +132,13 @@ public class InitSetupProvider {
                                 "earth616",
                                 playerId.getCharacterId(),
                                 player.character().getPublicData().getTitle());
-                        character.setBackpack(player.character().getBackpack());
                         character.setPublicData(player.character().getPublicData());
-                        characterService.updateCharater(character);
+                        if (player.character().getBackpack() == null) {
+                            characterService.updateCharater(character);
+                        } else {
+                            inventoryService.replaceBackpack(
+                                    character, player.character().getBackpack());
+                        }
                         log.info(
                                 "Imported character: {} for user: {}",
                                 character.getName(),

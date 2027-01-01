@@ -28,7 +28,7 @@ import org.springframework.stereotype.Service;
 public class RItemService {
 
     /** Server property of a template, overrides what its type says */
-    private static final String PROPERTY_UNIQUE = "unique";
+    public static final String PROPERTY_UNIQUE = "unique";
 
     private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
     private static final Set<String> UNIQUE_TYPES = Set.of("weapon", "armor", "tool");
@@ -50,6 +50,11 @@ public class RItemService {
                         StringUtils.defaultString(template.getPublicData().getType()));
     }
 
+    /** The region whose players own the item, also for the collection of a region like "@region:ymir". */
+    public static String regionOf(WorldId worldId) {
+        return worldId.toRegionCollection().getWorldName();
+    }
+
     /**
      * Create a new item from a template.
      *
@@ -64,7 +69,7 @@ public class RItemService {
         if (template.getPublicData() != null) template.getPublicData().setName(itemId);
         Instant now = Instant.now();
         RItem item = repository.insert(RItem.builder()
-                .regionId(worldId.getRegionId())
+                .regionId(regionOf(worldId))
                 .itemId(itemId)
                 .templateId(templateId)
                 .publicData(template.getPublicData())
@@ -91,7 +96,7 @@ public class RItemService {
     public String copy(WorldId worldId, String itemId) {
         if (!ItemIds.isInstance(itemId)) return itemId;
         RItem item = repository
-                .findByRegionIdAndItemId(worldId.getRegionId(), itemId)
+                .findByRegionIdAndItemId(regionOf(worldId), itemId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown item: " + itemId));
         item.setId(null);
         item.setItemId(ItemIds.newInstanceId(item.getTemplateId()));
@@ -102,7 +107,7 @@ public class RItemService {
     /** The data of an item, no matter if it is a unique one or a stack. */
     public Optional<WItem> resolve(WorldId worldId, String itemId) {
         if (!ItemIds.isInstance(itemId)) return templateService.findByItemId(worldId, itemId);
-        return repository.findByRegionIdAndItemId(worldId.getRegionId(), itemId).map(item -> toWItem(worldId, item));
+        return repository.findByRegionIdAndItemId(regionOf(worldId), itemId).map(item -> toWItem(worldId, item));
     }
 
     public List<RItem> findAll(String regionId, Collection<String> itemIds) {

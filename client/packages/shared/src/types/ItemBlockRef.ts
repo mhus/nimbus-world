@@ -48,8 +48,8 @@ export interface ItemBlockRef {
     title?: string;
 
     /**
-     * If the item type is generic (like 'potion' or 'arrow'), this specifies the quantity.
-     * For unique items (like 'sword' or 'wand'), this is not possible.
+     * How many pieces of a stack (like 'potion' or 'arrow') lie here.
+     * 0 or missing for a unique item (like 'sword' or 'wand').
      */
     amount?: number; //javaType: int
 

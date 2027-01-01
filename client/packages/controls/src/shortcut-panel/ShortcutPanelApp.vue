@@ -70,11 +70,7 @@
                 />
                 <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
                 <ItemConditionBar :condition="item.condition" />
-                <!-- Count badge -->
-                <span
-                  v-if="item.amount > 1"
-                  class="absolute -bottom-1 -right-1 bg-amber-500 text-gray-900 text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                >{{ item.amount > 99 ? '99+' : item.amount }}</span>
+                <ItemAmountBadge :item="item" class="bg-amber-500 text-gray-900" />
               </div>
             </div>
 
@@ -97,7 +93,7 @@
                   <p class="text-xs text-gray-400">{{ selectedItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedItem.description" class="text-xs text-gray-500 mt-1">{{ selectedItem.description }}</p>
                   <ItemValues :item="selectedItem" :compare-with="wornCounterpart" />
-                  <p v-if="selectedItem.amount" class="text-xs text-gray-500 mt-1">Amount: {{ selectedItem.amount }}</p>
+                  <p v-if="selectedItem.stacked" class="text-xs text-gray-500 mt-1">Amount: {{ selectedItem.amount }}</p>
                 </div>
               </div>
               <p class="text-xs text-gray-500 mt-2 italic">Click a shortcut slot to assign this item</p>
@@ -174,7 +170,8 @@
                   />
                   <span v-else-if="!shortcuts[key]" class="text-gray-500 text-xs">-</span>
                   <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ shortcuts[key].name?.substring(0, 6) }}</span>
-                  <ItemConditionBar :condition="shortcutCondition(shortcuts[key])" />
+                  <ItemConditionBar :condition="shortcutItem(shortcuts[key])?.condition" />
+                  <ItemAmountBadge v-if="shortcutItem(shortcuts[key])" :item="shortcutItem(shortcuts[key])!" class="bg-amber-500 text-gray-900" />
                   <!-- Slot label -->
                   <span class="absolute -top-2 left-1/2 -translate-x-1/2 text-[10px] text-gray-500 bg-gray-800 px-1 rounded">{{ row.labels[idx] }}</span>
                 </div>
@@ -190,6 +187,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import ItemAmountBadge from '@/components/ItemAmountBadge.vue';
 import ItemConditionBar from '@/components/ItemConditionBar.vue';
 import ItemValues from '@/components/ItemValues.vue';
 import { findWornCounterpart } from '@/types/PlayerItem';
@@ -248,10 +246,10 @@ const wornCounterpart = computed(() =>
   selectedItem.value ? findWornCounterpart(selectedItem.value, wornItems.value) : undefined
 );
 
-/** Condition of the item that is used by a shortcut */
-const shortcutCondition = (shortcut?: ShortcutDefinition): number | undefined =>
+/** The item that is used by a shortcut */
+const shortcutItem = (shortcut?: ShortcutDefinition): PlayerItem | undefined =>
   shortcut?.itemId
-    ? [...backpackItems.value, ...wornItems.value].find(item => item.itemId === shortcut.itemId)?.condition
+    ? [...backpackItems.value, ...wornItems.value].find(item => item.itemId === shortcut.itemId)
     : undefined;
 
 const getAssetUrl = (texturePath: string): string => {

@@ -12,7 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 
 @Slf4j
-public class RestoreConstitutionAction implements GameplayAction {
+public class RepairAction implements GameplayAction {
 
     /** Followed by the category to repair. No dots, they are not possible in the keys of server properties. */
     private static final String RESTORE_PREFIX = "restore_";
@@ -21,7 +21,7 @@ public class RestoreConstitutionAction implements GameplayAction {
 
     private final AdventureGameplay adventure;
 
-    public RestoreConstitutionAction(AdventureGameplay adventure) {
+    public RepairAction(AdventureGameplay adventure) {
         this.adventure = adventure;
     }
 
@@ -39,7 +39,7 @@ public class RestoreConstitutionAction implements GameplayAction {
             String shortcutKey,
             Map<String, String> serverInfo) {
         if (shortcutKey != null) return false;
-        return restoreConstitution(session, serverInfo);
+        return repair(session, serverInfo);
     }
 
     @Override
@@ -52,7 +52,7 @@ public class RestoreConstitutionAction implements GameplayAction {
             JsonNode params) {
         if (shortcutKey != null) return false;
         if (entity == null || entity.getServer() == null) return false;
-        return restoreConstitution(session, entity.getServer());
+        return repair(session, entity.getServer());
     }
 
     @Override
@@ -71,7 +71,7 @@ public class RestoreConstitutionAction implements GameplayAction {
         return false;
     }
 
-    private boolean restoreConstitution(PlayerSession session, Map<String, String> serverInfo) {
+    private boolean repair(PlayerSession session, Map<String, String> serverInfo) {
         if (!(session.getGameplayData() instanceof AdventureData data)) return false;
 
         String docId = data.getCachedCharacterDocId();
@@ -97,7 +97,7 @@ public class RestoreConstitutionAction implements GameplayAction {
             }
         }
 
-        boolean restored = false;
+        boolean repaired = false;
 
         // Check for restore_all
         String restoreAllStr = serverInfo.get(RESTORE_ALL);
@@ -105,7 +105,7 @@ public class RestoreConstitutionAction implements GameplayAction {
             double targetPercent = parsePercent(restoreAllStr);
             if (targetPercent > 0) {
                 repair(session, data, null, targetPercent / 100.0);
-                restored = true;
+                repaired = true;
             }
         }
 
@@ -120,16 +120,16 @@ public class RestoreConstitutionAction implements GameplayAction {
 
             double targetValue = targetPercent / 100.0;
             repair(session, data, category, targetValue);
-            restored = true;
+            repaired = true;
         }
 
-        if (restored) {
-            adventure.getGameplayService().onConstitutionModified(session);
+        if (repaired) {
+            adventure.getGameplayService().onBackpackModified(session);
             adventure.getClientService().sendNotification(session, 3, "", "Repaired", "n:textures/actions/repair.png");
-            log.info("Player {} restored constitution at block/entity", session.getEntityId());
+            log.info("Player {} repaired items at block/entity", session.getEntityId());
         }
 
-        return restored;
+        return repaired;
     }
 
     /** @param category what is repaired (weapon, armor, tool ...), null for everything the player carries */
@@ -141,8 +141,8 @@ public class RestoreConstitutionAction implements GameplayAction {
                 .forEach(item -> adventure
                         .getPlayerItemService()
                         .repair(session.getWorldId().getRegionId(), item.getName(), condition)
-                        .ifPresent(repaired ->
-                                adventure.getCombatHandler().sendCondition(session, item.getName(), repaired)));
+                        .ifPresent(newCondition ->
+                                adventure.getCombatHandler().sendCondition(session, item.getName(), newCondition)));
     }
 
     private double parsePercent(String value) {

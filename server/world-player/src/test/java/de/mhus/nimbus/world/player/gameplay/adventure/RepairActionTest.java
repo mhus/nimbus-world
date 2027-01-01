@@ -23,12 +23,12 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-class RestoreConstitutionActionTest {
+class RepairActionTest {
 
     private final AdventureGameplay gameplay = mock(AdventureGameplay.class, RETURNS_DEEP_STUBS);
     private final RItemService items = mock(RItemService.class);
     private final PlayerSession session = mock(PlayerSession.class);
-    private final RestoreConstitutionAction action = new RestoreConstitutionAction(gameplay);
+    private final RepairAction action = new RepairAction(gameplay);
 
     @BeforeEach
     void setUp() {
@@ -68,8 +68,7 @@ class RestoreConstitutionActionTest {
     }
 
     private boolean use(Map<String, String> serverInfo) {
-        return action.handleBlockAction(
-                session, 0, 0, 0, "b", null, "restore.constitution", null, "interact", null, serverInfo);
+        return action.handleBlockAction(session, 0, 0, 0, "b", null, "repair", null, "interact", null, serverInfo);
     }
 
     private static WItem item(String itemId, String type, Double condition) {

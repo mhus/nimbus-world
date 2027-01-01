@@ -9,6 +9,8 @@ export interface PlayerItem {
   texture?: string;
   description?: string;
   amount: number;
+  /** All pieces are the same and only counted, otherwise every piece is an item of its own */
+  stacked: boolean;
   /** Groups of slots where it can be worn */
   wearableSlots?: string[];
   /** Whether it can be assigned to a shortcut */
@@ -29,6 +31,9 @@ export interface PlayerItemValues {
   magicalDefense?: number;
   evasion?: number;
 }
+
+/** Whether it is the id of a unique item, counterpart of ItemIds.isInstance on the server */
+export const isUniqueItemId = (itemId: string): boolean => itemId.includes('~');
 
 const WARN_BELOW = 0.5;
 const CRITICAL_BELOW = 0.2;

@@ -5,6 +5,7 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.ItemTier;
 import de.mhus.nimbus.world.shared.world.RarityCategory;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -157,8 +158,11 @@ public class ItemTools implements McpToolBean {
             @ToolParam(description = "Horizontal scale factor (default 0.3)", required = false) Double scaleX,
             @ToolParam(description = "Vertical scale factor (default 0.3)", required = false) Double scaleY,
             @ToolParam(description = "Whether item is exclusive (default false)", required = false) Boolean exclusive,
-            @ToolParam(description = "Whether item is generic/stackable (default false)", required = false)
-                    Boolean generic,
+            @ToolParam(
+                            description =
+                                    "Whether every piece is an item of its own with its own condition (true) or pieces are stacked (false). Default: unique if the type is weapon, armor or tool or if parameters has a wearingSlot, otherwise stacked",
+                            required = false)
+                    Boolean unique,
             @ToolParam(description = "Additional parameters as key-value pairs", required = false)
                     Map<String, String> parameters,
             @ToolParam(description = "Server-side parameters for gameplay configuration", required = false)
@@ -185,7 +189,6 @@ public class ItemTools implements McpToolBean {
                     .scaleX(scaleX != null ? scaleX : 0.3)
                     .scaleY(scaleY != null ? scaleY : 0.3)
                     .exclusive(exclusive)
-                    .generic(generic)
                     .offset(List.of(0, 0, 0))
                     .parameters(parameters);
 
@@ -194,8 +197,10 @@ public class ItemTools implements McpToolBean {
             }
 
             WItem saved = itemService.create(wid, builder.build());
-            if (server != null && !server.isEmpty()) {
-                saved.setServer(server);
+            Map<String, String> properties = server == null ? new LinkedHashMap<>() : new LinkedHashMap<>(server);
+            if (unique != null) properties.put(RItemService.PROPERTY_UNIQUE, unique.toString());
+            if (!properties.isEmpty()) {
+                saved.setServer(properties);
                 itemService.saveEntity(saved);
             }
             return Map.of(
@@ -271,7 +276,7 @@ public class ItemTools implements McpToolBean {
     @Tool(
             name = "update_item",
             description =
-                    "Update parameters, server properties, and/or trading fields on an existing item by itemId. Merges the given values into the item's existing maps. Trading fields (itemTier, rarityCategory, basePrice, etc.) are set directly.")
+                    "Update parameters, server properties, and/or trading fields on an existing item by itemId. Merges the given values into the item's existing maps. Trading fields (itemTier, rarityCategory, basePrice, etc.) are set directly. Unique items that already exist keep their own values.")
     public Map<String, Object> updateItem(
             @ToolParam(description = "World ID or region (e.g. '@region:earth616')") String worldId,
             @ToolParam(description = "Item ID to update") String itemId,
@@ -279,7 +284,7 @@ public class ItemTools implements McpToolBean {
                     Map<String, String> parameters,
             @ToolParam(
                             description =
-                                    "Server-side parameters to merge into the item's server map (e.g. action, effects)",
+                                    "Server-side parameters to merge into the item's server map (e.g. action, effects, or unique=true/false to make every piece an item of its own or to stack it)",
                             required = false)
                     Map<String, String> server,
             @ToolParam(

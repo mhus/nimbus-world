@@ -8,6 +8,7 @@ import lombok.Builder;
  * An item as its player sees it, a stack or a unique one. Shows only what the player may know, never the server
  * properties.
  *
+ * @param stacked whether all pieces are the same and only counted, otherwise every piece is an item of its own
  * @param wearableSlots groups of slots where it can be worn
  * @param shortcut whether it can be assigned to a shortcut
  * @param condition 1 = new, 0 = broken, null if it does not wear out
@@ -24,6 +25,7 @@ public record PlayerItemDto(
         String texture,
         String description,
         int amount,
+        boolean stacked,
         List<String> wearableSlots,
         boolean shortcut,
         Double condition,

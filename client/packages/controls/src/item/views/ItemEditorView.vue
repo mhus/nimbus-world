@@ -76,6 +76,27 @@
             </select>
           </div>
 
+          <!-- Unique or stacked -->
+          <div class="form-control">
+            <label class="label">
+              <span class="label-text font-semibold">In the backpack</span>
+              <span class="badge" :class="isUnique ? 'badge-secondary' : 'badge-info'">{{ isUnique ? 'unique' : 'stacked' }}</span>
+            </label>
+            <select v-model="uniqueMode" class="select select-bordered">
+              <option value="">Automatic</option>
+              <option value="true">Unique - own values and condition</option>
+              <option value="false">Stacked - only counted</option>
+            </select>
+            <label v-if="!uniqueMode" class="label">
+              <span class="label-text-alt text-xs opacity-70">Automatic: weapons, armor, tools and everything that can be worn are unique.</span>
+            </label>
+            <label v-if="isUnique" class="label">
+              <span class="label-text-alt text-xs opacity-70">
+                This is the template for new pieces. Pieces that already exist keep their own values.
+              </span>
+            </label>
+          </div>
+
           <!-- Display Name -->
           <div class="form-control">
             <label class="label">
@@ -196,16 +217,6 @@
                   @change="localItem.exclusive = ($event.target as HTMLInputElement).checked || undefined"
                 />
                 <span class="label-text">Exclusive (blocks other shortcuts while active)</span>
-              </label>
-
-              <label class="label cursor-pointer gap-2">
-                <input
-                  type="checkbox"
-                  class="checkbox checkbox-sm"
-                  :checked="localItem.generic === true"
-                  @change="localItem.generic = ($event.target as HTMLInputElement).checked || undefined"
-                />
-                <span class="label-text">Generic (stackable in inventory)</span>
               </label>
             </div>
           </div>
@@ -402,7 +413,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import type { Item } from '@nimbus/shared';
 import { WEARABLE_GROUP } from '@nimbus/shared';
 import { ItemApiService } from '../services/itemApiService';
@@ -449,6 +460,18 @@ const tradingFields = ref<{
   craftingCost: null,
   usageBonus: null,
   rarityBonus: null,
+});
+
+const SERVER_UNIQUE = 'unique';
+const UNIQUE_TYPES = ['weapon', 'armor', 'tool'];
+
+/** Server property that says whether pieces are unique, empty if the type decides */
+const uniqueMode = ref<'' | 'true' | 'false'>('');
+
+/** What the server makes of it, see RItemService.isUnique */
+const isUnique = computed(() => {
+  if (uniqueMode.value) return uniqueMode.value === 'true';
+  return currentWearingGroup() !== undefined || UNIQUE_TYPES.includes(localItem.value?.type ?? '');
 });
 
 const addPublicParam = () => publicParamEntries.value.push({ key: '', value: '' });
@@ -531,6 +554,7 @@ async function loadItem() {
     };
     publicParamEntries.value = [];
     serverParamEntries.value = [];
+    uniqueMode.value = '';
     return;
   }
 
@@ -556,8 +580,11 @@ async function loadItem() {
 
     // Load publicData.parameters (exclude the wearing group - it has its own UI)
     publicParamEntries.value = mapToEntries(itemData.parameters, ['wearingSlot', 'wearableSlots']);
-    // Load WItem.server parameters
-    serverParamEntries.value = mapToEntries((serverItem as any).server);
+    // Load WItem.server parameters (exclude unique - it has its own UI)
+    const server = (serverItem as any).server;
+    serverParamEntries.value = mapToEntries(server, [SERVER_UNIQUE]);
+    const unique = String(server?.[SERVER_UNIQUE] ?? '').trim().toLowerCase();
+    uniqueMode.value = unique === '' ? '' : unique === 'true' ? 'true' : 'false';
     // Load trading/price fields from WItem wrapper
     const wi = serverItem as any;
     tradingFields.value = {
@@ -598,6 +625,8 @@ async function save() {
     localItem.value.parameters = mergedParams;
 
     const serverMap = entriesToMap(serverParamEntries.value);
+    delete serverMap[SERVER_UNIQUE];
+    if (uniqueMode.value) serverMap[SERVER_UNIQUE] = uniqueMode.value;
 
     if (props.isNew) {
       await ItemApiService.createItem(localItem.value, currentWorldId.value, serverMap);
@@ -645,8 +674,9 @@ watch(() => props.itemId, () => {
   loadItem();
 });
 
-onMounted(() => {
-  loadWorlds('regionOnly');
-  loadItem();
+onMounted(async () => {
+  // opened by a link, the world is not known yet
+  if (!currentWorldId.value) await loadWorlds('regionOnly');
+  await loadItem();
 });
 </script>

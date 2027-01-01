@@ -1,14 +1,22 @@
 package de.mhus.nimbus.world.shared.region;
 
+import de.mhus.nimbus.generated.configs.PlayerBackpack;
+import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.shared.types.WorldId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 /**
@@ -40,10 +48,10 @@ public class InventoryService {
         for (int i = 0; i < amount; i++) {
             String created = itemService.create(worldId, itemId).getItemId();
             if (!characterService.addBackpackItem(characterId, created, 1)) {
-                itemService.delete(worldId.getRegionId(), created);
+                itemService.delete(RItemService.regionOf(worldId), created);
                 given.forEach(done -> {
                     characterService.removeBackpackItem(characterId, done, 1);
-                    itemService.delete(worldId.getRegionId(), done);
+                    itemService.delete(RItemService.regionOf(worldId), done);
                 });
                 return false;
             }
@@ -68,6 +76,82 @@ public class InventoryService {
         if (!take(characterId, itemId, amount)) return false;
         itemService.delete(regionId, itemId);
         return true;
+    }
+
+    /**
+     * Replace everything that a character carries and save the character, as an editor does it.
+     * Templates of unique items become new items, unique items that are missing now are deleted.
+     *
+     * @throws IllegalArgumentException if a unique item is used twice or does not belong to the character, nothing is
+     *     changed then
+     */
+    public void replaceBackpack(RCharacter character, PlayerBackpack requested) {
+        WorldId region = WorldId.unchecked(WorldId.COLLECTION_REGION + ":" + character.getRegionId());
+        Map<String, Integer> items = requested.getItemIds() == null ? Map.of() : requested.getItemIds();
+        Map<WEARABLE_SLOT, String> worn =
+                requested.getWearingItemIds() == null ? Map.of() : requested.getWearingItemIds();
+        Set<String> owned = instancesOf(character.getBackpack()).collect(Collectors.toSet());
+        Set<String> kept = new HashSet<>();
+        instancesOf(requested).forEach(itemId -> {
+            if (!owned.contains(itemId)) {
+                throw new IllegalArgumentException("Item does not belong to the character: " + itemId);
+            }
+            if (!kept.add(itemId)) throw new IllegalArgumentException("A unique item exists only once: " + itemId);
+        });
+
+        Map<String, Integer> newItems = new HashMap<>();
+        items.forEach((itemId, amount) -> {
+            if (amount == null || amount <= 0) return;
+            if (isUniqueTemplate(region, itemId)) {
+                IntStream.range(0, amount)
+                        .forEach(i ->
+                                newItems.put(itemService.create(region, itemId).getItemId(), 1));
+            } else {
+                newItems.put(itemId, ItemIds.isInstance(itemId) ? 1 : amount);
+            }
+        });
+        Map<WEARABLE_SLOT, String> newWorn = new EnumMap<>(WEARABLE_SLOT.class);
+        worn.forEach((slot, itemId) -> {
+            if (StringUtils.isBlank(itemId)) return;
+            newWorn.put(
+                    slot,
+                    isUniqueTemplate(region, itemId)
+                            ? itemService.create(region, itemId).getItemId()
+                            : itemId);
+        });
+
+        Set<String> removed =
+                owned.stream().filter(itemId -> !kept.contains(itemId)).collect(Collectors.toSet());
+        character.setBackpack(PlayerBackpack.builder()
+                .itemIds(newItems)
+                .wearingItemIds(newWorn)
+                .build());
+        if (character.getPublicData() != null && character.getPublicData().getShortcuts() != null) {
+            character
+                    .getPublicData()
+                    .getShortcuts()
+                    .values()
+                    .removeIf(shortcut -> shortcut != null && removed.contains(shortcut.getItemId()));
+        }
+        characterService.updateCharater(character);
+        removed.forEach(itemId -> itemService.delete(character.getRegionId(), itemId));
+    }
+
+    private boolean isUniqueTemplate(WorldId region, String itemId) {
+        return !ItemIds.isInstance(itemId)
+                && RItemService.isUnique(itemService.resolve(region, itemId).orElse(null));
+    }
+
+    private static Stream<String> instancesOf(PlayerBackpack backpack) {
+        if (backpack == null) return Stream.empty();
+        Stream<String> items = backpack.getItemIds() == null
+                ? Stream.empty()
+                : backpack.getItemIds().entrySet().stream()
+                        .filter(entry -> entry.getValue() != null && entry.getValue() > 0)
+                        .map(Map.Entry::getKey);
+        Stream<String> worn =
+                backpack.getWearingItemIds() == null ? Stream.empty() : backpack.getWearingItemIds().values().stream();
+        return Stream.concat(items, worn).filter(itemId -> itemId != null && ItemIds.isInstance(itemId));
     }
 
     /** What is in the backpack by template, recipes and quests do not know single items. */

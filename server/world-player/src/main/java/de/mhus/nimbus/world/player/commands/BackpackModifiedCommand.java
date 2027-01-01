@@ -44,6 +44,8 @@ public class BackpackModifiedCommand implements Command {
 
         PlayerSession session = sessionOpt.get();
         gameplayService.onBackpackModified(session);
+        // the client shows amounts and shortcuts of items that may be gone
+        gameplayService.onShortcutModified(session);
 
         log.info("BackpackModified processed: sessionId={}", sessionId);
         return CommandResult.success("Backpack modification notified");

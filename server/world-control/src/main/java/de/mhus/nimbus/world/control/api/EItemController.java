@@ -6,6 +6,7 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.user.WorldRoles;
 import de.mhus.nimbus.world.shared.access.RequireWorldRole;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.world.ItemTier;
 import de.mhus.nimbus.world.shared.world.RarityCategory;
@@ -50,36 +51,16 @@ public class EItemController extends BaseEditorController {
     private final WItemService itemService;
 
     // DTOs
-    public record ItemSearchResult(String itemId, String itemType, String type, String title, String texture) {}
+    /** @param unique whether every piece is an item of its own, otherwise it is stacked */
+    public record ItemSearchResult(
+            String itemId, String itemType, String type, String title, String texture, boolean unique) {}
 
-    public record CreateItemRequest(
-            String id,
-            String itemType,
-            String type,
-            String name,
-            String description,
-            String texture,
-            Double scaleX,
-            Double scaleY,
-            String pose,
-            Boolean exclusive,
-            Boolean generic,
-            java.util.Map<String, String> parameters,
-            java.util.Map<String, String> server) {}
+    public record CreateItemRequest(Item item, Map<String, String> server) {}
 
+    /** @param item replaces all public data, fields that are missing are removed */
     public record UpdateItemRequest(
-            String itemType,
-            String type,
-            String title,
-            String description,
-            String texture,
-            Double scaleX,
-            Double scaleY,
-            String pose,
-            Boolean exclusive,
-            Boolean generic,
-            java.util.Map<String, String> parameters,
-            java.util.Map<String, String> server,
+            Item item,
+            Map<String, String> server,
             // Trading/price fields
             String itemTier,
             String rarityCategory,
@@ -153,7 +134,7 @@ public class EItemController extends BaseEditorController {
     /**
      * Create a new item.
      * POST /control/worlds/{worldId}/items
-     * Body: Item object
+     * Body: Item object with its server properties
      */
     @PostMapping("/control/worlds/{worldId}/items")
     @Operation(summary = "Create new item")
@@ -166,33 +147,19 @@ public class EItemController extends BaseEditorController {
             @Parameter(description = "World identifier") @PathVariable String worldId,
             @RequestBody CreateItemRequest request) {
 
-        log.debug("CREATE item: worldId={}, itemId={}", worldId, request.id());
-
         var wid = WorldId.of(worldId).orElseThrow(() -> new IllegalArgumentException("invalid worldId"));
-        if (Strings.isBlank(request.name())) {
-            return bad("title is required");
+        Item item = request.item();
+        if (item == null || Strings.isBlank(item.getName())) {
+            return bad("item with name is required");
         }
-
-        if (Strings.isBlank(request.itemType())) {
+        if (Strings.isBlank(item.getItemType())) {
             return bad("itemType is required");
         }
+        log.debug("CREATE item: worldId={}, itemId={}", worldId, item.getName());
 
         try {
-            // Build Item DTO
-            Item item = Item.builder()
-                    .itemType(request.itemType())
-                    .type(request.type())
-                    .name(request.name())
-                    .description(request.description())
-                    .texture(request.texture())
-                    .scaleX(request.scaleX())
-                    .scaleY(request.scaleY())
-                    .pose(request.pose())
-                    .exclusive(request.exclusive())
-                    .generic(request.generic())
-                    .parameters(request.parameters())
-                    .build();
-
+            // only a unique item has a condition, never its template
+            item.setCondition(null);
             WItem saved = itemService.create(wid, item);
             if (request.server() != null) {
                 saved.setServer(request.server());
@@ -215,7 +182,7 @@ public class EItemController extends BaseEditorController {
     /**
      * Update an existing item.
      * PUT /control/worlds/{worldId}/item/{itemId}
-     * Body: Partial Item object
+     * Body: the whole Item object with its server properties and prices
      */
     @PutMapping("/control/worlds/{worldId}/item/{itemId}")
     @Operation(summary = "Update item")
@@ -241,25 +208,16 @@ public class EItemController extends BaseEditorController {
             return notFound("item not found");
         }
 
-        try {
-            // Merge updates with existing item
-            Item existingData = existing.get().getPublicData();
-            Item updatedItem = Item.builder()
-                    .name(itemId) // Ensure ID stays the same
-                    .itemType(request.itemType() != null ? request.itemType() : existingData.getItemType())
-                    .type(request.type() != null ? request.type() : existingData.getType())
-                    .title(request.title() != null ? request.title() : existingData.getTitle())
-                    .description(request.description() != null ? request.description() : existingData.getDescription())
-                    .texture(request.texture() != null ? request.texture() : existingData.getTexture())
-                    .scaleX(request.scaleX() != null ? request.scaleX() : existingData.getScaleX())
-                    .scaleY(request.scaleY() != null ? request.scaleY() : existingData.getScaleY())
-                    .pose(request.pose() != null ? request.pose() : existingData.getPose())
-                    .exclusive(request.exclusive() != null ? request.exclusive() : existingData.getExclusive())
-                    .generic(request.generic() != null ? request.generic() : existingData.getGeneric())
-                    .parameters(request.parameters() != null ? request.parameters() : existingData.getParameters())
-                    .build();
+        Item item = request.item();
+        if (item == null || Strings.isBlank(item.getItemType())) {
+            return bad("item with itemType is required");
+        }
 
-            Optional<WItem> updated = itemService.update(wid, itemId, updatedItem);
+        try {
+            item.setName(itemId); // Ensure ID stays the same
+            // only a unique item has a condition, never its template
+            item.setCondition(null);
+            Optional<WItem> updated = itemService.update(wid, itemId, item);
             if (updated.isEmpty()) {
                 return notFound("item disappeared during update");
             }
@@ -392,7 +350,7 @@ public class EItemController extends BaseEditorController {
     private ItemSearchResult toSearchResult(WItem item) {
         Item publicData = item.getPublicData();
         if (publicData == null) {
-            return new ItemSearchResult(item.getName(), null, null, null, null);
+            return new ItemSearchResult(item.getName(), null, null, null, null, RItemService.isUnique(item));
         }
 
         return new ItemSearchResult(
@@ -400,6 +358,7 @@ public class EItemController extends BaseEditorController {
                 publicData.getItemType(),
                 publicData.getType(),
                 publicData.getTitle(),
-                publicData.getTexture());
+                publicData.getTexture(),
+                RItemService.isUnique(item));
     }
 }

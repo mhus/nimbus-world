@@ -116,11 +116,6 @@ export interface Item {
   actionTargeting?: ActionTargetingMode; // javaType: String
 
   /**
-   * Generic item with amount, can be stacked in inventory.
-   */
-  generic?: boolean;
-
-  /**
    * Condition of a unique item, 1 = new, 0 = broken.
    * Not set if the item does not wear out.
    */

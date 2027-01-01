@@ -592,9 +592,6 @@ public class BasicGameplay implements Gameplay {
     public void onSkillsModified(PlayerSession session) {}
 
     @Override
-    public void onConstitutionModified(PlayerSession session) {}
-
-    @Override
     public boolean useEffect(PlayerSession session, Map<String, String> parameters, String targetEntityId) {
         return false;
     }

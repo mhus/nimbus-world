@@ -16,7 +16,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Unit tests for the combat system: weapon types, skill factors,
- * defense skills, constitution/wear, and CombatResolver.
+ * defense skills, wear of armor and CombatResolver.
  * No Spring context needed.
  */
 class CombatSystemTest {
@@ -340,107 +340,6 @@ class CombatSystemTest {
     }
 
     // =========================================================================
-    // Constitution and Wear
-    // =========================================================================
-
-    @Nested
-    class ConstitutionTests {
-
-        @Test
-        void weaponConstitution_scalesDamage() {
-            double baseDamage = 10.0;
-            double weaponCon = 0.5; // 50% worn
-            assertThat(baseDamage * weaponCon).isEqualTo(5.0);
-        }
-
-        @Test
-        void weaponConstitution_fullCondition() {
-            double baseDamage = 10.0;
-            double weaponCon = 1.0;
-            assertThat(baseDamage * weaponCon).isEqualTo(10.0);
-        }
-
-        @Test
-        void weaponConstitution_broken() {
-            double baseDamage = 10.0;
-            double weaponCon = 0.0;
-            assertThat(baseDamage * weaponCon).isEqualTo(0.0);
-        }
-
-        @Test
-        void armorConstitution_scalesDefense() {
-            double baseDefense = 20.0;
-            double armorCon = 0.75;
-            double skillFactor = 1.0; // COMBAT_DEFENSE level 100
-            assertThat(baseDefense * armorCon * skillFactor).isEqualTo(15.0);
-        }
-
-        @Test
-        void wearCalculation_skillReducesWear() {
-            double baseWear = 0.01;
-            // Skill 200 = factor 2.0 => wear halved
-            double skillFactor = 200 / 100.0;
-            double actualWear = baseWear / skillFactor;
-            assertThat(actualWear).isCloseTo(0.005, within(0.0001));
-        }
-
-        @Test
-        void wearCalculation_skillIncreasesWear() {
-            double baseWear = 0.01;
-            // Skill 50 = factor 0.5 => wear doubled
-            double skillFactor = 50 / 100.0;
-            double actualWear = baseWear / skillFactor;
-            assertThat(actualWear).isCloseTo(0.02, within(0.0001));
-        }
-
-        @Test
-        void constitutionAfterMultipleAttacks() {
-            double constitution = 1.0;
-            double wearPerAttack = 0.01;
-            double skillFactor = 1.0; // default
-
-            for (int i = 0; i < 50; i++) {
-                constitution = Math.max(0.0, constitution - wearPerAttack / skillFactor);
-            }
-
-            assertThat(constitution).isCloseTo(0.5, within(0.0001));
-        }
-
-        @Test
-        void constitutionAfterManyAttacks_reachesZero() {
-            double constitution = 1.0;
-            double wearPerAttack = 0.01;
-
-            for (int i = 0; i < 200; i++) {
-                constitution = Math.max(0.0, constitution - wearPerAttack);
-            }
-
-            assertThat(constitution).isEqualTo(0.0);
-        }
-
-        @Test
-        void potionType_noWear() {
-            String weaponType = "potion";
-            boolean shouldWear = !"potion".equals(weaponType);
-            assertThat(shouldWear).isFalse();
-        }
-
-        @Test
-        void weaponType_wears() {
-            String weaponType = "weapon";
-            boolean shouldWear = !"potion".equals(weaponType);
-            assertThat(shouldWear).isTrue();
-        }
-
-        @Test
-        void wandType_wears() {
-            String weaponType = "wand";
-            boolean shouldWear = !"potion".equals(weaponType);
-            assertThat(shouldWear).isTrue();
-        }
-    }
-
-    // =========================================================================
     // Armor Wear: DamageType Matching
     // =========================================================================
 
@@ -684,39 +583,6 @@ class CombatSystemTest {
                     15, 0, 10, 0); // 15 phys def + 10 mag def
 
             assertThat(damage).isEqualTo(0.0);
-        }
-
-        @Test
-        void repeatedAttacks_wearDownConstitution_reduceDamage() {
-            double weaponCon = 1.0;
-            double baseDamage = 10.0;
-            double wearPerAttack = 0.02;
-
-            double[] damages = new double[5];
-            for (int i = 0; i < 5; i++) {
-                damages[i] = baseDamage * weaponCon;
-                weaponCon = Math.max(0, weaponCon - wearPerAttack);
-            }
-
-            assertThat(damages[0]).isCloseTo(10.0, within(0.01));
-            assertThat(damages[4]).isCloseTo(10.0 * 0.92, within(0.01)); // after 4 wears
-            assertThat(weaponCon).isCloseTo(0.9, within(0.01)); // after 5 wears
-        }
-
-        @Test
-        void repeatedDefenses_wearDownArmor_reduceDefense() {
-            double armorCon = 1.0;
-            double baseDefense = 20.0;
-            double wearPerDefense = 0.005;
-
-            for (int i = 0; i < 100; i++) {
-                double effectiveDefense = baseDefense * armorCon;
-                armorCon = Math.max(0, armorCon - wearPerDefense);
-            }
-
-            assertThat(armorCon).isCloseTo(0.5, within(0.01));
-            double finalDefense = baseDefense * armorCon;
-            assertThat(finalDefense).isCloseTo(10.0, within(0.2));
         }
     }
 

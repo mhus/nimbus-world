@@ -2102,13 +2102,6 @@
         "javaTypeHint" : "String",
         "comment" : "// javaType: String"
       }, {
-        "name" : "generic",
-        "type" : "boolean",
-        "optional" : true,
-        "visibility" : null,
-        "javaTypeHint" : null,
-        "comment" : null
-      }, {
         "name" : "condition",
         "type" : "number",
         "optional" : true,

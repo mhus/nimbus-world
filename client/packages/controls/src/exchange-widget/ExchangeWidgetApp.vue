@@ -81,10 +81,7 @@
                    @error="onImageError($event)" />
               <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
               <ItemConditionBar :condition="item.condition" />
-              <span v-if="item.amount > 1"
-                    class="absolute -bottom-1 -right-1 bg-amber-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                {{ item.amount > 99 ? '99+' : item.amount }}
-              </span>
+              <ItemAmountBadge :item="item" class="bg-amber-500 text-white" />
               <!-- Partner wants this many -->
               <div v-if="getPartnerSelectedAmount(item.itemId) > 0"
                    class="absolute -top-1 -left-1 bg-blue-500 text-white rounded-full w-4 h-4 flex items-center justify-center text-xs">
@@ -150,10 +147,7 @@
                    @error="onImageError($event)" />
               <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
               <ItemConditionBar :condition="item.condition" />
-              <span v-if="item.amount > 1"
-                    class="absolute -bottom-1 -right-1 bg-amber-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
-                {{ item.amount > 99 ? '99+' : item.amount }}
-              </span>
+              <ItemAmountBadge :item="item" class="bg-amber-500 text-white" />
               <!-- Selection checkmark with amount -->
               <div v-if="isSelected(item.itemId)"
                    class="absolute -top-1 -left-1 bg-green-500 text-white rounded-full w-4 h-4 flex items-center justify-center text-xs">
@@ -199,7 +193,7 @@
             <p class="text-xs text-gray-400">{{ selectedItemDetail.itemType || 'Unknown type' }}</p>
             <p v-if="selectedItemDetail.description" class="text-xs text-gray-500 mt-0.5">{{ selectedItemDetail.description }}</p>
             <ItemValues :item="selectedItemDetail" />
-            <p class="text-xs text-gray-500 mt-0.5">Available: {{ selectedItemDetail.amount }}</p>
+            <p v-if="selectedItemDetail.stacked" class="text-xs text-gray-500 mt-0.5">Available: {{ selectedItemDetail.amount }}</p>
           </div>
           <!-- Amount selector (only when item is selected) -->
           <div v-if="isSelected(selectedItemDetail.itemId)" class="flex items-center gap-1 flex-shrink-0">
@@ -248,6 +242,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { ApiService } from '@/services/ApiService';
 import { useModal } from '@/composables/useModal';
+import ItemAmountBadge from '@/components/ItemAmountBadge.vue';
 import ItemConditionBar from '@/components/ItemConditionBar.vue';
 import ItemValues from '@/components/ItemValues.vue';
 import type { PlayerItem } from '@/types/PlayerItem';

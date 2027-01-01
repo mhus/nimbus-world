@@ -67,6 +67,7 @@ public class PlayerItemDtoService {
                 .itemId(itemId)
                 .title(ItemIds.templateOf(itemId))
                 .amount(amount)
+                .stacked(!ItemIds.isInstance(itemId) && !RItemService.isUnique(item))
                 .values(values(item));
         if (item == null) return dto.build();
         dto.condition(item.getCondition());

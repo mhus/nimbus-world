@@ -17,8 +17,8 @@ export interface ItemRef {
     name: string;
 
     /**
-     * If the item type is generic (like 'potion' or 'arrow'), this specifies the quantity.
-     * For unique items (like 'sword' or 'wand'), this is not possible.
+     * How many pieces of a stack (like 'potion' or 'arrow') there are, always 1 for a unique item.
+     * Of the template of a unique item (like 'sword' or 'wand') it is how many can be taken out.
      */
     amount: number; //javaType: int
 }

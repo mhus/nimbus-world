@@ -4,10 +4,13 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.CraftingService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
+import de.mhus.nimbus.world.shared.client.WorldClientService;
 import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
+import de.mhus.nimbus.world.shared.session.WSessionService;
 import de.mhus.nimbus.world.shared.world.SpellWordService;
 import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WLease;
@@ -39,6 +42,8 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
     private final CraftingService craftingService;
     private final SpellWordService spellWordService;
     private final WItemService wItemService;
+    private final WSessionService wSessionService;
+    private final WorldClientService worldClientService;
 
     /**
      * Get crafting station config and player data via progress reference.
@@ -228,6 +233,7 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
         if (result.isEmpty()) {
             return ResponseEntity.ok(Map.of("success", false, "message", "Crafting fehlgeschlagen"));
         }
+        notifyPlayer(worldId, request);
 
         // Load result item details
         String resultItemId = result.get();
@@ -265,6 +271,7 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
 
             // Load item details for texture and title
             var wItem = wItemService.findByItemId(worldId, entry.getKey());
+            itemInfo.put("stacked", !RItemService.isUnique(wItem.orElse(null)));
             if (wItem.isPresent() && wItem.get().getPublicData() != null) {
                 Item publicData = wItem.get().getPublicData();
                 itemInfo.put("name", publicData.getTitle() != null ? publicData.getTitle() : entry.getKey());
@@ -276,6 +283,15 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
             items.add(itemInfo);
         }
         return items;
+    }
+
+    private void notifyPlayer(String worldId, HttpServletRequest request) {
+        String sessionId = (String) request.getAttribute(AccessFilterBase.ATTR_SESSION_ID);
+        if (Strings.isBlank(sessionId)) return;
+        var wSession = wSessionService.getWithPlayerUrl(sessionId);
+        if (wSession.isEmpty() || Strings.isBlank(wSession.get().getPlayerUrl())) return;
+        worldClientService.sendPlayerCommand(
+                worldId, sessionId, wSession.get().getPlayerUrl(), "BackpackModified", List.of(), null);
     }
 
     private WLease validateLease(String leaseId, String worldId, String playerId) {

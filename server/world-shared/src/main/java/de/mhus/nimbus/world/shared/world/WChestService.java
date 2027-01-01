@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.world;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RItemService;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -315,6 +316,7 @@ public class WChestService {
      */
     @Transactional
     public Optional<WChest> addItem(String chestId, ItemRef itemRef) {
+        checkAmount(itemRef.getItemId(), itemRef.getAmount());
         return updateChest(chestId, chest -> {
             chest.getItems().add(itemRef);
             log.info(
@@ -326,6 +328,12 @@ public class WChestService {
         });
     }
 
+    private static void checkAmount(String itemId, int amount) {
+        if (ItemIds.isInstance(itemId) && amount != 1) {
+            throw new IllegalArgumentException("A unique item exists only once: " + itemId);
+        }
+    }
+
     /**
      * Update the amount of an existing item in a chest.
      */
@@ -334,6 +342,7 @@ public class WChestService {
         if (newAmount <= 0) {
             throw new IllegalArgumentException("Amount must be greater than 0. Use removeItem() to delete.");
         }
+        checkAmount(itemId, newAmount);
 
         return updateChest(chestId, chest -> {
             int existingIndex = -1;

@@ -84,7 +84,7 @@
               <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.title" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
               <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
               <ItemConditionBar :condition="item.condition" />
-              <span v-if="item.amount > 1" class="absolute -bottom-1 -right-1 bg-amber-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">{{ item.amount > 99 ? '99+' : item.amount }}</span>
+              <ItemAmountBadge :item="item" class="bg-amber-500 text-white" />
             </div>
           </div>
 
@@ -131,7 +131,7 @@
               <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.title" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
               <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
               <ItemConditionBar :condition="item.condition" />
-              <span v-if="item.amount > 1" class="absolute -bottom-1 -right-1 bg-green-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">{{ item.amount > 99 ? '99+' : item.amount }}</span>
+              <ItemAmountBadge :item="item" class="bg-green-500 text-white" />
             </div>
           </div>
 
@@ -244,6 +244,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import ItemAmountBadge from '@/components/ItemAmountBadge.vue';
 import ItemConditionBar from '@/components/ItemConditionBar.vue';
 import ItemValues from '@/components/ItemValues.vue';
 import type { PlayerItem } from '@/types/PlayerItem';

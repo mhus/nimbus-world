@@ -1,8 +1,10 @@
 package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.generated.types.ItemRef;
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.user.WorldRoles;
 import de.mhus.nimbus.world.shared.access.RequireWorldRole;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.world.WChest;
 import de.mhus.nimbus.world.shared.world.WChestService;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.*;
 public class WChestController extends BaseEditorController {
 
     private final WChestService chestService;
+    private final RItemService playerItemService;
 
     // DTOs
     public record ChestRequest(
@@ -354,6 +357,7 @@ public class WChestController extends BaseEditorController {
 
         try {
             chestService.removeItem(existing.getId(), itemId);
+            WorldId.of(worldId).ifPresent(world -> playerItemService.delete(RItemService.regionOf(world), itemId));
             WChest updated = chestService.getByWorldIdAndName(worldId, name).orElseThrow();
             return ResponseEntity.ok(toResponse(updated));
         } catch (Exception e) {

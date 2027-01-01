@@ -99,11 +99,7 @@
                 />
                 <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
                 <ItemConditionBar :condition="item.condition" />
-                <span
-                  v-if="item.amount > 1"
-                  class="absolute -bottom-1 -right-1 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                  :class="activeTab === 'bank' ? 'bg-red-500' : 'bg-amber-500'"
-                >{{ item.amount > 99 ? '99+' : item.amount }}</span>
+                <ItemAmountBadge :item="item" class="text-white" :class="activeTab === 'bank' ? 'bg-red-500' : 'bg-amber-500'" />
               </div>
             </div>
 
@@ -126,7 +122,7 @@
                   <p class="text-xs text-gray-400">{{ selectedChestItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedChestItem.description" class="text-xs text-gray-500 mt-1">{{ selectedChestItem.description }}</p>
                   <ItemValues :item="selectedChestItem" />
-                  <p class="text-xs text-gray-500 mt-1">Amount: {{ selectedChestItem.amount }}</p>
+                  <p v-if="selectedChestItem.stacked" class="text-xs text-gray-500 mt-1">Amount: {{ selectedChestItem.amount }}</p>
                 </div>
               </div>
               <div class="mt-3 flex items-center gap-2">
@@ -177,10 +173,7 @@
                 />
                 <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
                 <ItemConditionBar :condition="item.condition" />
-                <span
-                  v-if="item.amount > 1"
-                  class="absolute -bottom-1 -right-1 bg-blue-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                >{{ item.amount > 99 ? '99+' : item.amount }}</span>
+                <ItemAmountBadge :item="item" class="bg-blue-500 text-white" />
               </div>
             </div>
 
@@ -203,7 +196,7 @@
                   <p class="text-xs text-gray-400">{{ selectedBackpackItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedBackpackItem.description" class="text-xs text-gray-500 mt-1">{{ selectedBackpackItem.description }}</p>
                   <ItemValues :item="selectedBackpackItem" />
-                  <p class="text-xs text-gray-500 mt-1">Amount: {{ selectedBackpackItem.amount }}</p>
+                  <p v-if="selectedBackpackItem.stacked" class="text-xs text-gray-500 mt-1">Amount: {{ selectedBackpackItem.amount }}</p>
                 </div>
               </div>
               <div class="mt-3 flex items-center gap-2">
@@ -234,6 +227,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiService } from '@/services/ApiService';
+import ItemAmountBadge from '@/components/ItemAmountBadge.vue';
 import ItemConditionBar from '@/components/ItemConditionBar.vue';
 import ItemValues from '@/components/ItemValues.vue';
 import type { PlayerItem } from '@/types/PlayerItem';

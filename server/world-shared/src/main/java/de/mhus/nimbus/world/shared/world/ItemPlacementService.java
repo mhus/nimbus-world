@@ -7,6 +7,7 @@ import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.redis.ItemBlockUpdatePublisher;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -25,6 +26,7 @@ public class ItemPlacementService {
 
     private final WItemPositionService positionService;
     private final ItemBlockUpdatePublisher publisher;
+    private final RItemService playerItemService;
 
     /**
      * Put an item at a free place.
@@ -43,6 +45,10 @@ public class ItemPlacementService {
 
     /** Put an item at its position, it replaces the item that lies there. */
     public WItemPosition put(WorldId worldId, ItemBlockRef item, int epoch) {
+        boolean unique = RItemService.isUnique(
+                playerItemService.resolve(worldId, item.getName()).orElse(null));
+        // only stacks show how many they are
+        if (item.getAmount() <= 1) item.setAmount(unique ? 0 : 1);
         WItemPosition placed = positionService.put(worldId, item, epoch);
         publisher.publishItemAdded(worldId, placed.getPublicData(), epoch);
         return placed;
@@ -98,7 +104,6 @@ public class ItemPlacementService {
                 .scaleY(data.getScaleY())
                 .offset(data.getOffset())
                 .title(data.getTitle())
-                .amount(1)
                 .build();
     }
 

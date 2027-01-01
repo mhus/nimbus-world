@@ -15,6 +15,8 @@ export interface ItemSearchResult {
   itemId: string;
   title: string;
   texture?: string;
+  /** Every piece is an item of its own, otherwise it is stacked */
+  unique: boolean;
 }
 
 export class ItemApiService {
@@ -53,11 +55,7 @@ export class ItemApiService {
   static async createItem(item: Item, worldId: string, server?: Record<string, string>): Promise<void> {
     const url = `/control/worlds/${worldId}/items`;
 
-    const body: any = { ...item };
-    if (server !== undefined) {
-      body.server = server;
-    }
-    await this.apiService.post(url, body);
+    await this.apiService.post(url, { item, server });
   }
 
   /**
@@ -80,10 +78,7 @@ export class ItemApiService {
   ): Promise<void> {
     const url = `/control/worlds/${worldId}/item/${encodeURIComponent(itemId)}`;
 
-    const body: any = { ...item };
-    if (server !== undefined) {
-      body.server = server;
-    }
+    const body: any = { item, server };
     if (trading) {
       if (trading.itemTier) body.itemTier = trading.itemTier;
       if (trading.rarityCategory) body.rarityCategory = trading.rarityCategory;

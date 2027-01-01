@@ -228,7 +228,9 @@
                   <div v-if="itemRef.name" class="text-xs text-base-content/50">{{ itemRef.name }}</div>
                 </div>
                 <div class="flex gap-2 items-center flex-shrink-0">
+                  <span v-if="isUniqueItemId(itemRef.itemId)" class="badge badge-sm badge-secondary">unique</span>
                   <span
+                    v-else
                     class="badge badge-sm cursor-pointer hover:badge-primary transition-colors"
                     @click.stop="handleEditAmount(selectedChest, itemRef)"
                     title="Click to edit amount"
@@ -292,6 +294,7 @@ import type { ItemSearchResult } from '@/composables/useItems';
 import { useWorld } from '@/composables/useWorld';
 import { useChests } from '@/composables/useChests';
 import { useItems } from '@/composables/useItems';
+import { isUniqueItemId } from '@/types/PlayerItem';
 import { apiService } from '@/services/ApiService';
 import LoadingSpinner from '@components/LoadingSpinner.vue';
 import ErrorAlert from '@components/ErrorAlert.vue';

@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.shared.region;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -12,9 +13,13 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
+import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.generated.types.Item;
+import de.mhus.nimbus.generated.types.PlayerInfo;
+import de.mhus.nimbus.generated.types.ShortcutDefinition;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.world.WItem;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -65,6 +70,65 @@ class InventoryServiceTest {
 
         verify(characterService).addBackpackItem("c1", "sword~a", 1);
         verify(itemService, never()).create(any(), any());
+    }
+
+    @Test
+    void anEditorAddsNewItemsAndDeletesMissingOnes() {
+        RCharacter character = new RCharacter();
+        character.setRegionId("r1");
+        character.setPublicData(PlayerInfo.builder()
+                .shortcuts(new HashMap<>(Map.of(
+                        "key1", ShortcutDefinition.builder().itemId("sword~a").build(),
+                        "key2", ShortcutDefinition.builder().itemId("sword~b").build())))
+                .build());
+        character.setBackpack(PlayerBackpack.builder()
+                .itemIds(Map.of("sword~a", 1, "sword~b", 1))
+                .wearingItemIds(Map.of(WEARABLE_SLOT.BODY, "armor~a"))
+                .build());
+        WorldId region = WorldId.unchecked("@region:r1");
+        when(itemService.resolve(region, "sword")).thenReturn(Optional.of(template("weapon", Map.of())));
+        when(itemService.create(region, "sword"))
+                .thenAnswer(call ->
+                        RItem.builder().itemId(ItemIds.newInstanceId("sword")).build());
+
+        inventory.replaceBackpack(
+                character,
+                PlayerBackpack.builder()
+                        .itemIds(Map.of("wood", 4, "sword", 2, "armor~a", 1))
+                        .wearingItemIds(Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword~b"))
+                        .build());
+
+        assertThat(character.getBackpack().getItemIds())
+                .hasSize(4)
+                .containsEntry("wood", 4)
+                .containsEntry("armor~a", 1)
+                .doesNotContainKey("sword");
+        assertThat(character.getBackpack().getWearingItemIds()).isEqualTo(Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword~b"));
+        assertThat(character.getPublicData().getShortcuts()).containsOnlyKeys("key2");
+        verify(characterService).updateCharater(character);
+        verify(itemService).delete("r1", "sword~a");
+        verify(itemService, times(1)).delete(any(), any());
+    }
+
+    @Test
+    void anEditorCannotCopyUniqueItems() {
+        RCharacter character = new RCharacter();
+        character.setRegionId("r1");
+        character.setBackpack(
+                PlayerBackpack.builder().itemIds(Map.of("sword~a", 1)).build());
+
+        PlayerBackpack foreign =
+                PlayerBackpack.builder().itemIds(Map.of("sword~other", 1)).build();
+        PlayerBackpack twice = PlayerBackpack.builder()
+                .itemIds(Map.of("sword~a", 1))
+                .wearingItemIds(Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword~a"))
+                .build();
+
+        assertThatThrownBy(() -> inventory.replaceBackpack(character, foreign))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> inventory.replaceBackpack(character, twice))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(characterService, never()).updateCharater(any());
     }
 
     @Test

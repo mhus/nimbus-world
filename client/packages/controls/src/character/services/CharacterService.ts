@@ -2,8 +2,14 @@ import { apiService } from '@/services/ApiService';
 import type { RCharacter } from '@nimbus/shared/generated/entities/RCharacter';
 import type { PlayerInfo } from '@nimbus/shared/types/PlayerInfo';
 import type { PlayerBackpack } from '@nimbus/shared';
+import type { PlayerItem } from '@/types/PlayerItem';
 
 export type { RCharacter, PlayerInfo, PlayerBackpack };
+
+/** A single character, with the details of everything in the backpack and of what is worn */
+export interface CharacterDetails extends RCharacter {
+  items?: PlayerItem[];
+}
 
 // Legacy interface for backwards compatibility
 export interface Character {
@@ -36,8 +42,8 @@ class CharacterService {
     return apiService.get<RCharacter[]>(`/control/regions/${regionId}/characters`, params);
   }
 
-  async getCharacter(regionId: string, characterId: string, userId: string, name: string): Promise<RCharacter> {
-    return apiService.get<RCharacter>(`/control/regions/${regionId}/characters/${characterId}`, { userId, name });
+  async getCharacter(regionId: string, characterId: string, userId: string, name: string): Promise<CharacterDetails> {
+    return apiService.get<CharacterDetails>(`/control/regions/${regionId}/characters/${characterId}`, { userId, name });
   }
 
   async createCharacter(regionId: string, request: CharacterRequest): Promise<RCharacter> {
@@ -50,8 +56,8 @@ class CharacterService {
     userId: string,
     name: string,
     request: CharacterRequest
-  ): Promise<RCharacter> {
-    return apiService.put<RCharacter>(
+  ): Promise<CharacterDetails> {
+    return apiService.put<CharacterDetails>(
       `/control/regions/${regionId}/characters/${characterId}?userId=${userId}&name=${name}`,
       request
     );

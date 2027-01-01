@@ -306,7 +306,6 @@ public class CraftingService {
                 .actionScript(basePublicData.getActionScript())
                 .actionTargeting(basePublicData.getActionTargeting())
                 .exclusive(basePublicData.getExclusive())
-                .generic(basePublicData.getGeneric())
                 .parameters(new HashMap<>())
                 .build();
 

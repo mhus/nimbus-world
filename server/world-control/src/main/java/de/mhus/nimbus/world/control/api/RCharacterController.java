@@ -1,13 +1,19 @@
 package de.mhus.nimbus.world.control.api;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.types.PlayerInfo;
+import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.RequireRegionMaintainer;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import java.net.URI;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +33,8 @@ import org.springframework.web.bind.annotation.*;
 public class RCharacterController extends BaseEditorController {
 
     private final RCharacterService characterService;
+    private final InventoryService inventoryService;
+    private final PlayerItemDtoService itemDtoService;
 
     // DTOs
     public record CharacterRequest(
@@ -50,6 +58,9 @@ public class RCharacterController extends BaseEditorController {
             Map<String, String> attributes,
             Map<String, Integer> spellWords) {}
 
+    /** @param items details of everything in the backpack and of what is worn */
+    public record CharacterDetailResponse(@JsonUnwrapped CharacterResponse character, List<PlayerItemDto> items) {}
+
     public record SkillRequest(String skill, Integer level) {}
 
     public record SpellWordRequest(String word, Integer xp) {}
@@ -67,6 +78,25 @@ public class RCharacterController extends BaseEditorController {
                 character.getSkills(),
                 character.getAttributes(),
                 character.getSpellWords());
+    }
+
+    private CharacterDetailResponse toDetailResponse(RCharacter character) {
+        Map<String, Integer> amounts = new HashMap<>();
+        PlayerBackpack backpack = character.getBackpack();
+        if (backpack != null && backpack.getItemIds() != null) amounts.putAll(backpack.getItemIds());
+        if (backpack != null && backpack.getWearingItemIds() != null) {
+            backpack.getWearingItemIds().values().forEach(itemId -> amounts.putIfAbsent(itemId, 1));
+        }
+        WorldId region = WorldId.unchecked(WorldId.COLLECTION_REGION + ":" + character.getRegionId());
+        return new CharacterDetailResponse(toResponse(character), itemDtoService.ofBackpack(region, amounts));
+    }
+
+    private void save(RCharacter character, PlayerBackpack backpack) {
+        if (backpack == null) {
+            characterService.updateCharater(character);
+        } else {
+            inventoryService.replaceBackpack(character, backpack);
+        }
     }
 
     /**
@@ -128,7 +158,7 @@ public class RCharacterController extends BaseEditorController {
 
         return characterService
                 .getCharacter(userId, regionId, name)
-                .<ResponseEntity<?>>map(c -> ResponseEntity.ok(toResponse(c)))
+                .<ResponseEntity<?>>map(c -> ResponseEntity.ok(toDetailResponse(c)))
                 .orElseGet(
                         () -> ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Character not found")));
     }
@@ -163,11 +193,6 @@ public class RCharacterController extends BaseEditorController {
                 created.setPublicData(request.publicData());
             }
 
-            // Update backpack if provided (merge with defaults)
-            if (request.backpack() != null) {
-                created.setBackpack(request.backpack());
-            }
-
             // Set attributes if provided
             if (request.attributes() != null && !request.attributes().isEmpty()) {
                 created.setAttributes(request.attributes());
@@ -178,10 +203,10 @@ public class RCharacterController extends BaseEditorController {
                 created.setSkills(request.skills());
             }
 
-            characterService.updateCharater(created);
+            save(created, request.backpack());
 
             return ResponseEntity.created(URI.create("/control/regions/" + regionId + "/character/" + created.getId()))
-                    .body(toResponse(created));
+                    .body(toDetailResponse(created));
         } catch (IllegalArgumentException | IllegalStateException e) {
             return bad(e.getMessage());
         }
@@ -215,18 +240,13 @@ public class RCharacterController extends BaseEditorController {
 
         try {
             // Load existing character
-            RCharacter updated = characterService
-                    .getCharacter(userId, regionId, name)
-                    .orElseThrow(() -> new IllegalArgumentException("Character not found"));
+            RCharacter updated =
+                    characterService.getCharacter(userId, regionId, name).orElse(null);
+            if (updated == null) return notFound("Character not found");
 
             // Update publicData if provided
             if (request.publicData() != null) {
                 updated.setPublicData(request.publicData());
-            }
-
-            // Update backpack if provided
-            if (request.backpack() != null) {
-                updated.setBackpack(request.backpack());
             }
 
             // Update attributes if provided
@@ -240,10 +260,10 @@ public class RCharacterController extends BaseEditorController {
             }
 
             // Save and return
-            characterService.updateCharater(updated);
-            return ResponseEntity.ok(toResponse(updated));
+            save(updated, request.backpack());
+            return ResponseEntity.ok(toDetailResponse(updated));
         } catch (IllegalArgumentException e) {
-            return notFound(e.getMessage());
+            return bad(e.getMessage());
         }
     }
 

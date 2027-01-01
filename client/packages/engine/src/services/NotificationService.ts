@@ -667,6 +667,7 @@ export class NotificationService {
   private shortcutModes = ['keys', 'clicks', 'slots0', 'slots1', 'backpack', 'off'] as const;
   private currentShortcutMode: typeof this.shortcutModes[number] = 'off';
   private shortcutContainer: HTMLElement | null = null;
+  private shortcutUpdate: Promise<void> = Promise.resolve();
 
   /** Status effects display */
   private statusEffectsContainer: HTMLElement | null = null;
@@ -883,9 +884,14 @@ export class NotificationService {
   }
 
   /**
-   * Update shortcut display
+   * Update shortcut display. One update after the other, two at once would leave the display of the first behind.
    */
-  private async updateShortcutDisplay(): Promise<void> {
+  private updateShortcutDisplay(): Promise<void> {
+    this.shortcutUpdate = this.shortcutUpdate.then(() => this.renderShortcutDisplay());
+    return this.shortcutUpdate;
+  }
+
+  private async renderShortcutDisplay(): Promise<void> {
     try {
       // Remove existing display
       if (this.shortcutContainer) {
@@ -1061,6 +1067,8 @@ export class NotificationService {
       const item = itemId && itemService ? await itemService.getItem(itemId) : null;
       if (item) {
         this.addConditionBar(slot, itemId, item.condition);
+        const amount = this.appContext.services.config?.getPlayerBackpack()?.itemIds?.[itemId];
+        this.addAmountBadge(slot, amount, item.condition);
       }
 
       if (shortcut.iconPath) {
@@ -1124,6 +1132,37 @@ export class NotificationService {
     this.styleConditionBar(bar, condition);
     track.appendChild(bar);
     slot.appendChild(track);
+  }
+
+  /**
+   * Show how many pieces a stack holds, also if it is one. A unique item has a condition, but no number.
+   */
+  private addAmountBadge(slot: HTMLElement, amount?: number, condition?: number): void {
+    if (typeof amount !== 'number' || (condition !== undefined && condition !== null)) return;
+
+    const badge = document.createElement('div');
+    badge.dataset.itemAmount = String(amount);
+    badge.style.cssText = `
+      position: absolute;
+      bottom: -1px;
+      right: -1px;
+      background: rgba(200, 160, 40, 0.95);
+      color: #111;
+      font-size: 9px;
+      font-weight: bold;
+      border-radius: 6px;
+      min-width: 12px;
+      height: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 2px;
+      line-height: 1;
+      pointer-events: none;
+      z-index: 1;
+    `;
+    badge.textContent = amount > 99 ? '99+' : String(amount);
+    slot.appendChild(badge);
   }
 
   private styleConditionBar(bar: HTMLElement, condition: number): void {
@@ -1296,9 +1335,11 @@ export class NotificationService {
       });
 
       // Load item texture
+      let condition: number | undefined;
       if (itemService) {
         try {
           const item = await itemService.getItem(itemId);
+          condition = item?.condition;
           if (item) {
             const textureUrl = await itemService.getTextureUrl(item);
             if (textureUrl) {
@@ -1327,29 +1368,7 @@ export class NotificationService {
         }
       }
 
-      // Count badge
-      if (typeof count === 'number' && count > 1) {
-        const badge = document.createElement('div');
-        badge.style.cssText = `
-          position: absolute;
-          bottom: -1px;
-          right: -1px;
-          background: rgba(200, 160, 40, 0.95);
-          color: #111;
-          font-size: 9px;
-          font-weight: bold;
-          border-radius: 6px;
-          min-width: 12px;
-          height: 12px;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          padding: 0 2px;
-          line-height: 1;
-        `;
-        badge.textContent = count > 99 ? '99+' : String(count);
-        slot.appendChild(badge);
-      }
+      this.addAmountBadge(slot, count, condition);
 
       grid.appendChild(slot);
     }

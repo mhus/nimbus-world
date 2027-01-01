@@ -80,10 +80,7 @@
               @error="onImageError($event)"
             />
             <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
-            <span
-              v-if="item.count > 1"
-              class="absolute -bottom-1 -right-1 bg-orange-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-            >{{ item.count > 99 ? '99+' : item.count }}</span>
+            <ItemAmountBadge :item="{ amount: item.count, stacked: item.stacked }" class="bg-orange-500 text-white" />
           </div>
         </div>
         <button class="text-xs text-gray-500 hover:text-gray-400 mt-2" @click="showPicker = false">Abbrechen</button>
@@ -230,12 +227,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import ItemAmountBadge from '@/components/ItemAmountBadge.vue';
 
 interface BackpackItem {
   itemId: string;
   name: string;
   texture: string | null;
   count: number;
+  /** Otherwise every piece is an item of its own */
+  stacked: boolean;
 }
 
 interface MaterialSlot {

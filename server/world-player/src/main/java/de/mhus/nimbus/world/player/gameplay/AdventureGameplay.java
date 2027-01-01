@@ -12,7 +12,7 @@ import de.mhus.nimbus.world.player.gameplay.adventure.DropItemAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.EffectAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.IncreaseExpAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.IncreaseSkillAction;
-import de.mhus.nimbus.world.player.gameplay.adventure.RestoreConstitutionAction;
+import de.mhus.nimbus.world.player.gameplay.adventure.RepairAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.ReviveAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.CombatHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.ConditionHandler;
@@ -122,7 +122,7 @@ public class AdventureGameplay extends BasicGameplay {
         actions.put("effect", new EffectAction(this));
         actions.put("collect", new CollectAction(this));
         actions.put("attack", new AttackAction(this));
-        actions.put("restore.constitution", new RestoreConstitutionAction(this));
+        actions.put("repair", new RepairAction(this));
         actions.put("increase.exp", new IncreaseExpAction(this));
         actions.put("increase.skill", new IncreaseSkillAction(this));
         actions.put("dialog", new DialogAction(this));
@@ -285,11 +285,6 @@ public class AdventureGameplay extends BasicGameplay {
     @Override
     public void onSkillsModified(PlayerSession session) {
         statsHandler.onSkillsModified(session);
-    }
-
-    @Override
-    public void onConstitutionModified(PlayerSession session) {
-        inventoryHandler.onBackpackModified(session);
     }
 
     // --- Effect handling ---
