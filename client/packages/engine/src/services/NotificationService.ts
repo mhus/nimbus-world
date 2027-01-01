@@ -1127,8 +1127,14 @@ export class NotificationService {
   }
 
   private styleConditionBar(bar: HTMLElement, condition: number): void {
+    if (condition <= 0) {
+      // broken, an empty bar would not be seen
+      bar.style.width = '100%';
+      bar.style.background = '#991b1b';
+      return;
+    }
     const color = condition < 0.2 ? '#ef4444' : condition < 0.5 ? '#eab308' : '#22c55e';
-    bar.style.width = `${Math.min(1, Math.max(0, condition)) * 100}%`;
+    bar.style.width = `${Math.min(1, condition) * 100}%`;
     bar.style.background = color;
   }
 
