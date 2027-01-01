@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
 import lombok.experimental.UtilityClass;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.math.NumberUtils;
 
@@ -11,6 +12,7 @@ import org.apache.commons.lang3.math.NumberUtils;
  * Properties of weapons that are used by players and NPCs.
  */
 @UtilityClass
+@Slf4j
 public class WeaponUtil {
 
     /** Reach of a hand in blocks, the client uses the same value */
@@ -40,6 +42,25 @@ public class WeaponUtil {
     public static double getAreaRadius(WItem weapon) {
         if (weapon == null || weapon.getServer() == null) return 0;
         return Math.clamp(NumberUtils.toDouble(weapon.getServer().get("area_radius"), 0), 0, MAX_AREA_RADIUS);
+    }
+
+    /**
+     * Damage over time for everybody who is hit (server property dot), see {@link ActiveEffect#parseDot}.
+     *
+     * @return null if the weapon has none or if it is not valid
+     */
+    public static String getDot(WItem weapon) {
+        String dot = weapon == null || weapon.getServer() == null
+                ? null
+                : weapon.getServer().get("dot");
+        if (StringUtils.isBlank(dot)) return null;
+        try {
+            ActiveEffect.parseDot(dot, weapon.getName());
+            return dot;
+        } catch (IllegalArgumentException e) {
+            log.warn("Invalid dot of item {}: {}", weapon.getName(), e.getMessage());
+            return null;
+        }
     }
 
     /** Whether somebody who stands at the position is hit by an attack on the area */

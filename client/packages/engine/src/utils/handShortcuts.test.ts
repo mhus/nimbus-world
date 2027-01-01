@@ -1,4 +1,4 @@
-import { resolveHandShortcuts } from './handShortcuts';
+import { isHeld, needsHand, resolveHandShortcuts } from './handShortcuts';
 
 const items: Record<string, any> = {
   sword: { title: 'Sword', texture: 'sword.png', parameters: {} },
@@ -52,5 +52,23 @@ describe('resolveHandShortcuts', () => {
     expect(loaded).toContain('bow');
     expect(loaded).not.toContain('cap');
     expect(result.click0.itemId).toBe('sword');
+  });
+});
+
+describe('items for the hands', () => {
+  it('have to be held by the active pair', () => {
+    const worn = { LEFT_HAND_1: 'sword', RIGHT_HAND_2: 'bow', HEAD: 'cap' };
+
+    expect(isHeld('sword', backpack(1, worn))).toBe(true);
+    expect(isHeld('bow', backpack(1, worn))).toBe(false);
+    expect(isHeld('bow', backpack(2, worn))).toBe(true);
+    expect(isHeld('cap', backpack(1, worn))).toBe(false);
+    expect(isHeld('sword', null)).toBe(false);
+  });
+
+  it('are those with the hand as their place', () => {
+    expect(needsHand({ parameters: { wearingSlot: 'HAND' } })).toBe(true);
+    expect(needsHand({ parameters: { shortcut: 'true' } })).toBe(false);
+    expect(needsHand(null)).toBe(false);
   });
 });

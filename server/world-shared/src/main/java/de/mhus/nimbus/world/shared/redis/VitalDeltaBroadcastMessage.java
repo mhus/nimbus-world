@@ -80,6 +80,9 @@ public class VitalDeltaBroadcastMessage {
     /** Weapon item ID used for the attack (for special weapon checks, e.g. silver, boss-only) */
     private String weaponItemId;
 
+    /** Damage over time for the one who is hit, "damage:interval:duration:probability[:type]" */
+    private String dot;
+
     /** Identifies the attack, an area attack has a result for each target */
     private String attackId;
 

@@ -26,13 +26,15 @@ import org.apache.commons.lang3.StringUtils;
 /**
  * Handles inventory management: caching backpack/wearing/shortcut items,
  * resolving shortcut item IDs and actions, sending item use feedback,
- * and creating synthetic fist/block items.
+ * and creating the synthetic fist item.
  */
 @Slf4j
 public class InventoryHandler {
 
     /** Time to switch the hands, no attack is possible meanwhile */
     private static final long HAND_SWITCH_MS = 500;
+
+    private static final String TEXTURE_NOT_HELD = "n:textures/actions/stop.png";
 
     private final AdventureGameplay gameplay;
 
@@ -109,9 +111,8 @@ public class InventoryHandler {
                 }
             }
 
-            // Add synthetic fist/block items (always available)
+            // Add synthetic fist item (always available)
             items.put(BasicGameplay.FIST_ITEM_ID, createSyntheticFistItem(data));
-            items.put(BasicGameplay.BLOCK_ITEM_ID, createSyntheticBlockItem(data));
 
             data.setCachedItems(items);
 
@@ -239,7 +240,6 @@ public class InventoryHandler {
                 yield itemId != null ? itemId : BasicGameplay.FIST_ITEM_ID;
             }
             case "fist" -> BasicGameplay.FIST_ITEM_ID;
-            case "block" -> BasicGameplay.BLOCK_ITEM_ID;
             case "interact" -> BasicGameplay.SHORTCUT_INTERACT_ACTION;
             default -> null; // 'none', 'cmd' -> no item
         };
@@ -323,29 +323,9 @@ public class InventoryHandler {
                 .build();
     }
 
-    /**
-     * Create synthetic block item with defense stats derived from character skills.
-     * Base physical defense from combat.defense skill level.
-     */
-    public WItem createSyntheticBlockItem(AdventureData data) {
-        var skills = data.getCachedSkills();
-        int defense = skills != null ? AdventureSkills.COMBAT_DEFENSE.getValue(skills) : 0;
-        double physDef = 1.0 + defense * 0.1;
-        double physEvasion = 0.1 + defense * 0.005;
-
-        return WItem.builder()
-                .name(BasicGameplay.BLOCK_ITEM_ID)
-                .publicData(Item.builder()
-                        .name(BasicGameplay.BLOCK_ITEM_ID)
-                        .title("Block")
-                        .texture("n:textures/hands/block.png")
-                        .build())
-                .server(Map.of(
-                        "action",
-                        "block",
-                        "effects",
-                        "physical.defense:" + physDef + ",physical.evasion:" + physEvasion))
-                .build();
+    /** A weapon that is only carried does nothing, the client shows a stop sign instead of its effect */
+    public void sendNotHeld(PlayerSession session) {
+        gameplay.getClientService().sendCommand(session, "flashImage", List.of(TEXTURE_NOT_HELD, "500", "0.8", "0.15"));
     }
 
     /** Whether the player carries the item, a shortcut may still know one that is gone. */

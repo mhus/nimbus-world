@@ -7,7 +7,6 @@ package de.mhus.nimbus.world.shared.gameplay;
 public final class CombatConstants {
 
     public static final String FIST_ITEM_ID = "__fist__";
-    public static final String BLOCK_ITEM_ID = "__block__";
 
     private CombatConstants() {}
 }

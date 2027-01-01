@@ -5,6 +5,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.GameplayAction;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
@@ -18,6 +19,9 @@ public class RepairAction implements GameplayAction {
     private static final String RESTORE_PREFIX = "restore_";
 
     private static final String RESTORE_ALL = RESTORE_PREFIX + "all";
+
+    /** Scrolls are charged, not repaired */
+    private static final String RESTORE_SCROLL = RESTORE_PREFIX + "scroll";
 
     private final AdventureGameplay adventure;
 
@@ -125,11 +129,27 @@ public class RepairAction implements GameplayAction {
 
         if (repaired) {
             adventure.getGameplayService().onBackpackModified(session);
-            adventure.getClientService().sendNotification(session, 3, "", "Repaired", "n:textures/actions/repair.png");
+            adventure
+                    .getClientService()
+                    .sendNotification(
+                            session,
+                            3,
+                            "",
+                            I18nUtil.builder()
+                                    .en(isOnlyCharge(serverInfo) ? "Recharged" : "Repaired")
+                                    .de(isOnlyCharge(serverInfo) ? "Aufgeladen" : "Repariert")
+                                    .build(),
+                            "n:textures/actions/repair.png");
             log.info("Player {} repaired items at block/entity", session.getEntityId());
         }
 
         return repaired;
+    }
+
+    private static boolean isOnlyCharge(Map<String, String> serverInfo) {
+        return serverInfo.keySet().stream()
+                .filter(key -> key.startsWith(RESTORE_PREFIX))
+                .allMatch(RESTORE_SCROLL::equals);
     }
 
     /** @param category what is repaired (weapon, armor, tool ...), null for everything the player carries */

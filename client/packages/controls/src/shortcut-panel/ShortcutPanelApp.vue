@@ -203,7 +203,6 @@ interface SpecialAction {
 const SPECIAL_ACTIONS: SpecialAction[] = [
   { type: 'interact',     name: 'Interact',     iconPath: 'n:textures/hands/interact.png' },
   { type: 'fist',         name: 'Fist',         iconPath: 'n:textures/hands/fist.png' },
-  { type: 'block',        name: 'Block',        iconPath: 'n:textures/hands/block.png' },
   { type: 'left_hand',    name: 'Left Hand',    iconPath: 'n:textures/hands/left_hand_1.png' },
   { type: 'right_hand',   name: 'Right Hand',   iconPath: 'n:textures/hands/right_hand_1.png' },
 ];

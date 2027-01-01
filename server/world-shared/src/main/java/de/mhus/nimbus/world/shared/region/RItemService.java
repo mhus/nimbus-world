@@ -30,6 +30,9 @@ public class RItemService {
     /** Server property of a template, overrides what its type says */
     public static final String PROPERTY_UNIQUE = "unique";
 
+    /** Five times 0.2 is not exactly 1 */
+    private static final double CONDITION_TOLERANCE = 1e-6;
+
     private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
     private static final Set<String> UNIQUE_TYPES = Set.of("weapon", "armor", "tool");
 
@@ -121,10 +124,10 @@ public class RItemService {
         RItem item =
                 modify(regionId, itemId, new Update().inc("condition", -delta).set("updatedAt", Instant.now()));
         if (item == null) return Optional.empty();
-        if (item.getCondition() > RItem.CONDITION_BROKEN) return Optional.of(item.getCondition());
+        if (item.getCondition() > RItem.CONDITION_BROKEN + CONDITION_TOLERANCE) return Optional.of(item.getCondition());
         mongoTemplate.updateFirst(
                 byItemId(regionId, itemId)
-                        .addCriteria(Criteria.where("condition").lt(RItem.CONDITION_BROKEN)),
+                        .addCriteria(Criteria.where("condition").lte(RItem.CONDITION_BROKEN + CONDITION_TOLERANCE)),
                 new Update().set("condition", RItem.CONDITION_BROKEN),
                 RItem.class);
         return Optional.of(RItem.CONDITION_BROKEN);

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -99,6 +100,61 @@ class CombatHandlerTest {
         verify(items).wear(eq("r1"), eq(BOOTS), anyDouble());
         verify(items, never()).wear(anyString(), eq(BROKEN_PLATE), anyDouble());
         verify(items, never()).wear(anyString(), eq(SWORD), anyDouble());
+    }
+
+    @Test
+    void aScrollLosesItsChargeWhenItIsUsedButNotAgainWhenItHits() {
+        WItem scroll = attacking("scroll~a", 1.0);
+        data.setCachedItems(Map.of("scroll~a", scroll));
+        when(items.wear(anyString(), anyString(), anyDouble())).thenReturn(Optional.of(0.0));
+
+        assertThat(combat.useUp(session, data, scroll)).isTrue();
+        combat.wearWeapon(session, data, "scroll~a", "attack1");
+
+        verify(items, times(1)).wear("r1", "scroll~a", 1);
+        verify(gameplay.getClientService()).sendNotification(eq(session), anyInt(), any(), contains("is empty"), any());
+        assertThat(combat.useUp(session, data, scroll)).isFalse();
+    }
+
+    @Test
+    void oneOfAStackIsUsed() {
+        WItem flask = attacking("flask", null);
+        when(gameplay.getGameplayService().reduceItem(session, "flask", 1)).thenReturn(true, false);
+
+        assertThat(combat.useUp(session, data, flask)).isTrue();
+        assertThat(combat.useUp(session, data, flask)).isFalse();
+        verify(items, never()).wear(anyString(), anyString(), anyDouble());
+    }
+
+    @Test
+    void poisonWorksOnAfterTheHitButDoesNotAddUp() {
+        for (int i = 0; i < 2; i++) {
+            combat.handleIncomingAttack(
+                    session,
+                    data,
+                    VitalDeltaBroadcastMessage.builder()
+                            .sourceEntityId("fox")
+                            .targetEntityId("@p:c1")
+                            .physicalDamage(50)
+                            .physicalAccuracy(1000)
+                            .critMultiplier(1)
+                            .weaponItemId("flask")
+                            .dot("2:1:10:1")
+                            .build());
+        }
+
+        assertThat(data.getActiveEffects()).singleElement().satisfies(effect -> {
+            assertThat(effect.getSource()).isEqualTo("dot:flask");
+            assertThat(effect.getValue()).isEqualTo(-2);
+        });
+    }
+
+    private static WItem attacking(String itemId, Double condition) {
+        return WItem.builder()
+                .name(itemId)
+                .condition(condition)
+                .server(Map.of("action", "attack"))
+                .build();
     }
 
     private static WItem item(String itemId, double condition) {

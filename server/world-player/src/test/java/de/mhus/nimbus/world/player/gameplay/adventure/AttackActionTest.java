@@ -12,6 +12,9 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.mhus.nimbus.generated.configs.PlayerBackpack;
+import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
+import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
@@ -53,7 +56,7 @@ class AttackActionTest {
     }
 
     @Test
-    void theWeaponInUseCountsEvenIfItIsNotWorn() {
+    void theWeaponInTheHandCounts() {
         sword(1.0);
 
         assertThat(attack()).isTrue();
@@ -91,6 +94,38 @@ class AttackActionTest {
         when(gameplay.getInventoryHandler().hasItem(any(), eq(SWORD))).thenReturn(false);
 
         assertThat(attack()).isFalse();
+    }
+
+    @Test
+    void aWeaponThatIsOnlyCarriedShowsAStopSign() {
+        sword(1.0);
+        ((AdventureData) session.getGameplayData()).getCachedBackpack().setActiveHandPair(2);
+
+        assertThat(attack()).isFalse();
+
+        verify(gameplay.getVitalDeltaPublisher(), never()).publishAttack(any(VitalDeltaBroadcastMessage.class));
+        verify(gameplay.getInventoryHandler()).sendNotHeld(session);
+    }
+
+    @Test
+    void aFlaskIsThrownOutOfTheBackpackAndUsedUp() {
+        WItem flask = flask();
+        when(gameplay.getCombatHandler().useUp(any(), any(), eq(flask))).thenReturn(true);
+
+        assertThat(attack()).isTrue();
+
+        assertThat(published().getDot()).isEqualTo("2:1:10:1");
+        verify(gameplay.getCombatHandler()).useUp(any(), any(), eq(flask));
+    }
+
+    @Test
+    void thereIsNoAttackWithoutAFlask() {
+        WItem flask = flask();
+        when(gameplay.getCombatHandler().useUp(any(), any(), eq(flask))).thenReturn(false);
+
+        assertThat(attack()).isFalse();
+
+        verify(gameplay.getVitalDeltaPublisher(), never()).publishAttack(any(VitalDeltaBroadcastMessage.class));
     }
 
     @Test
@@ -142,15 +177,33 @@ class AttackActionTest {
         return attack.getValue();
     }
 
+    private WItem flask() {
+        WItem flask = WItem.builder()
+                .name("flask")
+                .server(Map.of("action", "attack", "effects", "physical.damage:1", "dot", "2:1:10:1"))
+                .build();
+        AdventureData data = new AdventureData();
+        data.initDefaults();
+        data.setCachedItems(Map.of("flask", flask));
+        when(session.getGameplayData()).thenReturn(data);
+        when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn("flask");
+        return flask;
+    }
+
     private void sword(double condition) {
         WItem sword = WItem.builder()
                 .name(SWORD)
                 .condition(condition)
+                .publicData(
+                        Item.builder().parameters(Map.of("wearingSlot", "HAND")).build())
                 .server(Map.of("action", "attack", "effects", "physical.damage:12,physical.accuracy:0.1"))
                 .build();
         AdventureData data = new AdventureData();
         data.initDefaults();
         data.setCachedItems(Map.of(SWORD, sword));
+        data.setCachedBackpack(PlayerBackpack.builder()
+                .wearingItemIds(Map.of(WEARABLE_SLOT.RIGHT_HAND_1, SWORD))
+                .build());
         when(session.getGameplayData()).thenReturn(data);
         when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn(SWORD);
     }

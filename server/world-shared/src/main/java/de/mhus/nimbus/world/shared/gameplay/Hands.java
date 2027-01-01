@@ -25,6 +25,11 @@ public class Hands {
     /** Public parameter of an item that needs both hands */
     public static final String PARAMETER_TWO_HANDED = "twoHanded";
 
+    /** Public parameter of an item with the place where it is worn */
+    private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
+
+    private static final String WEARING_SLOT_HAND = "HAND";
+
     private static final Set<WEARABLE_SLOT> FIRST_PAIR = Set.of(WEARABLE_SLOT.LEFT_HAND_1, WEARABLE_SLOT.RIGHT_HAND_1);
     private static final Set<WEARABLE_SLOT> SECOND_PAIR = Set.of(WEARABLE_SLOT.LEFT_HAND_2, WEARABLE_SLOT.RIGHT_HAND_2);
 
@@ -58,10 +63,23 @@ public class Hands {
     }
 
     public static boolean isTwoHanded(WItem item) {
-        return item != null
-                && item.getPublicData() != null
-                && item.getPublicData().getParameters() != null
-                && Boolean.parseBoolean(item.getPublicData().getParameters().get(PARAMETER_TWO_HANDED));
+        return Boolean.parseBoolean(parameter(item, PARAMETER_TWO_HANDED));
+    }
+
+    /** Whether the item can only be used when a hand holds it. Others, e.g. a flask, are used out of the backpack. */
+    public static boolean needsHand(WItem item) {
+        return WEARING_SLOT_HAND.equals(parameter(item, PARAMETER_WEARING_SLOT));
+    }
+
+    /** Whether one of the hands in use holds the item */
+    public static boolean isHeld(PlayerBackpack backpack, String itemId) {
+        return itemId != null
+                && backpack != null
+                && backpack.getWearingItemIds() != null
+                && backpack.getWearingItemIds().entrySet().stream()
+                        .anyMatch(worn -> isHand(worn.getKey())
+                                && isInUse(backpack, worn.getKey())
+                                && itemId.equals(worn.getValue()));
     }
 
     /**
@@ -94,6 +112,14 @@ public class Hands {
             });
         }
         return result;
+    }
+
+    private static String parameter(WItem item, String name) {
+        return item == null
+                        || item.getPublicData() == null
+                        || item.getPublicData().getParameters() == null
+                ? null
+                : item.getPublicData().getParameters().get(name);
     }
 
     private static WEARABLE_SLOT slotOf(String type, int pair) {

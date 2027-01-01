@@ -115,6 +115,10 @@ public class AttackAction implements GameplayAction {
         WItem weaponItem = weaponItemId != null && data.getCachedItems() != null
                 ? data.getCachedItems().get(weaponItemId)
                 : null;
+        if (Hands.needsHand(weaponItem) && !Hands.isHeld(data.getCachedBackpack(), weaponItemId)) {
+            basic.getInventoryHandler().sendNotHeld(session);
+            return false;
+        }
         if (weaponItem != null && weaponItem.broken()) {
             if (isNoticeDue(data)) basic.getCombatHandler().notifyBroken(session, weaponItem);
             return false;
@@ -175,6 +179,9 @@ public class AttackAction implements GameplayAction {
                     data.getNextAttackAllowed() - now);
             return false;
         }
+        if (ItemValues.isUsedUp(weaponItem)
+                && !bareHands
+                && !basic.getCombatHandler().useUp(session, data, weaponItem)) return false;
         data.setNextAttackAllowed(now + (long) cooldownMs);
 
         // Deduct stamina
@@ -219,6 +226,7 @@ public class AttackAction implements GameplayAction {
                 .critChance(critChance)
                 .critMultiplier(critMult)
                 .weaponItemId(weaponItemId)
+                .dot(WeaponUtil.getDot(weaponItem))
                 .build();
         if (areaCenter != null) {
             basic.getVitalDeltaPublisher().publishAreaAttack(attack, playersAllowed, entitiesAllowed);

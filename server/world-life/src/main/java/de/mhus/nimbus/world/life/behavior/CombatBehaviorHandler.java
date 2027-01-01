@@ -270,40 +270,28 @@ public class CombatBehaviorHandler {
         double critMult = getEffective(combatData, "critMultiplier");
         String weaponItemId = combatData.getWeaponItemId();
 
+        VitalDeltaBroadcastMessage attack = VitalDeltaBroadcastMessage.builder()
+                .worldId(worldId.getId())
+                .sourceEntityId(entity.getName())
+                .physicalDamage(physDmg)
+                .physicalAccuracy(physAcc)
+                .magicalDamage(magDmg)
+                .magicalAccuracy(magAcc)
+                .critChance(critChance)
+                .critMultiplier(critMult)
+                .weaponItemId(weaponItemId)
+                .dot(WeaponUtil.getDot(state.getWeapon()))
+                .build();
         double areaRadius = WeaponUtil.getAreaRadius(state.getWeapon());
         if (areaRadius > 0) {
             // NPCs do not hurt each other
             vitalDeltaPublisher.publishAreaAttack(
-                    VitalDeltaBroadcastMessage.builder()
-                            .worldId(worldId.getId())
-                            .sourceEntityId(entity.getName())
-                            .center(attackerPos)
-                            .radius(areaRadius)
-                            .physicalDamage(physDmg)
-                            .physicalAccuracy(physAcc)
-                            .magicalDamage(magDmg)
-                            .magicalAccuracy(magAcc)
-                            .critChance(critChance)
-                            .critMultiplier(critMult)
-                            .weaponItemId(weaponItemId)
-                            .build(),
-                    true,
-                    false);
+                    attack.toBuilder().center(attackerPos).radius(areaRadius).build(), true, false);
             return;
         }
 
         vitalDeltaPublisher.publishAttack(
-                worldId.getId(),
-                targetEntityId,
-                entity.getName(),
-                physDmg,
-                physAcc,
-                magDmg,
-                magAcc,
-                critChance,
-                critMult,
-                null,
-                weaponItemId);
+                attack.toBuilder().targetEntityId(targetEntityId).build());
 
         log.debug(
                 "Entity {} attacked player {} with weapon {} [phys={}/{}, mag={}/{}]",

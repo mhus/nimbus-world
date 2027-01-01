@@ -3,8 +3,12 @@ import { DEFAULT_RANGE, getItemRange } from './TargetingService';
 import type { AppContext } from '../AppContext';
 import type { Vector3 } from '@babylonjs/core';
 import { SelectMode } from './SelectService';
+import { isHeld, needsHand, type HandItem } from '../utils/handShortcuts';
 
 const logger = getLogger('ShortcutService');
+
+/** Shown instead of the effect of an item that cannot be used */
+const STOP_SIGN = 'n:textures/actions/stop.png';
 
 /**
  * Active shortcut state
@@ -244,11 +248,17 @@ export class ShortcutService {
 
       let visualTargetMode: TargetingMode = 'ALL'; // Default
       let range = DEFAULT_RANGE;
+      let usedUp = false;
       if (shortcutDef.itemId && itemService) {
         const item = await itemService.getItem(shortcutDef.itemId);
         if (item) {
           visualTargetMode = item.actionTargeting ?? 'ALL';
           range = getItemRange(item);
+          usedUp = item.condition !== undefined && item.condition <= 0;
+          if (this.isNotHeld(shortcutDef.itemId, item)) {
+            this.showStopSign();
+            return;
+          }
         }
       }
 
@@ -323,7 +333,13 @@ export class ShortcutService {
         );
       }
 
-      // Emit PlayerService event with VISUAL target (always fires)
+      // The server tells the player that the item is broken or empty
+      if (usedUp) {
+        this.showStopSign();
+        return;
+      }
+
+      // Emit PlayerService event with VISUAL target
       const legacyVisualTarget = targetingService.toLegacyTarget(visualTarget);
       playerService.emitShortcutActivated(
         shortcutKey,
@@ -335,6 +351,16 @@ export class ShortcutService {
     } catch (error) {
       logger.error('Failed to fire shortcut', { shortcutNr, shortcutKey }, error as Error);
     }
+  }
+
+  /** An item for the hands does nothing in the backpack. Editors try out items they do not have. */
+  private isNotHeld(itemId: string, item: HandItem): boolean {
+    if (typeof __EDITOR__ !== 'undefined' && __EDITOR__) return false;
+    return needsHand(item) && !isHeld(itemId, this.appContext.services.config?.getPlayerBackpack());
+  }
+
+  private showStopSign(): void {
+    this.appContext.services.notification?.flashImage(STOP_SIGN, 500, 0.8, 0.15);
   }
 
   /**

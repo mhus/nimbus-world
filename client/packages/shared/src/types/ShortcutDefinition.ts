@@ -39,7 +39,7 @@ export interface ShortcutDefinition {
   type: ShortcutActionType; // javaType: String
 
   /**
-   * Item ID to use (for block, attack, or use actions)
+   * Item ID to use (for attack or use actions)
    * Optional - if not specified, uses currently selected item
    *
    * The referenced item's ItemData contains:

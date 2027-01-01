@@ -243,6 +243,8 @@ public class VitalDeltaBroadcastListener {
             return;
         }
 
+        combatData.addDot(msg.getDot(), msg.getWeaponItemId());
+
         // Apply damage to health
         VitalValue health = combatData.getVital("health");
         if (health != null) {

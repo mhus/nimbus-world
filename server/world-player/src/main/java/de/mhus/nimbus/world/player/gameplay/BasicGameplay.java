@@ -45,7 +45,6 @@ public class BasicGameplay implements Gameplay {
 
     public static final String SHORTCUT_INTERACT_ACTION = "__shortcut_interact__";
     public static final String FIST_ITEM_ID = CombatConstants.FIST_ITEM_ID;
-    public static final String BLOCK_ITEM_ID = CombatConstants.BLOCK_ITEM_ID;
 
     @Autowired
     @Getter

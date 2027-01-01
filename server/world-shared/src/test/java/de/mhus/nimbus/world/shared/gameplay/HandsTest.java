@@ -61,6 +61,24 @@ class HandsTest {
         assertThat(Hands.withDefaultShortcuts(null).get("click0").getType()).isEqualTo(Hands.LEFT);
     }
 
+    @Test
+    void anItemIsHeldByTheActivePairOnly() {
+        var worn = Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword", WEARABLE_SLOT.HEAD, "cap");
+
+        assertThat(Hands.isHeld(hands(1, worn), "sword")).isTrue();
+        assertThat(Hands.isHeld(hands(2, worn), "sword")).isFalse();
+        assertThat(Hands.isHeld(hands(1, worn), "cap")).isFalse();
+        assertThat(Hands.isHeld(null, "sword")).isFalse();
+    }
+
+    @Test
+    void onlyItemsForTheHandsNeedAHand() {
+        assertThat(Hands.needsHand(item(Map.of("wearingSlot", "HAND")))).isTrue();
+        assertThat(Hands.needsHand(item(Map.of("wearingSlot", "HEAD")))).isFalse();
+        assertThat(Hands.needsHand(item(Map.of()))).isFalse();
+        assertThat(Hands.needsHand(null)).isFalse();
+    }
+
     private static PlayerBackpack hands(int pair, Map<WEARABLE_SLOT, String> worn) {
         return PlayerBackpack.builder()
                 .activeHandPair(pair)

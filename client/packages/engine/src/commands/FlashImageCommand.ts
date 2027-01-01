@@ -12,12 +12,13 @@ const logger = getLogger('FlashImageCommand');
  * Flash image command - Displays an animated image flash
  *
  * Usage:
- *   flashImage <assetPath> <duration> <opacity>
+ *   flashImage <assetPath> <duration> <opacity> [size]
  *
  * Parameters:
  *   assetPath - Path to PNG image (e.g., "textures/effects/flash.png")
  *   duration  - Animation duration in milliseconds (e.g., 1000)
  *   opacity   - Image opacity 0.0-1.0 (e.g., 0.5)
+ *   size      - Part of the screen height 0.0-1.0, default 1.0
  *
  * Examples:
  *   flashImage textures/effects/flash.png 1000 0.5
@@ -75,8 +76,14 @@ export class FlashImageCommand extends CommandHandler {
       return { error: 'Opacity must be between 0.0 and 1.0' };
     }
 
+    const size = parameters[3] === undefined ? 1 : toNumber(parameters[3]);
+    if (isNaN(size) || size <= 0 || size > 1.0) {
+      logger.error(`Invalid size: ${parameters[3]}. Must be above 0.0 and at most 1.0.`);
+      return { error: 'Size must be above 0.0 and at most 1.0' };
+    }
+
     // Flash the image
-    notificationService.flashImage(assetPath, duration, opacity);
+    notificationService.flashImage(assetPath, duration, opacity, size);
 
     const message = `Flashing image: ${assetPath} (${duration}ms, opacity ${opacity.toFixed(2)})`;
     logger.debug(message);

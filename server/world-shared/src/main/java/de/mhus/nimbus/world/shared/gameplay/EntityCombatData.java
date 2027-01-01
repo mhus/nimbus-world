@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
+import de.mhus.nimbus.world.shared.region.ItemIds;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,8 @@ import lombok.Data;
  */
 @Data
 public class EntityCombatData extends GameplayData {
+
+    private static final String SOURCE_DOT = "dot:";
 
     /** All vital values keyed by type (health, stamina, mana, etc.) */
     private Map<String, VitalValue> vitals = new LinkedHashMap<>();
@@ -60,6 +63,21 @@ public class EntityCombatData extends GameplayData {
         } else {
             activeEffects.add(effect);
         }
+    }
+
+    /**
+     * Add damage over time. The same source again starts it anew instead of adding to it.
+     *
+     * @param definition see {@link ActiveEffect#parseDot}, nothing happens if it is blank
+     * @param weaponId   what has caused it, e.g. poison
+     * @return the new effect, null if there is none
+     */
+    public ActiveEffect addDot(String definition, String weaponId) {
+        if (definition == null || definition.isBlank()) return null;
+        ActiveEffect dot = ActiveEffect.parseDot(definition, SOURCE_DOT + ItemIds.templateOf(weaponId));
+        removeEffectsBySource(dot.getSource());
+        addEffect(dot);
+        return dot;
     }
 
     /**

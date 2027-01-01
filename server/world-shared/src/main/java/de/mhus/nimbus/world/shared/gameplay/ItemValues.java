@@ -69,15 +69,27 @@ public class ItemValues {
                 && ACTION_ATTACK.equals(item.getServer().get("action"));
     }
 
-    /** 1.0 for a new item down to 0.5 shortly before it breaks, a broken one is useless */
+    /**
+     * Whether the item attacks without being held, e.g. a flask that is thrown or a scroll. Every use takes one of the
+     * stack, the condition of a unique one is its charge.
+     */
+    public static boolean isUsedUp(WItem item) {
+        return isWeapon(item) && !Hands.needsHand(item);
+    }
+
+    /**
+     * 1.0 for a new item down to 0.5 shortly before it breaks, a broken one is useless. What is left of a charge does
+     * not matter as long as there is some.
+     */
     public static double conditionFactor(WItem item) {
         if (item == null || item.getCondition() == null) return 1;
+        if (!item.broken() && isUsedUp(item)) return 1;
         return item.broken() ? 0 : MIN_FACTOR + (1 - MIN_FACTOR) * item.getCondition();
     }
 
-    /** What has to be repaired: weapon, armor, tool ... */
+    /** What has to be repaired: weapon, armor, tool, scroll ... */
     public static String category(WItem item) {
-        if (isWeapon(item)) return CATEGORY_WEAPON;
+        if (isWeapon(item) && !isUsedUp(item)) return CATEGORY_WEAPON;
         return item == null || item.getPublicData() == null
                 ? ""
                 : StringUtils.defaultString(item.getPublicData().getType());

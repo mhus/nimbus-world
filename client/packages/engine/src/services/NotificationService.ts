@@ -1910,15 +1910,16 @@ export class NotificationService {
    * Flash an image on screen
    *
    * Displays an image in the center of the screen that:
-   * - Starts small and scales to full screen height
+   * - Starts small and scales to full screen height, or to a part of it
    * - Animates over the specified duration
    * - Disappears after animation completes
    *
    * @param assetPath Path to PNG image (only .png files accepted)
    * @param duration Animation duration in milliseconds
    * @param opacity Image opacity (0.0-1.0)
+   * @param size Part of the screen height (0.0-1.0), default is all of it
    */
-  flashImage(assetPath: string, duration: number, opacity: number): void {
+  flashImage(assetPath: string, duration: number, opacity: number, size: number = 1): void {
     try {
       // Validate PNG file
       if (!assetPath.toLowerCase().endsWith('.png')) {
@@ -1958,6 +1959,7 @@ export class NotificationService {
       img.style.maxWidth = '100vw';
       img.style.maxHeight = '100vh';
       img.style.objectFit = 'contain';
+      img.style.imageRendering = size < 1 ? 'pixelated' : 'auto';
       img.style.opacity = opacity.toString();
       img.style.transition = `height ${duration}ms ease-out`;
 
@@ -1966,7 +1968,7 @@ export class NotificationService {
 
       // Start animation after a brief delay (to ensure transition triggers)
       setTimeout(() => {
-        img.style.height = '100vh'; // Scale to full screen height
+        img.style.height = `${size * 100}vh`;
       }, 50);
 
       // Remove after animation completes

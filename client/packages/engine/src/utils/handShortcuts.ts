@@ -1,5 +1,5 @@
 /**
- * Resolves the shortcuts of the hands to the items they use, counterpart of Hands on the server.
+ * Resolves the shortcuts of the hands to the items they use and knows what has to be held, counterpart of Hands on the server.
  */
 
 import type { PlayerBackpack, ShortcutDefinition } from '@nimbus/shared';
@@ -17,6 +17,18 @@ export interface HandItem {
 type ItemLoader = (itemId: string) => Promise<HandItem | null>;
 
 const isHandShortcut = (type?: string): boolean => type === 'left_hand' || type === 'right_hand';
+
+/** Whether the item can only be used when a hand holds it. Others, e.g. a flask, are used out of the backpack. */
+export function needsHand(item: HandItem | null | undefined): boolean {
+  return item?.parameters?.wearingSlot === 'HAND';
+}
+
+/** Whether one of the hands in use holds the item */
+export function isHeld(itemId: string, backpack: PlayerBackpack | null | undefined): boolean {
+  const worn = (backpack?.wearingItemIds ?? {}) as Record<string, string | undefined>;
+  const pair = backpack?.activeHandPair === 2 ? 2 : 1;
+  return worn[`LEFT_HAND_${pair}`] === itemId || worn[`RIGHT_HAND_${pair}`] === itemId;
+}
 
 /** The item in a hand of the active pair, a two-handed one is used by both hands */
 async function itemInHand(

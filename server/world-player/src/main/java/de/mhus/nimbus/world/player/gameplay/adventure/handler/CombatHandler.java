@@ -5,10 +5,12 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
+import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.Skill;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -39,6 +41,11 @@ public class CombatHandler {
 
     private static final double DEFAULT_ARMOR_WEAR = 0.005;
     private static final double DEFAULT_WEAPON_WEAR = 0.01;
+
+    /** A scroll is empty after one use */
+    private static final double FULL_CHARGE = 1;
+
+    private static final String TEXTURE_POISON = "n:textures/actions/poison.png";
 
     private final AdventureGameplay gameplay;
 
@@ -133,6 +140,7 @@ public class CombatHandler {
                 .sendCommand(
                         session, "playSound", List.of(GameplayUtil.resolveSound(null, GameplayUtil.SOUND_ATTACK_HIT)));
 
+        addDot(session, data, msg);
         wearArmor(session, data, msg.getPhysicalDamage() > 0, msg.getMagicalDamage() > 0);
     }
 
@@ -210,12 +218,33 @@ public class CombatHandler {
         if (worn) gameplay.getStatsHandler().recalculatePassiveStats(data);
     }
 
+    private void addDot(PlayerSession session, AdventureData data, VitalDeltaBroadcastMessage msg) {
+        ActiveEffect dot = data.addDot(msg.getDot(), msg.getWeaponItemId());
+        if (dot == null) return;
+        gameplay.getClientService().sendCommand(session, "effect", List.of("add", TEXTURE_POISON, String.valueOf((long)
+                (dot.getMaxDuration() * 1000))));
+    }
+
+    /**
+     * Use an item that is not held, whether it hits or not: one of a stack is gone, a unique one loses a charge.
+     *
+     * @return false if there is nothing left to use
+     */
+    public boolean useUp(PlayerSession session, AdventureData data, WItem item) {
+        if (item.getCondition() == null) {
+            return gameplay.getGameplayService().reduceItem(session, item.getName(), 1);
+        }
+        return !item.broken() && wear(session, item, getItemWear(item, FULL_CHARGE));
+    }
+
     /** The attack with this weapon has hit. It wears out once, no matter how many targets were hit. */
     public void wearWeapon(PlayerSession session, AdventureData data, String itemId, String attackId) {
         if (itemId == null || data.getCachedItems() == null) return;
         if (attackId != null && attackId.equals(data.getLastWearAttackId())) return;
         data.setLastWearAttackId(attackId);
-        wear(session, data, data.getCachedItems().get(itemId), DEFAULT_WEAPON_WEAR, AdventureSkills.COMBAT_WEAPON_CARE);
+        WItem item = data.getCachedItems().get(itemId);
+        if (ItemValues.isUsedUp(item)) return; // the charge was taken when it was used
+        wear(session, data, item, DEFAULT_WEAPON_WEAR, AdventureSkills.COMBAT_WEAPON_CARE);
     }
 
     /**
@@ -226,8 +255,12 @@ public class CombatHandler {
     private boolean wear(PlayerSession session, AdventureData data, WItem item, double defaultWear, Skill careSkill) {
         if (item == null || item.getCondition() == null || item.broken()) return false;
         double skillFactor = Math.max(0.01, careSkill.getValue(data.getCachedSkills()) / 100.0);
-        var condition = gameplay.getPlayerItemService()
-                .wear(session.getWorldId().getRegionId(), item.getName(), getItemWear(item, defaultWear) / skillFactor);
+        return wear(session, item, getItemWear(item, defaultWear) / skillFactor);
+    }
+
+    private boolean wear(PlayerSession session, WItem item, double delta) {
+        var condition =
+                gameplay.getPlayerItemService().wear(session.getWorldId().getRegionId(), item.getName(), delta);
         if (condition.isEmpty()) return false;
         item.setCondition(condition.get());
         sendCondition(session, item.getName(), item.getCondition());
@@ -243,14 +276,15 @@ public class CombatHandler {
     public void notifyBroken(PlayerSession session, WItem item) {
         var itemData = item.getPublicData();
         String title = itemData != null && itemData.getTitle() != null ? itemData.getTitle() : item.templateName();
+        boolean empty = ItemValues.isUsedUp(item);
         gameplay.getClientService()
                 .sendNotification(
                         session,
                         0,
                         "",
                         I18nUtil.builder()
-                                .en(title + " is broken")
-                                .de(title + " ist kaputt")
+                                .en(title + (empty ? " is empty" : " is broken"))
+                                .de(title + (empty ? " ist leer" : " ist kaputt"))
                                 .build(),
                         itemData != null ? itemData.getTexture() : null);
     }

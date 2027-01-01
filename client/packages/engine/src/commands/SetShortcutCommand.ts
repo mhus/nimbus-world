@@ -14,7 +14,6 @@
  *
  * Types:
  * - none: No action (default)
- * - block: Place/use a block
  * - attack: Attack action
  * - use: Use item action
  *
@@ -27,7 +26,6 @@
  * Examples:
  * - setShortcut key1 attack {"itemId": "sword", "pose": "attack", "duration": 500}
  * - setShortcut click0 use {"itemId": "tool", "wait": 100}
- * - setShortcut key5 block {"itemId": "wall"}
  * - setShortcut click2 none
  */
 
@@ -224,7 +222,6 @@ Keys:
 
 Types:
   none              No action (default)
-  block             Place/use a block
   attack            Attack action
   use               Use item action
 
@@ -237,7 +234,6 @@ Options (JSON object):
 Examples:
   setShortcut key1 attack {"itemId": "sword", "pose": "attack", "duration": 500}
   setShortcut click0 use {"itemId": "tool", "wait": 100}
-  setShortcut key5 block {"itemId": "wall"}
   setShortcut click2 none
   setShortcut list
   setShortcut clear key1`;
