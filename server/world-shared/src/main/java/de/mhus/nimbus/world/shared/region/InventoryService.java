@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.region;
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -71,6 +72,31 @@ public class InventoryService {
         return true;
     }
 
+    /**
+     * Wear an item from the backpack. What was in the slot moves back into the backpack. An item for two hands needs
+     * the other hand of the pair too, whatever one of them holds moves back as well.
+     *
+     * @return false if the item is not in the backpack or the slots have changed meanwhile, nothing is changed then
+     */
+    public boolean equip(RCharacter character, WorldId worldId, String itemId, WEARABLE_SLOT slot) {
+        PlayerBackpack backpack = character.getBackpack();
+        Map<WEARABLE_SLOT, String> worn =
+                backpack == null || backpack.getWearingItemIds() == null ? Map.of() : backpack.getWearingItemIds();
+        Map<WEARABLE_SLOT, String> released = new EnumMap<>(WEARABLE_SLOT.class);
+        if (worn.get(slot) != null) released.put(slot, worn.get(slot));
+
+        WEARABLE_SLOT otherHand = Hands.partnerOf(slot);
+        String otherItemId = otherHand == null ? null : worn.get(otherHand);
+        if (otherItemId != null && (isTwoHanded(worldId, itemId) || isTwoHanded(worldId, otherItemId))) {
+            released.put(otherHand, otherItemId);
+        }
+        return characterService.equipItem(character.getId(), itemId, slot, released);
+    }
+
+    private boolean isTwoHanded(WorldId worldId, String itemId) {
+        return Hands.isTwoHanded(itemService.resolve(worldId, itemId).orElse(null));
+    }
+
     /** Take an item out of the backpack for good. */
     public boolean consume(String characterId, String regionId, String itemId, int amount) {
         if (!take(characterId, itemId, amount)) return false;
@@ -125,6 +151,7 @@ public class InventoryService {
         character.setBackpack(PlayerBackpack.builder()
                 .itemIds(newItems)
                 .wearingItemIds(newWorn)
+                .activeHandPair(Hands.activePair(character.getBackpack()))
                 .build());
         if (character.getPublicData() != null && character.getPublicData().getShortcuts() != null) {
             character

@@ -29,6 +29,8 @@ export enum WEARABLE_GROUP {
 export interface PlayerBackpack {
     itemIds: Record<string, number>; // javaType: java.util.Map<String,Integer>
     wearingItemIds: Record<WEARABLE_SLOT, string>;
+    /** Pair of hands in use, 1 or 2 (LEFT_HAND_1/RIGHT_HAND_1 or LEFT_HAND_2/RIGHT_HAND_2), 1 if missing */
+    activeHandPair?: number; // javaType: Integer
 }
 
 export interface Settings {

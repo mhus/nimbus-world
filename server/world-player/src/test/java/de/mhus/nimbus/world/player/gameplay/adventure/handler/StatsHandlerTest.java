@@ -39,6 +39,22 @@ class StatsHandlerTest {
     }
 
     @Test
+    void onlyTheShieldInTheActiveHandsProtects() {
+        WItem first = armor("shield~a", 1.0, 1.0);
+        WItem second = armor("shield~b", 2.0, 1.0);
+        data.setCachedItems(Map.of(first.getName(), first, second.getName(), second));
+        data.setCachedBackpack(PlayerBackpack.builder()
+                .activeHandPair(2)
+                .wearingItemIds(
+                        Map.of(WEARABLE_SLOT.LEFT_HAND_1, first.getName(), WEARABLE_SLOT.LEFT_HAND_2, second.getName()))
+                .build());
+
+        stats.recalculatePassiveStats(data);
+
+        assertThat(data.getPassiveStats().getPhysicalDefense()).isCloseTo(2.0, within(0.001));
+    }
+
+    @Test
     void combatSkillsAreNotPartOfTheStats() {
         data.setCachedSkills(
                 Map.of("combat_melee", 200, "combat_ranged", 200, "combat_magic", 200, "combat_defense", 200));

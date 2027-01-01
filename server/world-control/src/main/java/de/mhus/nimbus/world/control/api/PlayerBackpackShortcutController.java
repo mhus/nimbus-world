@@ -8,8 +8,10 @@ import de.mhus.nimbus.world.control.dto.PlayerItemDto;
 import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -40,6 +42,7 @@ public class PlayerBackpackShortcutController extends BaseEditorController {
 
     private final RCharacterService characterService;
     private final PlayerItemDtoService itemDtoService;
+    private final RItemService playerItemService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
 
@@ -86,10 +89,22 @@ public class PlayerBackpackShortcutController extends BaseEditorController {
         return ResponseEntity.ok(Map.of(
                 "worldId", worldId,
                 "items", itemDtoService.ofBackpack(parsedWorldId, itemIds),
+                "handItems", handItems(parsedWorldId, backpack),
                 "wornItems",
                         wornItemIds.stream()
                                 .map(itemId -> itemDtoService.of(parsedWorldId, itemId, 1))
                                 .toList()));
+    }
+
+    /** What the shortcuts of the hands use by their type, an empty hand is missing */
+    private Map<String, PlayerItemDto> handItems(WorldId worldId, PlayerBackpack backpack) {
+        Map<String, PlayerItemDto> items = new HashMap<>();
+        for (String type : List.of(Hands.LEFT, Hands.RIGHT)) {
+            String itemId = Hands.itemIn(
+                    backpack, type, id -> playerItemService.resolve(worldId, id).orElse(null));
+            if (itemId != null) items.put(type, itemDtoService.of(worldId, itemId, 1));
+        }
+        return items;
     }
 
     /**
@@ -122,7 +137,12 @@ public class PlayerBackpackShortcutController extends BaseEditorController {
         PlayerInfo playerInfo = character.getPublicData();
         Map<String, ShortcutDefinition> shortcuts = playerInfo != null ? playerInfo.getShortcuts() : null;
 
-        return ResponseEntity.ok(Map.of("shortcuts", shortcuts != null ? shortcuts : Map.of()));
+        // The hands on the mouse buttons are always there, only what the player has assigned can be cleared
+        return ResponseEntity.ok(Map.of(
+                "shortcuts",
+                Hands.withDefaultShortcuts(shortcuts),
+                "assigned",
+                shortcuts != null ? shortcuts.keySet() : Set.of()));
     }
 
     /**

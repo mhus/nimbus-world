@@ -18,6 +18,7 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.PlayerInfo;
 import de.mhus.nimbus.generated.types.ShortcutDefinition;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashMap;
 import java.util.List;
@@ -61,6 +62,49 @@ class InventoryServiceTest {
 
         verify(itemService, times(2)).create(WORLD, "sword");
         verify(characterService, times(2)).addBackpackItem(anyString(), startsWith("sword~"), anyInt());
+    }
+
+    @Test
+    void anItemReplacesOnlyWhatIsInItsSlot() {
+        var character = wearing(Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword", WEARABLE_SLOT.RIGHT_HAND_1, "shield"));
+
+        inventory.equip(character, WORLD, "axe", WEARABLE_SLOT.LEFT_HAND_1);
+
+        verify(characterService)
+                .equipItem("c1", "axe", WEARABLE_SLOT.LEFT_HAND_1, Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword"));
+    }
+
+    @Test
+    void aTwoHandedItemNeedsBothHandsOfThePair() {
+        Item bow = Item.builder()
+                .type("weapon")
+                .parameters(Map.of(Hands.PARAMETER_TWO_HANDED, "true"))
+                .build();
+        when(itemService.resolve(WORLD, "bow"))
+                .thenReturn(Optional.of(WItem.builder().publicData(bow).build()));
+        var character = wearing(Map.of(
+                WEARABLE_SLOT.LEFT_HAND_1, "sword",
+                WEARABLE_SLOT.RIGHT_HAND_1, "shield",
+                WEARABLE_SLOT.LEFT_HAND_2, "bow"));
+
+        inventory.equip(character, WORLD, "bow", WEARABLE_SLOT.LEFT_HAND_1);
+        inventory.equip(character, WORLD, "axe", WEARABLE_SLOT.RIGHT_HAND_2);
+
+        verify(characterService)
+                .equipItem(
+                        "c1",
+                        "bow",
+                        WEARABLE_SLOT.LEFT_HAND_1,
+                        Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword", WEARABLE_SLOT.RIGHT_HAND_1, "shield"));
+        verify(characterService)
+                .equipItem("c1", "axe", WEARABLE_SLOT.RIGHT_HAND_2, Map.of(WEARABLE_SLOT.LEFT_HAND_2, "bow"));
+    }
+
+    private static RCharacter wearing(Map<WEARABLE_SLOT, String> worn) {
+        RCharacter character = new RCharacter();
+        character.setId("c1");
+        character.setBackpack(PlayerBackpack.builder().wearingItemIds(worn).build());
+        return character;
     }
 
     @Test

@@ -12,6 +12,7 @@ import de.mhus.nimbus.world.player.config.ServerSettings;
 import de.mhus.nimbus.world.player.service.PlayerService;
 import de.mhus.nimbus.world.shared.access.AccessSettings;
 import de.mhus.nimbus.world.shared.access.AccessValidator;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.session.WPlayerSession;
 import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
 import de.mhus.nimbus.world.shared.session.WSession;
@@ -98,6 +99,7 @@ public class WorldConfigController {
 
         // Ensure all required fields are set with defaults
         setPlayerInfoDefaults(playerInfo);
+        playerInfo.setShortcuts(Hands.withDefaultShortcuts(playerInfo.getShortcuts()));
         setPlayerBackpackDefaults(playerBackpack);
         setSettingsDefaults(settings);
 
@@ -368,7 +370,9 @@ public class WorldConfigController {
             return ResponseEntity.status(404).body(Map.of("error", "Player not found"));
         }
 
-        return ResponseEntity.ok(playerDataOpt.get().character().getPublicData());
+        PlayerInfo playerInfo = playerDataOpt.get().character().getPublicData();
+        playerInfo.setShortcuts(Hands.withDefaultShortcuts(playerInfo.getShortcuts()));
+        return ResponseEntity.ok(playerInfo);
     }
 
     @GetMapping("/config/playerbackpack")

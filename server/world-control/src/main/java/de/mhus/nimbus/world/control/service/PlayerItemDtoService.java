@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RItemService;
@@ -80,6 +81,7 @@ public class PlayerItemDtoService {
                 .texture(StringUtils.trimToNull(data.getTexture()))
                 .description(StringUtils.trimToNull(data.getDescription()))
                 .wearableSlots(wearingSlot == null ? null : List.of(wearingSlot))
+                .twoHanded(Hands.isTwoHanded(item))
                 .shortcut(Boolean.parseBoolean(parameter(data, PARAMETER_SHORTCUT)))
                 .build();
     }

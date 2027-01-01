@@ -5,6 +5,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.PassiveStats;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -80,7 +81,7 @@ public class StatsHandler {
         if (backpack != null && backpack.getWearingItemIds() != null && items != null) {
             for (var entry : backpack.getWearingItemIds().entrySet()) {
                 String itemId = entry.getValue();
-                if (itemId == null) continue;
+                if (itemId == null || !Hands.isInUse(backpack, entry.getKey())) continue;
 
                 WItem item = items.get(itemId);
                 // What a weapon does for an attack counts only for the attacks made with it

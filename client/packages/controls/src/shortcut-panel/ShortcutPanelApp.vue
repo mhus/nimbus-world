@@ -157,12 +157,12 @@
                   :key="key"
                   class="relative w-14 h-14 rounded border-2 cursor-pointer transition-all hover:border-gray-500 flex flex-col items-center justify-center bg-gray-700"
                   :class="shortcuts[key] ? 'border-amber-600' : 'border-gray-600'"
-                  :title="shortcuts[key] ? shortcuts[key].name || key : key"
+                  :title="shortcutTitle(key)"
                   @click="onSlotClick(key)"
                 >
                   <img
-                    v-if="shortcuts[key]?.iconPath"
-                    :src="getAssetUrl(shortcuts[key].iconPath)"
+                    v-if="shortcutIcon(shortcuts[key])"
+                    :src="getAssetUrl(shortcutIcon(shortcuts[key])!)"
                     :alt="shortcuts[key].name || key"
                     class="w-10 h-10 object-contain"
                     style="image-rendering: pixelated;"
@@ -204,10 +204,8 @@ const SPECIAL_ACTIONS: SpecialAction[] = [
   { type: 'interact',     name: 'Interact',     iconPath: 'n:textures/hands/interact.png' },
   { type: 'fist',         name: 'Fist',         iconPath: 'n:textures/hands/fist.png' },
   { type: 'block',        name: 'Block',        iconPath: 'n:textures/hands/block.png' },
-  { type: 'left_hand_1',  name: 'Left Hand 1',  iconPath: 'n:textures/hands/left_hand_1.png' },
-  { type: 'right_hand_1', name: 'Right Hand 1', iconPath: 'n:textures/hands/right_hand_1.png' },
-  { type: 'left_hand_2',  name: 'Left Hand 2',  iconPath: 'n:textures/hands/left_hand_2.png' },
-  { type: 'right_hand_2', name: 'Right Hand 2', iconPath: 'n:textures/hands/right_hand_2.png' },
+  { type: 'left_hand',    name: 'Left Hand',    iconPath: 'n:textures/hands/left_hand_1.png' },
+  { type: 'right_hand',   name: 'Right Hand',   iconPath: 'n:textures/hands/right_hand_1.png' },
 ];
 
 const SLOT_ROWS = [
@@ -241,6 +239,10 @@ const shortcuts = ref<Record<string, ShortcutDefinition>>({});
 const selectedItem = ref<PlayerItem | null>(null);
 const selectedAction = ref<SpecialAction | null>(null);
 const wornItems = ref<PlayerItem[]>([]);
+/** What the active hands use by the type of their shortcut, an empty hand is missing */
+const handItems = ref<Record<string, PlayerItem>>({});
+/** Slots assigned by the player, the others are only defaults */
+const assignedSlots = ref<string[]>([]);
 
 const wornCounterpart = computed(() =>
   selectedItem.value ? findWornCounterpart(selectedItem.value, wornItems.value) : undefined
@@ -248,9 +250,25 @@ const wornCounterpart = computed(() =>
 
 /** The item that is used by a shortcut */
 const shortcutItem = (shortcut?: ShortcutDefinition): PlayerItem | undefined =>
-  shortcut?.itemId
+  handItems.value[shortcut?.type ?? ''] ?? (shortcut?.itemId
     ? [...backpackItems.value, ...wornItems.value].find(item => item.itemId === shortcut.itemId)
-    : undefined;
+    : undefined);
+
+const isHand = (shortcut: ShortcutDefinition): boolean =>
+  shortcut.type === 'left_hand' || shortcut.type === 'right_hand';
+
+/** A hand shows what it holds, an empty one the fist */
+const shortcutIcon = (shortcut?: ShortcutDefinition): string | undefined => {
+  if (!shortcut || !isHand(shortcut)) return shortcut?.iconPath;
+  return handItems.value[shortcut.type]?.texture ?? 'n:textures/hands/fist.png';
+};
+
+const shortcutTitle = (key: string): string => {
+  const shortcut = shortcuts.value[key];
+  if (!shortcut) return key;
+  const name = shortcut.name || key;
+  return isHand(shortcut) ? `${name}: ${handItems.value[shortcut.type]?.title ?? 'Fist'}` : name;
+};
 
 const getAssetUrl = (texturePath: string): string => {
   if (!texturePath || !worldId.value) return '';
@@ -285,7 +303,7 @@ const onSlotClick = async (slotKey: string) => {
     await doAssign(slotKey, selectedItem.value.itemId);
   } else if (selectedAction.value) {
     await doAssignAction(slotKey, selectedAction.value);
-  } else if (shortcuts.value[slotKey]) {
+  } else if (assignedSlots.value.includes(slotKey)) {
     await doClear(slotKey);
   }
 };
@@ -333,17 +351,19 @@ const doClear = async (slotKey: string) => {
 const loadData = async () => {
   try {
     const [backpackResponse, shortcutResponse] = await Promise.all([
-      apiService.get<{ worldId: string; items: PlayerItem[]; wornItems: PlayerItem[] }>(
+      apiService.get<{ worldId: string; items: PlayerItem[]; wornItems: PlayerItem[]; handItems: Record<string, PlayerItem> }>(
         '/control/player/backpack-shortcut/backpack'
       ),
-      apiService.get<{ shortcuts: Record<string, ShortcutDefinition> }>(
+      apiService.get<{ shortcuts: Record<string, ShortcutDefinition>; assigned: string[] }>(
         '/control/player/backpack-shortcut'
       ),
     ]);
     worldId.value = backpackResponse.worldId || '';
     backpackItems.value = backpackResponse.items || [];
     wornItems.value = backpackResponse.wornItems || [];
+    handItems.value = backpackResponse.handItems || {};
     shortcuts.value = shortcutResponse.shortcuts || {};
+    assignedSlots.value = shortcutResponse.assigned || [];
   } catch (err) {
     console.error('[ShortcutPanel] Failed to load data:', err);
     error.value = 'Failed to load data.';

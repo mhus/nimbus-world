@@ -10,7 +10,7 @@
 /**
  * Shortcut action type
  */
-export type ShortcutActionType = 'use' | 'none' | 'cmd' | 'interact' | 'left_hand_1' | 'right_hand_1' | 'left_hand_2' | 'right_hand_2';
+export type ShortcutActionType = 'use' | 'none' | 'cmd' | 'interact' | 'left_hand' | 'right_hand';
 
 /**
  * Shortcut key type
@@ -33,10 +33,8 @@ export interface ShortcutDefinition {
    * - 'none': No action (default)
    * - 'cmd': Execute a command
    * - 'interact': Interact with target
-   * - 'left_hand_1': Use left hand slot 1
-   * - 'right_hand_1': Use right hand slot 1
-   * - 'left_hand_2': Use left hand slot 2
-   * - 'right_hand_2': Use right hand slot 2
+   * - 'left_hand': Use what is in the left hand of the active pair of hands, the fist if it is empty
+   * - 'right_hand': Use what is in the right hand of the active pair of hands, the fist if it is empty
    */
   type: ShortcutActionType; // javaType: String
 

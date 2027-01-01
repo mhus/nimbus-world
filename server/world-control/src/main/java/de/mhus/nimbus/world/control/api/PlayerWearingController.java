@@ -7,6 +7,8 @@ import de.mhus.nimbus.world.control.dto.PlayerItemDto;
 import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
@@ -36,6 +38,7 @@ import org.springframework.web.bind.annotation.*;
 public class PlayerWearingController extends BaseEditorController {
 
     private final RCharacterService characterService;
+    private final InventoryService inventoryService;
     private final PlayerItemDtoService itemDtoService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
@@ -80,9 +83,14 @@ public class PlayerWearingController extends BaseEditorController {
         }
 
         return ResponseEntity.ok(Map.of(
-                "worldId", worldId,
-                "backpackItems", itemDtoService.ofBackpack(parsedWorldId, itemIds),
-                "wearingItems", wearingItems));
+                "worldId",
+                worldId,
+                "activeHandPair",
+                Hands.activePair(backpack),
+                "backpackItems",
+                itemDtoService.ofBackpack(parsedWorldId, itemIds),
+                "wearingItems",
+                wearingItems));
     }
 
     @PostMapping("/equip")
@@ -143,12 +151,7 @@ public class PlayerWearingController extends BaseEditorController {
             return bad("Item cannot be equipped in slot " + slot.name());
         }
 
-        // Determine old item in slot for swap-back
-        Map<WEARABLE_SLOT, String> wearingItemIds = backpack.getWearingItemIds();
-        String oldItemId = wearingItemIds != null ? wearingItemIds.get(slot) : null;
-
-        // Atomic update via MongoTemplate
-        boolean updated = characterService.equipItem(character.getId(), body.itemId(), slot, oldItemId);
+        boolean updated = inventoryService.equip(character, parsedWorldId, body.itemId(), slot);
         if (!updated) {
             return bad("Failed to equip item (concurrent modification or item not in backpack)");
         }

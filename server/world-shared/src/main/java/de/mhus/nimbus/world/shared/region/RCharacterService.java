@@ -8,6 +8,7 @@ import de.mhus.nimbus.world.shared.sector.RUserRepository;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.mongodb.core.MongoTemplate;
@@ -128,31 +129,35 @@ public class RCharacterService {
     }
 
     /**
-     * Atomically move an item from backpack to a wearing slot.
-     * If the target slot is already occupied, the old item is moved back to backpack.
+     * Atomically move an item from backpack to a wearing slot. What is in the released slots moves back to the
+     * backpack.
      *
      * @param characterId MongoDB document id
      * @param itemId      the item to equip from backpack
      * @param slot        the target wearing slot
-     * @param oldItemId   the item currently in the slot (null if empty)
-     * @return true if the update was applied (item was in backpack and character exists)
+     * @param released    items by the slots that have to be emptied, also the one in the target slot
+     * @return true if the update was applied (item was in backpack, the released slots have not changed)
      */
-    public boolean equipItem(String characterId, String itemId, WEARABLE_SLOT slot, String oldItemId) {
-        Query query = new Query(Criteria.where("id")
+    public boolean equipItem(
+            String characterId, String itemId, WEARABLE_SLOT slot, Map<WEARABLE_SLOT, String> released) {
+        Criteria criteria = Criteria.where("id")
                 .is(characterId)
                 .and("backpack.itemIds." + itemId)
-                .gte(1));
-
+                .gte(1);
         Update update = new Update()
                 .set("backpack.wearingItemIds." + slot.name(), itemId)
-                .inc("backpack.itemIds." + itemId, -1)
                 .set("modifiedAt", Instant.now());
 
-        if (oldItemId != null) {
-            update.inc("backpack.itemIds." + oldItemId, 1);
-        }
+        Map<String, Integer> amounts = new HashMap<>();
+        amounts.put(itemId, -1);
+        released.forEach((releasedSlot, releasedItemId) -> {
+            criteria.and("backpack.wearingItemIds." + releasedSlot.name()).is(releasedItemId);
+            if (releasedSlot != slot) update.unset("backpack.wearingItemIds." + releasedSlot.name());
+            amounts.merge(releasedItemId, 1, Integer::sum);
+        });
+        amounts.forEach((changedItemId, amount) -> update.inc("backpack.itemIds." + changedItemId, amount));
 
-        var result = mongoTemplate.updateFirst(query, update, RCharacter.class);
+        var result = mongoTemplate.updateFirst(new Query(criteria), update, RCharacter.class);
 
         if (result.getModifiedCount() > 0) {
             // Cleanup: remove item key if count dropped to 0
@@ -167,11 +172,23 @@ public class RCharacterService {
         }
 
         log.warn(
-                "equipItem failed: characterId={}, itemId={}, slot={} - item not in backpack or character not found",
+                "equipItem failed: characterId={}, itemId={}, slot={} - item not in backpack or slots have changed",
                 characterId,
                 itemId,
                 slot);
         return false;
+    }
+
+    /**
+     * Change the pair of hands that is in use.
+     *
+     * @param pair 1 or 2
+     * @return false if the character does not exist
+     */
+    public boolean setActiveHandPair(String characterId, int pair) {
+        Query query = new Query(Criteria.where("id").is(characterId));
+        Update update = new Update().set("backpack.activeHandPair", pair).set("modifiedAt", Instant.now());
+        return mongoTemplate.updateFirst(query, update, RCharacter.class).getMatchedCount() > 0;
     }
 
     /**

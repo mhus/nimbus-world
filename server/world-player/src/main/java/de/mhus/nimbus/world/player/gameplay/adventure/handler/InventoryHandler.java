@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.player.gameplay.adventure.handler;
 
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
-import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.PlayerInfo;
 import de.mhus.nimbus.generated.types.ShortcutDefinition;
@@ -11,12 +10,18 @@ import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.BasicGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.region.ItemIds;
+import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * Handles inventory management: caching backpack/wearing/shortcut items,
@@ -25,6 +30,9 @@ import lombok.extern.slf4j.Slf4j;
  */
 @Slf4j
 public class InventoryHandler {
+
+    /** Time to switch the hands, no attack is possible meanwhile */
+    private static final long HAND_SWITCH_MS = 500;
 
     private final AdventureGameplay gameplay;
 
@@ -57,8 +65,7 @@ public class InventoryHandler {
 
             // Cache raw data
             data.setCachedBackpack(backpack != null ? backpack : new PlayerBackpack());
-            data.setCachedShortcuts(
-                    playerInfo != null && playerInfo.getShortcuts() != null ? playerInfo.getShortcuts() : Map.of());
+            data.setCachedShortcuts(Hands.withDefaultShortcuts(playerInfo != null ? playerInfo.getShortcuts() : null));
 
             // Reuse already cached templates, they don't change during a session, but unique items do
             Map<String, WItem> items = new HashMap<>();
@@ -155,9 +162,56 @@ public class InventoryHandler {
         }
     }
 
+    /** Use the other pair of hands. Takes a moment in which the player cannot attack. */
+    public void switchHands(PlayerSession session, AdventureData data) {
+        long now = System.currentTimeMillis();
+        if (now < data.getNextHandSwitchAllowed() || data.getCachedCharacterDocId() == null) return;
+        data.setNextHandSwitchAllowed(now + HAND_SWITCH_MS);
+
+        int pair = Hands.otherPair(Hands.activePair(data.getCachedBackpack()));
+        if (!gameplay.getCharacterService().setActiveHandPair(data.getCachedCharacterDocId(), pair)) {
+            log.warn("Cannot switch the hands of {}, the character does not exist", session.getEntityId());
+            return;
+        }
+        data.setNextAttackAllowed(Math.max(data.getNextAttackAllowed(), now + HAND_SWITCH_MS));
+        refreshInventoryCache(session, data);
+        gameplay.getClientService().sendCommand(session, "ShortcutModified", List.of());
+        notifyHands(session, data, pair);
+    }
+
+    /** The bar with the hands may be hidden, so the player is told what they hold now */
+    private void notifyHands(PlayerSession session, AdventureData data, int pair) {
+        List<WItem> held = Stream.of(Hands.LEFT, Hands.RIGHT)
+                .map(type -> Hands.itemIn(
+                        data.getCachedBackpack(),
+                        type,
+                        id -> data.getCachedItems().get(id)))
+                .filter(Objects::nonNull)
+                .distinct()
+                .map(id -> data.getCachedItems().get(id))
+                .filter(item -> item != null && item.getPublicData() != null)
+                .toList();
+        String titles = held.stream()
+                .map(item -> StringUtils.defaultIfBlank(item.getPublicData().getTitle(), item.templateName()))
+                .collect(Collectors.joining(" + "));
+        gameplay.getClientService()
+                .sendNotification(
+                        session,
+                        3,
+                        "",
+                        I18nUtil.builder()
+                                .en("Hands " + pair + ": " + (held.isEmpty() ? "empty" : titles))
+                                .de("Hände " + pair + ": " + (held.isEmpty() ? "leer" : titles))
+                                .build(),
+                        held.isEmpty()
+                                ? "n:textures/hands/fist.png"
+                                : held.getFirst().getPublicData().getTexture());
+    }
+
     /**
      * Resolve the itemId from a shortcut key using cached data.
-     * Handles shortcut types: 'use' -> shortcutDef.itemId, hand types -> wearing slot.
+     * Handles shortcut types: 'use' -> shortcutDef.itemId, hand types -> item in the
+     * active hand or the fist.
      * Returns null for 'interact', 'none', 'cmd' or if no item is found.
      */
     public String resolveShortcutItemId(PlayerSession session, String shortcutKey) {
@@ -175,10 +229,15 @@ public class InventoryHandler {
 
         return switch (type) {
             case "use" -> shortcutDef.getItemId();
-            case "left_hand_1" -> getWearingItemId(data, WEARABLE_SLOT.LEFT_HAND_1);
-            case "right_hand_1" -> getWearingItemId(data, WEARABLE_SLOT.RIGHT_HAND_1);
-            case "left_hand_2" -> getWearingItemId(data, WEARABLE_SLOT.LEFT_HAND_2);
-            case "right_hand_2" -> getWearingItemId(data, WEARABLE_SLOT.RIGHT_HAND_2);
+            case Hands.LEFT, Hands.RIGHT -> {
+                String itemId = Hands.itemIn(
+                        data.getCachedBackpack(),
+                        type,
+                        id -> data.getCachedItems() != null
+                                ? data.getCachedItems().get(id)
+                                : null);
+                yield itemId != null ? itemId : BasicGameplay.FIST_ITEM_ID;
+            }
             case "fist" -> BasicGameplay.FIST_ITEM_ID;
             case "block" -> BasicGameplay.BLOCK_ITEM_ID;
             case "interact" -> BasicGameplay.SHORTCUT_INTERACT_ACTION;
@@ -287,15 +346,6 @@ public class InventoryHandler {
                         "effects",
                         "physical.defense:" + physDef + ",physical.evasion:" + physEvasion))
                 .build();
-    }
-
-    /**
-     * Get the wearing item ID for a given slot from cached backpack data.
-     */
-    public String getWearingItemId(AdventureData data, WEARABLE_SLOT slot) {
-        var backpack = data.getCachedBackpack();
-        if (backpack == null || backpack.getWearingItemIds() == null) return null;
-        return backpack.getWearingItemIds().get(slot);
     }
 
     /** Whether the player carries the item, a shortcut may still know one that is gone. */

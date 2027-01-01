@@ -96,6 +96,7 @@
                   <p v-if="selectedItem.stacked" class="text-xs text-gray-500 mt-1">Amount: {{ selectedItem.amount }}</p>
                 </div>
               </div>
+              <p v-if="selectedItem.twoHanded" class="text-xs text-gray-400 mt-1">Two-handed, needs both hands</p>
               <p v-if="selectedItem.wearableSlots?.length" class="text-xs text-gray-500 mt-1">Groups: {{ selectedItem.wearableSlots.join(', ') }}</p>
               <p class="text-xs text-gray-500 mt-2 italic">Click a highlighted wearing slot to equip this item</p>
             </div>
@@ -116,7 +117,7 @@
               >
                 <div
                   class="slot-box"
-                  :class="slotClass(def.slot)"
+                  :class="[slotClass(def.slot), { 'opacity-50': isInactiveHand(def.slot) }]"
                   @click="onSlotClick(def.slot)"
                   @mouseenter="hoveredSlot = def.slot"
                   @mouseleave="hoveredSlot = null"
@@ -131,11 +132,22 @@
                     @error="onImageError($event)"
                   />
                   <span v-else-if="wearingItems[def.slot]" class="text-xs text-gray-400 text-center leading-tight px-1">{{ wearingItems[def.slot]!.title?.substring(0, 6) }}</span>
+                  <img
+                    v-else-if="occupiedBy(def.slot)?.texture"
+                    :src="getAssetUrl(occupiedBy(def.slot)!.texture!)"
+                    :alt="occupiedBy(def.slot)!.title"
+                    class="slot-icon opacity-30"
+                    @error="onImageError($event)"
+                  />
                   <span v-else class="text-gray-600 text-lg">-</span>
                   <ItemConditionBar :condition="wearingItems[def.slot]?.condition" />
                 </div>
               </div>
             </div>
+
+            <p class="mx-auto mt-4 text-sm text-gray-400 text-center" style="max-width: 450px;">
+              Hands <span class="font-semibold text-emerald-300">{{ activeHandPair }}</span> in use, press X in the game to switch
+            </p>
 
             <!-- Worn item under the mouse, the space is kept -->
             <div class="mx-auto mt-4 min-h-44" style="max-width: 450px;">
@@ -221,6 +233,25 @@ const wornCounterpart = computed(() =>
     : undefined
 );
 
+/** Pair of hands in use, what the other one holds does nothing */
+const activeHandPair = ref(1);
+
+const handPairOf = (slot: WearableSlot): number | null =>
+  slot.endsWith('_HAND_1') ? 1 : slot.endsWith('_HAND_2') ? 2 : null;
+
+const isInactiveHand = (slot: WearableSlot): boolean => {
+  const pair = handPairOf(slot);
+  return pair !== null && pair !== activeHandPair.value;
+};
+
+/** The two-handed item in the other hand that needs this one too */
+const occupiedBy = (slot: WearableSlot): PlayerItem | null => {
+  const pair = handPairOf(slot);
+  if (pair === null || wearingItems[slot]) return null;
+  const other = wearingItems[`${slot.startsWith('LEFT') ? 'RIGHT' : 'LEFT'}_HAND_${pair}` as WearableSlot];
+  return other?.twoHanded ? other : null;
+};
+
 const hoveredSlot = ref<WearableSlot | null>(null);
 const hoveredItem = computed(() => (hoveredSlot.value ? wearingItems[hoveredSlot.value] : null));
 
@@ -302,10 +333,12 @@ const loadData = async () => {
       worldId: string;
       backpackItems: PlayerItem[];
       wearingItems: Record<WearableSlot, PlayerItem | null>;
+      activeHandPair: number;
     }>('/control/player/wearing');
 
     worldId.value = response.worldId || '';
     backpackItems.value = response.backpackItems || [];
+    activeHandPair.value = response.activeHandPair;
 
     // Update wearing items
     for (const slot of ALL_SLOTS) {

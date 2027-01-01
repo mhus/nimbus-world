@@ -8,6 +8,7 @@ import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.Skill;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -35,10 +36,6 @@ public class CombatHandler {
             WEARABLE_SLOT.ARMS,
             WEARABLE_SLOT.LEFT_RING,
             WEARABLE_SLOT.RIGHT_RING);
-
-    public static final Set<WEARABLE_SLOT> HAND_SLOTS = Set.of(
-            WEARABLE_SLOT.LEFT_HAND_1, WEARABLE_SLOT.RIGHT_HAND_1,
-            WEARABLE_SLOT.LEFT_HAND_2, WEARABLE_SLOT.RIGHT_HAND_2);
 
     private static final double DEFAULT_ARMOR_WEAR = 0.005;
     private static final double DEFAULT_WEAPON_WEAR = 0.01;
@@ -194,7 +191,7 @@ public class CombatHandler {
 
     /**
      * Every worn piece of armor that protects against the damage wears out on its own.
-     * Of the items in the hands only shields are armor.
+     * Of the items in the active hands only shields are armor.
      */
     private void wearArmor(PlayerSession session, AdventureData data, boolean physicalHit, boolean magicalHit) {
         var backpack = data.getCachedBackpack();
@@ -203,9 +200,10 @@ public class CombatHandler {
 
         boolean worn = false;
         for (var entry : backpack.getWearingItemIds().entrySet()) {
+            if (!Hands.isInUse(backpack, entry.getKey())) continue;
             WItem item = items.get(entry.getValue());
             boolean armor = BODY_ARMOR_SLOTS.contains(entry.getKey())
-                    || HAND_SLOTS.contains(entry.getKey()) && "shield".equals(getServerProp(item, "type"));
+                    || Hands.isHand(entry.getKey()) && "shield".equals(getServerProp(item, "type"));
             if (!armor || !matchesDamageType(item, physicalHit, magicalHit)) continue;
             worn |= wear(session, data, item, DEFAULT_ARMOR_WEAR, AdventureSkills.COMBAT_ARMOR_CARE);
         }

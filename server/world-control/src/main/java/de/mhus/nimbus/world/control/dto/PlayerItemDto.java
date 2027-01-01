@@ -10,6 +10,7 @@ import lombok.Builder;
  *
  * @param stacked whether all pieces are the same and only counted, otherwise every piece is an item of its own
  * @param wearableSlots groups of slots where it can be worn
+ * @param twoHanded whether it needs both hands of a pair
  * @param shortcut whether it can be assigned to a shortcut
  * @param condition 1 = new, 0 = broken, null if it does not wear out
  * @param values what it does in its current condition
@@ -27,6 +28,7 @@ public record PlayerItemDto(
         int amount,
         boolean stacked,
         List<String> wearableSlots,
+        boolean twoHanded,
         boolean shortcut,
         Double condition,
         Values values,

@@ -13,6 +13,8 @@ export interface PlayerItem {
   stacked: boolean;
   /** Groups of slots where it can be worn */
   wearableSlots?: string[];
+  /** Whether it needs both hands of a pair */
+  twoHanded: boolean;
   /** Whether it can be assigned to a shortcut */
   shortcut: boolean;
   /** 1 = new, 0 = broken, missing if it does not wear out */

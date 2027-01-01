@@ -1,6 +1,5 @@
 package de.mhus.nimbus.world.player.gameplay.adventure;
 
-import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
@@ -9,6 +8,7 @@ import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
+import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
@@ -19,6 +19,7 @@ import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 
@@ -275,18 +276,22 @@ public class AttackAction implements GameplayAction {
     }
 
     private String resolveWeaponItemId(PlayerSession session, String shortcutKey, JsonNode params) {
-        // Try to resolve from shortcut (e.g. shortcut type "right_hand_1")
+        // Try to resolve from shortcut (e.g. shortcut type "right_hand")
         if (shortcutKey != null) {
             String itemId = basic.resolveShortcutItemId(session, shortcutKey, params);
             if (itemId != null) return itemId;
         }
-        // Fallback: check RIGHT_HAND_1, then LEFT_HAND_1
-        if (!(session.getGameplayData() instanceof AdventureData data)) return null;
-        var backpack = data.getCachedBackpack();
-        if (backpack == null || backpack.getWearingItemIds() == null) return null;
-        String right = backpack.getWearingItemIds().get(WEARABLE_SLOT.RIGHT_HAND_1);
-        if (right != null) return right;
-        return backpack.getWearingItemIds().get(WEARABLE_SLOT.LEFT_HAND_1);
+        // Otherwise the weapon in one of the active hands
+        if (!(session.getGameplayData() instanceof AdventureData data) || data.getCachedItems() == null) return null;
+        return Stream.of(Hands.LEFT, Hands.RIGHT)
+                .map(type -> Hands.itemIn(
+                        data.getCachedBackpack(),
+                        type,
+                        id -> data.getCachedItems().get(id)))
+                .filter(itemId -> itemId != null
+                        && ItemValues.isWeapon(data.getCachedItems().get(itemId)))
+                .findFirst()
+                .orElse(null);
     }
 
     private double calculateRangeSkillFactor(AdventureData data, String rangeType) {

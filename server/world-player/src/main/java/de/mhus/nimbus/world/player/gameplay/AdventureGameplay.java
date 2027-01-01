@@ -353,6 +353,7 @@ public class AdventureGameplay extends BasicGameplay {
                 data.setMovementState(state);
                 log.debug("Player {} movement state: {}", session.getEntityId(), state);
             }
+            case "switchHands" -> inventoryHandler.switchHands(session, data);
             case "fall" -> explorationHandler.handleFallDamage(session, data, messageData);
             case "minHeight" -> {
                 log.info("Player {} hit minHeight in session {}", session.getEntityId(), session.getSessionId());

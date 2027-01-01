@@ -23,7 +23,7 @@ import {
   JumpHandler,
   CycleMovementStateHandler,
   ToggleViewModeHandler,
-  ToggleShortcutsHandler,
+  ToggleShortcutsHandler, SwitchHandsHandler,
   ToggleFullscreenHandler,
   ToggleVisibilityStateHandler,
   ToggleModelSelectorHandler,
@@ -122,6 +122,7 @@ export class InputService {
     this.handlerRegistry.set('cycleMovementState', new CycleMovementStateHandler(this.playerService, this.appContext));
     this.handlerRegistry.set('toggleViewMode', new ToggleViewModeHandler(this.playerService));
     this.handlerRegistry.set('toggleShortcuts', new ToggleShortcutsHandler(this.playerService, this.appContext));
+    this.handlerRegistry.set('switchHands', new SwitchHandsHandler(this.playerService, this.appContext));
     this.handlerRegistry.set('toggleFullscreen', new ToggleFullscreenHandler(this.playerService));
     this.handlerRegistry.set('toggleVisibilityState', new ToggleVisibilityStateHandler(this.playerService, this.appContext));
 

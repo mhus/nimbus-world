@@ -53,6 +53,9 @@ public class AdventureData extends EntityCombatData {
     /** The last attack that has worn the weapon, an area attack may hit several times (transient, not persisted) */
     private transient String lastWearAttackId;
 
+    /** Timestamp until which the hands cannot be switched again (transient, not persisted) */
+    private transient long nextHandSwitchAllowed;
+
     /** Timestamp until which the player is not told again why an attack is not possible (transient, not persisted) */
     private transient long nextAttackNotice;
 

@@ -176,6 +176,24 @@ export class ToggleShortcutsHandler extends InputHandler {
 }
 
 /**
+ * Switch Hands Handler (X key)
+ * Uses the other pair of hands, the server knows which one is active and sends the new shortcuts
+ */
+export class SwitchHandsHandler extends InputHandler {
+  protected onActivate(value: number): void {
+    this.appContext?.services.network?.sendSimpleInteraction('switchHands', '');
+  }
+
+  protected onDeactivate(): void {
+    // No action needed on deactivation
+  }
+
+  protected onUpdate(deltaTime: number, value: number): void {
+    // Switching doesn't need continuous updates
+  }
+}
+
+/**
  * Toggle Visibility State Handler (F2 key)
  * Cycles through visibility states: NONE_VISIBLE -> ONLY_VITALS -> ONLY_SHORTCUTS -> ALL_VISIBLE
  */

@@ -64,6 +64,7 @@ export class WebInputController implements InputController {
   private cycleMovementStateHandler?: InputHandler;
   private toggleViewModeHandler?: InputHandler;
   private toggleShortcutsHandler?: InputHandler;
+  private switchHandsHandler?: InputHandler;
   private toggleFullscreenHandler?: InputHandler;
   private toggleVisibilityStateHandler?: InputHandler;
   private rotateHandler?: InputHandler;
@@ -126,6 +127,10 @@ export class WebInputController implements InputController {
     if (this.toggleShortcutsHandler) {
       this.keyBindings.set('t', this.toggleShortcutsHandler);
       this.keyBindings.set('T', this.toggleShortcutsHandler);
+    }
+    if (this.switchHandsHandler) {
+      this.keyBindings.set('x', this.switchHandsHandler);
+      this.keyBindings.set('X', this.switchHandsHandler);
     }
     if (this.toggleFullscreenHandler) {
       this.keyBindings.set('F6', this.toggleFullscreenHandler);
@@ -192,6 +197,7 @@ export class WebInputController implements InputController {
     this.cycleMovementStateHandler = inputService.getHandler('cycleMovementState');
     this.toggleViewModeHandler = inputService.getHandler('toggleViewMode');
     this.toggleShortcutsHandler = inputService.getHandler('toggleShortcuts');
+    this.switchHandsHandler = inputService.getHandler('switchHands');
     this.toggleFullscreenHandler = inputService.getHandler('toggleFullscreen');
     this.toggleVisibilityStateHandler = inputService.getHandler('toggleVisibilityState');
     this.rotateHandler = inputService.getHandler('rotate');
@@ -223,6 +229,7 @@ export class WebInputController implements InputController {
       this.cycleMovementStateHandler,
       this.toggleViewModeHandler,
       this.toggleShortcutsHandler,
+      this.switchHandsHandler,
       this.toggleVisibilityStateHandler,
       this.rotateHandler,
     ];
@@ -258,6 +265,7 @@ export class WebInputController implements InputController {
     window.addEventListener('keyup', this.onKeyUp);
     this.canvas.addEventListener('click', this.onCanvasClick);
     this.canvas.addEventListener('mousedown', this.onMouseDown);
+    this.canvas.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('mouseup', this.onMouseUp); // On window to catch all mouse up events
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
     document.addEventListener('mousemove', this.onMouseMove);
@@ -501,6 +509,11 @@ export class WebInputController implements InputController {
     }
   };
 
+  /** The right mouse button uses the right hand, no menu of the browser */
+  private onContextMenu = (event: MouseEvent): void => {
+    event.preventDefault();
+  };
+
   /**
    * Handle mouse button down (for block and entity interactions)
    */
@@ -590,6 +603,7 @@ export class WebInputController implements InputController {
     window.removeEventListener('keyup', this.onKeyUp);
     this.canvas.removeEventListener('click', this.onCanvasClick);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
+    this.canvas.removeEventListener('contextmenu', this.onContextMenu);
     window.removeEventListener('mouseup', this.onMouseUp);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
     document.removeEventListener('mousemove', this.onMouseMove);

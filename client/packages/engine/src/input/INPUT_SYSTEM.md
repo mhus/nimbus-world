@@ -21,6 +21,7 @@ AppContext
         │     ├── 'cycleMovementState' → CycleMovementStateHandler
         │     ├── 'toggleViewMode' → ToggleViewModeHandler
         │     ├── 'toggleShortcuts' → ToggleShortcutsHandler
+        │     ├── 'switchHands' → SwitchHandsHandler
         │     ├── 'editSelectionRotator' → EditSelectionRotatorHandler (__EDITOR__)
         │     ├── 'editorActivate' → EditorActivateHandler (__EDITOR__)
         │     ├── 'blockEditorActivate' → BlockEditorActivateHandler (__EDITOR__)

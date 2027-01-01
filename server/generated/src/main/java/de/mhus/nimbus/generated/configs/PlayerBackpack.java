@@ -15,4 +15,7 @@ public class PlayerBackpack {
     private java.util.Map<String, Integer> itemIds;
     @com.fasterxml.jackson.annotation.JsonProperty("wearingItemIds")
     private java.util.Map<WEARABLE_SLOT, String> wearingItemIds;
+    @com.fasterxml.jackson.annotation.JsonProperty("activeHandPair")
+    @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+    private Integer activeHandPair;
 }
