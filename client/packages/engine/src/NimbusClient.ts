@@ -23,6 +23,7 @@ import { ModalService } from './services/ModalService';
 import { NotificationService } from './services/NotificationService';
 import { TeamService } from './services/TeamService';
 import { CompassService } from './services/CompassService';
+import { playWorldSplashScreenAudio, showWorldSplashScreen } from './utils/worldSplashScreen';
 import { EntityService } from './services/EntityService';
 import { ItemService } from './services/ItemService';
 import { ScrawlService } from './scrawl/ScrawlService';
@@ -155,29 +156,6 @@ async function initializeApp(): Promise<AppContext> {
 }
 
 /**
- * Cover the loading of the world with its picture. It stays until the player stands in the world.
- * Without a picture the plain loading screen is seen.
- */
-function showSplashScreen(appContext: AppContext): void {
-  const image = splashScreenEnabled() ? appContext.worldInfo?.splashScreen : undefined;
-  if (image) {
-    appContext.services.notification?.showSplashScreen(image);
-  }
-}
-
-/** The sound comes later than the picture, it needs the audio service. */
-function playSplashScreenAudio(appContext: AppContext): void {
-  const { splashScreen, splashScreenAudio } = appContext.worldInfo ?? {};
-  if (splashScreenEnabled() && splashScreen && splashScreenAudio) {
-    appContext.services.notification?.playSplashScreenAudio(splashScreenAudio);
-  }
-}
-
-function splashScreenEnabled(): boolean {
-  return import.meta.env.VITE_SHOW_SPLASH_SCREEN !== 'false';
-}
-
-/**
  * Initialize core services (Network, BlockType, Shader, Chunk)
  */
 async function initializeCoreServices(appContext: AppContext): Promise<void> {
@@ -207,7 +185,7 @@ async function initializeCoreServices(appContext: AppContext): Promise<void> {
     appContext.services.network = networkService;
 
     // The world is known now, so its picture covers all the rest of the loading
-    showSplashScreen(appContext);
+    showWorldSplashScreen(appContext);
 
     // Register message handlers BEFORE connecting
     logger.debug('Registering message handlers...');
@@ -299,7 +277,7 @@ async function initializeCoreServices(appContext: AppContext): Promise<void> {
     const audioService = new AudioService(appContext);
     appContext.services.audio = audioService;
 
-    playSplashScreenAudio(appContext);
+    playWorldSplashScreenAudio(appContext);
 
     // Initialize ChunkService
     logger.debug('Initializing ChunkService...');

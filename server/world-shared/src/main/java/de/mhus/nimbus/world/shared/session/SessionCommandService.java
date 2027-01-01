@@ -23,6 +23,8 @@ import tools.jackson.databind.node.ObjectNode;
 public class SessionCommandService {
 
     public static final String REDIS_CHANNEL_SESSION_CMD = "s.cmd";
+    /** For world-player, which lets a player travel if nothing is against it. Arguments are x, y and z. */
+    public static final String CMD_FAST_TRAVEL = "fast-travel";
 
     private final WorldRedisMessagingService redisMessaging;
     private final ObjectMapper objectMapper;

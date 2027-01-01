@@ -52,6 +52,7 @@ import {RedirectCommand} from "./RedirectCommand";
 import {BlockInfoCommand} from "./BlockInfoCommand";
 import {BlockTypeInfoCommand} from "./BlockTypeInfoCommand";
 import {TeleportCommand} from "./TeleportCommand";
+import {TravelCommand} from "./TravelCommand";
 import {MoveToCommand} from "./MoveToCommand";
 import {WebGLCheckCommand} from "./WebGLCheckCommand";
 import {ListEntitiesCommand} from "./ListEntitiesCommand";
@@ -238,6 +239,7 @@ export class CommandsFactory {
         commandService.registerHandler(new BlockInfoCommand(appContext));
         commandService.registerHandler(new BlockTypeInfoCommand(appContext));
         commandService.registerHandler(new TeleportCommand(appContext));
+        commandService.registerHandler(new TravelCommand(appContext));
         commandService.registerHandler(new MoveToCommand(appContext));
         commandService.registerHandler(new WebGLCheckCommand(appContext));
 

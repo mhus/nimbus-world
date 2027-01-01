@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.generated.types.Vector2Int;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.service.FastTravelService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
@@ -51,6 +52,7 @@ public class PlayerMapController extends BaseEditorController {
     private final HexMapImageService mapImageService;
     private final WWorldInstanceService instanceService;
     private final MapMarkerService markerService;
+    private final FastTravelService travelService;
 
     @GetMapping("/home")
     @Operation(summary = "Get player's current hex position, world position, and hex grid info")
@@ -184,6 +186,36 @@ public class PlayerMapController extends BaseEditorController {
     }
 
     record SetMarkerRequest(Integer x, Integer z) {}
+
+    @GetMapping("/travel")
+    @Operation(summary = "Get the places the player can travel to")
+    public ResponseEntity<?> getTravelPlaces(HttpServletRequest request) {
+        String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
+        PlayerId playerId = playerOf(request);
+        if (Strings.isBlank(worldId) || playerId == null) {
+            return bad("Not authenticated");
+        }
+        return ResponseEntity.ok(travelService.places(worldId, playerId.getId(), epochOf(WorldId.unchecked(worldId))));
+    }
+
+    @PostMapping("/travel")
+    @Operation(summary = "Travel to one of the places")
+    public ResponseEntity<?> travel(HttpServletRequest request, @RequestBody TravelRequest body) {
+        String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
+        PlayerId playerId = playerOf(request);
+        if (Strings.isBlank(worldId) || playerId == null) {
+            return bad("Not authenticated");
+        }
+        if (Strings.isBlank(body.id())) {
+            return bad("id required");
+        }
+        if (!travelService.travel(worldId, playerId.getId(), epochOf(WorldId.unchecked(worldId)), body.id())) {
+            return notFound("Place not found");
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    record TravelRequest(String id) {}
 
     private static PlayerId playerOf(HttpServletRequest request) {
         String userId = (String) request.getAttribute(AccessFilterBase.ATTR_USER_ID);

@@ -49,28 +49,43 @@
 
     <!-- Map Content -->
     <main v-else class="flex-1 min-h-0 flex flex-col sm:flex-row gap-4 p-4">
-      <!-- Quests, the places of the active one are marked -->
-      <div
-        v-if="quests.length > 0"
-        class="map-height sm:w-64 shrink-0 flex flex-col gap-2 overflow-y-auto"
-        role="radiogroup"
-        aria-label="Active quest"
-      >
-        <button
-          v-for="quest in quests"
-          :key="quest.name"
-          type="button"
-          role="radio"
-          :aria-checked="quest.active"
-          class="w-full shrink-0 px-3 py-2 rounded border text-left transition-colors"
-          :class="quest.active
-            ? 'border-amber-500 bg-amber-900/40'
-            : 'border-gray-700 bg-gray-800 text-gray-400 hover:bg-gray-700'"
-          @click="activateQuest(quest)"
+      <div v-if="quests.length > 0 || places.length > 0" class="map-height sm:w-64 shrink-0 flex flex-col gap-4 overflow-y-auto">
+        <!-- Quests, the places of the active one are marked -->
+        <div
+          v-if="quests.length > 0"
+          class="flex flex-col gap-2"
+          role="radiogroup"
+          aria-label="Active quest"
         >
-          <span class="block text-sm font-bold">{{ i18n(quest.title) }}</span>
-          <span class="block text-xs text-gray-400">{{ i18n(quest.target) }}</span>
-        </button>
+          <button
+            v-for="quest in quests"
+            :key="quest.name"
+            type="button"
+            role="radio"
+            :aria-checked="quest.active"
+            class="w-full shrink-0 px-3 py-2 rounded border text-left transition-colors"
+            :class="quest.active
+              ? 'border-amber-500 bg-amber-900/40'
+              : 'border-gray-700 bg-gray-800 text-gray-400 hover:bg-gray-700'"
+            @click="activateQuest(quest)"
+          >
+            <span class="block text-sm font-bold">{{ i18n(quest.title) }}</span>
+            <span class="block text-xs text-gray-400">{{ i18n(quest.target) }}</span>
+          </button>
+        </div>
+
+        <!-- Fast travel -->
+        <section v-if="places.length > 0" class="flex flex-col gap-2" aria-labelledby="travel-title">
+          <h2 id="travel-title" class="text-sm font-bold text-gray-400">Fast travel</h2>
+          <button
+            v-for="place in places"
+            :key="place.id"
+            type="button"
+            class="w-full shrink-0 px-3 py-2 rounded border border-gray-700 bg-gray-800 hover:bg-gray-700 text-left text-sm transition-colors disabled:opacity-50"
+            :disabled="travelling"
+            @click="travel(place)"
+          ><span aria-hidden="true" class="text-green-400 mr-2">⚑</span>{{ placeTitle(place) }}</button>
+        </section>
       </div>
 
       <div class="flex-1 min-w-0 flex items-center justify-center">
@@ -103,6 +118,18 @@
                 <div class="absolute left-1/2 top-1/2 w-2 h-2 bg-red-500 rounded-full -translate-x-1/2 -translate-y-1/2"></div>
               </div>
             </div>
+            <!-- Places of the fast travel -->
+            <button
+              v-for="place in visiblePlaces"
+              :key="place.id"
+              type="button"
+              class="map-marker text-green-700"
+              :style="positionStyle(place.x, place.z)"
+              :title="`Travel to ${placeTitle(place)}`"
+              :aria-label="`Travel to ${placeTitle(place)}`"
+              :disabled="travelling"
+              @click="travel(place)"
+            >⚑</button>
             <!-- Markers, the player can only remove the own ones -->
             <button
               v-for="marker in visibleMarkers"
@@ -175,8 +202,12 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { i18n } from '@nimbus/shared';
 import { apiService } from '@/services/ApiService';
 import { showErrorToast } from '@/utils/toast';
+import { useModal } from '@/composables/useModal';
 import type { MapMarker } from '@nimbus/shared/generated/dto/MapMarker';
 import type { PlayerQuest } from '@nimbus/shared/generated/dto/PlayerQuest';
+import type { TravelPlace } from '@nimbus/shared/generated/dto/TravelPlace';
+
+const { isInIFrame, closeModal } = useModal();
 
 /** Group of the markers the player has set */
 const CUSTOM_GROUP = 'custom';
@@ -232,6 +263,8 @@ const mapArea = ref<{ centerX: number; centerZ: number; width: number; height: n
 const markers = ref<MapMarker[]>([]);
 /** In a fixed order, the server has the active one first */
 const quests = ref<PlayerQuest[]>([]);
+const places = ref<TravelPlace[]>([]);
+const travelling = ref(false);
 
 const mapImageWidth = ref(0);
 const mapImageHeight = ref(0);
@@ -284,6 +317,11 @@ const isInHex = (x: number, z: number, tolerance = 0): boolean => {
 
 const visibleMarkers = computed(() => markers.value.filter(marker => isInHex(marker.x, marker.z, 1)));
 
+const visiblePlaces = computed(() => places.value.filter(place => isInHex(place.x, place.z, 1)));
+
+/** Only the start of the world has no title */
+const placeTitle = (place: TravelPlace): string => (place.title ? i18n(place.title) : 'Start');
+
 const loadMarkers = async () => {
   try {
     markers.value = await apiService.get<MapMarker[]>('/control/player/map/markers');
@@ -315,8 +353,32 @@ const activateQuest = async (quest: PlayerQuest) => {
   await refresh();
 };
 
+const loadPlaces = async () => {
+  try {
+    places.value = await apiService.get<TravelPlace[]>('/control/player/map/travel');
+  } catch (err) {
+    console.error('[MapPanel] Failed to load travel places:', err);
+    showErrorToast('Failed to load the places to travel to.');
+  }
+};
+
+const travel = async (place: TravelPlace) => {
+  travelling.value = true;
+  try {
+    await apiService.post('/control/player/map/travel', { id: place.id });
+    if (isInIFrame()) {
+      closeModal('travel');
+    }
+  } catch (err) {
+    console.error('[MapPanel] Failed to travel:', err);
+    showErrorToast('Failed to travel there.');
+  } finally {
+    travelling.value = false;
+  }
+};
+
 const refresh = async () => {
-  await Promise.all([loadMarkers(), loadQuests()]);
+  await Promise.all([loadMarkers(), loadQuests(), loadPlaces()]);
 };
 
 const setMarker = async (event: MouseEvent) => {

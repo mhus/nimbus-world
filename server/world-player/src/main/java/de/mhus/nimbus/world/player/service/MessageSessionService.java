@@ -38,6 +38,7 @@ public class MessageSessionService {
     private final ClientService clientService;
     private final PlayerWeatherService playerWeatherService;
     private final QuestSessionService questSessionService;
+    private final FastTravelSessionService fastTravelSessionService;
     private final ObjectMapper objectMapper;
 
     public MessageSessionService(
@@ -46,12 +47,14 @@ public class MessageSessionService {
             ClientService clientService,
             PlayerWeatherService playerWeatherService,
             QuestSessionService questSessionService,
+            FastTravelSessionService fastTravelSessionService,
             ObjectMapper objectMapper) {
         this.redisMessaging = redisMessaging;
         this.sessionManager = sessionManager;
         this.clientService = clientService;
         this.playerWeatherService = playerWeatherService;
         this.questSessionService = questSessionService;
+        this.fastTravelSessionService = fastTravelSessionService;
         this.objectMapper = objectMapper;
     }
 
@@ -102,12 +105,11 @@ public class MessageSessionService {
                 if (!session.isAuthenticated()) continue;
 
                 if (isInWorld(session, worldId) && matchesTarget(session, targetType, target, hexQ, hexR)) {
-                    if (RunningWeatherService.COMMAND.equals(cmd)) {
-                        playerWeatherService.startWeather(session, args);
-                    } else if (QuestService.CMD_REFRESH_QUESTS.equals(cmd)) {
-                        questSessionService.show(session);
-                    } else {
-                        clientService.sendCommand(session, cmd, args);
+                    switch (cmd) {
+                        case RunningWeatherService.COMMAND -> playerWeatherService.startWeather(session, args);
+                        case QuestService.CMD_REFRESH_QUESTS -> questSessionService.show(session);
+                        case SessionCommandService.CMD_FAST_TRAVEL -> fastTravelSessionService.travel(session, args);
+                        default -> clientService.sendCommand(session, cmd, args);
                     }
                     count++;
                 }
