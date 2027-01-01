@@ -48,6 +48,12 @@ public class CombatBehaviorHandler {
     /** Nobody releases a key, effects like a beam end after this time */
     private static final double EFFECT_HOLD_SECONDS = 0.8;
 
+    private static final long ATTACK_POSE_MS = 500;
+    private static final long ATTACK_MS = 1500;
+
+    /** Between the strike of an announced attack and the next warning, the ground must not be full of them */
+    private static final long ANNOUNCED_ATTACK_PAUSE_MS = 2000;
+
     private final BlockBasedMovement blockMovement;
     private final WSessionService sessionService;
     private final VitalDeltaPublisher vitalDeltaPublisher;
@@ -141,7 +147,7 @@ public class CombatBehaviorHandler {
             if (distance <= attackRange) {
                 performAttack(entity, state, entityPos, attackerPos, worldId);
                 state.setCombatAttackCount(1);
-                return generateAttackInPlacePathway(entity, entityPos, attackerPos, currentTime);
+                return generateAttackInPlacePathway(entity, state, entityPos, attackerPos, currentTime);
             }
             EntityPathway attackPathway =
                     generateApproachPathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
@@ -169,11 +175,19 @@ public class CombatBehaviorHandler {
         if (distance > attackRange) {
             // Move towards attacker
             return generateApproachPathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
+        } else if (currentTime < state.getNextAttackTime()) {
+            // In range, but the last attack was announced: watch the attacker
+            return generateInPlacePathway(
+                    entity,
+                    currentTime,
+                    List.of(createWaypoint(entityPos, attackerPos, ENTITY_POSES.IDLE, currentTime + ATTACK_POSE_MS)));
         } else {
             // In range: attack and stay close
             state.setCombatAttackCount(state.getCombatAttackCount() + 1);
             performAttack(entity, state, entityPos, attackerPos, worldId);
-            return generateAttackInPlacePathway(entity, entityPos, attackerPos, currentTime);
+            long delayMs = getAttackDelayMs(state);
+            if (delayMs > 0) state.setNextAttackTime(currentTime + delayMs + ANNOUNCED_ATTACK_PAUSE_MS);
+            return generateAttackInPlacePathway(entity, state, entityPos, attackerPos, currentTime);
         }
     }
 
@@ -209,42 +223,46 @@ public class CombatBehaviorHandler {
 
     /**
      * Generate short attack pathway (entity stays in place, faces attacker, plays attack pose).
+     * An announced attack keeps the entity there until it strikes.
      */
     private EntityPathway generateAttackInPlacePathway(
-            WEntity entity, Vector3 entityPos, Vector3 attackerPos, long currentTime) {
-        Rotation rotation = calculateRotationTowards(entityPos, attackerPos);
+            WEntity entity, SimulationState state, Vector3 entityPos, Vector3 attackerPos, long currentTime) {
+        long duration = Math.max(ATTACK_MS, getAttackDelayMs(state));
+        return generateInPlacePathway(
+                entity,
+                currentTime,
+                List.of(
+                        createWaypoint(entityPos, attackerPos, ENTITY_POSES.ATTACK, currentTime + ATTACK_POSE_MS),
+                        // Brief idle after attack
+                        createWaypoint(entityPos, attackerPos, ENTITY_POSES.IDLE, currentTime + duration)));
+    }
 
-        // Attack animation waypoint (stay in place)
-        Waypoint attackWp = Waypoint.builder()
-                .timestamp(currentTime + 500)
-                .target(Vector3.builder()
-                        .x(entityPos.getX())
-                        .y(entityPos.getY())
-                        .z(entityPos.getZ())
-                        .build())
-                .rotation(rotation)
-                .pose(ENTITY_POSES.ATTACK)
-                .build();
-
-        // Brief idle after attack
-        Waypoint idleWp = Waypoint.builder()
-                .timestamp(currentTime + 1500)
-                .target(Vector3.builder()
-                        .x(entityPos.getX())
-                        .y(entityPos.getY())
-                        .z(entityPos.getZ())
-                        .build())
-                .rotation(rotation)
-                .pose(ENTITY_POSES.IDLE)
-                .build();
-
+    private EntityPathway generateInPlacePathway(WEntity entity, long currentTime, List<Waypoint> waypoints) {
         return EntityPathway.builder()
                 .entityId(entity.getName())
                 .startAt(currentTime)
-                .waypoints(List.of(attackWp, idleWp))
+                .waypoints(waypoints)
                 .isLooping(false)
                 .idlePose(ENTITY_POSES.IDLE)
                 .build();
+    }
+
+    /** Waypoint at the place of the entity, it faces the attacker */
+    private Waypoint createWaypoint(Vector3 entityPos, Vector3 attackerPos, ENTITY_POSES pose, long timestamp) {
+        return Waypoint.builder()
+                .timestamp(timestamp)
+                .target(Vector3.builder()
+                        .x(entityPos.getX())
+                        .y(entityPos.getY())
+                        .z(entityPos.getZ())
+                        .build())
+                .rotation(calculateRotationTowards(entityPos, attackerPos))
+                .pose(pose)
+                .build();
+    }
+
+    private long getAttackDelayMs(SimulationState state) {
+        return Math.round(WeaponUtil.getAreaDelay(state.getWeapon()) * 1000);
     }
 
     /**
@@ -286,7 +304,10 @@ public class CombatBehaviorHandler {
         if (areaRadius > 0) {
             // NPCs do not hurt each other
             vitalDeltaPublisher.publishAreaAttack(
-                    attack.toBuilder().center(attackerPos).radius(areaRadius).build(), true, false);
+                    attack.toBuilder().center(attackerPos).radius(areaRadius).build(),
+                    WeaponUtil.getAreaDelay(state.getWeapon()),
+                    true,
+                    false);
             return;
         }
 

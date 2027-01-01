@@ -94,6 +94,9 @@ public class VitalDeltaBroadcastMessage {
     /** Radius of the attacked area in blocks */
     private double radius;
 
+    /** No roll for hit or evasion, only the defense counts. For areas that one can leave in time. */
+    private boolean sureHit;
+
     // --- Sound fields (optional, used to relay positional sound via ATTACK_RESULT) ---
 
     /** Sound URL to play at the source entity's position (e.g. NPC hit sound) */

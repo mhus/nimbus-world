@@ -2,6 +2,8 @@ package de.mhus.nimbus.world.shared.redis;
 
 import de.mhus.nimbus.world.shared.gameplay.VitalType;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -21,6 +23,12 @@ public class VitalDeltaPublisher {
 
     private static final String CHANNEL_PLAYER = "v.d.p";
     private static final String CHANNEL_ENTITY = "v.d.e";
+
+    /** The strike waits a little longer than the warning is shown, for players with a slow connection */
+    private static final double STRIKE_GRACE_SECONDS = 0.25;
+
+    /** Who stands with the feet on the edge of the warning is out of it */
+    private static final double STRIKE_EDGE = 0.3;
 
     private final WorldRedisMessagingService redisMessaging;
     private final ObjectMapper objectMapper;
@@ -192,6 +200,27 @@ public class VitalDeltaPublisher {
                     attack.getWorldId(),
                     e);
         }
+    }
+
+    /**
+     * Publish an attack on an area that is announced: the strike comes after the delay and hits everybody who is
+     * in the area then. It comes even if the attacker is gone by that time.
+     *
+     * @param delaySeconds Seconds the warning is shown, 0 = strike at once like any other area attack
+     */
+    public void publishAreaAttack(
+            VitalDeltaBroadcastMessage attack, double delaySeconds, boolean players, boolean entities) {
+        if (delaySeconds <= 0) {
+            publishAreaAttack(attack, players, entities);
+            return;
+        }
+        VitalDeltaBroadcastMessage strike = attack.toBuilder()
+                .radius(Math.max(attack.getRadius() - STRIKE_EDGE, attack.getRadius() / 2))
+                .sureHit(true)
+                .build();
+        long delayMs = Math.round((delaySeconds + STRIKE_GRACE_SECONDS) * 1000);
+        CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS)
+                .execute(() -> publishAreaAttack(strike, players, entities));
     }
 
     /** Publish the result of an attack without a sound. */

@@ -736,6 +736,35 @@ describe('ScrawlExecutor', () => {
       expect(options.target).toEqual({ x: 0, y: 61, z: 5 });
     });
 
+    it('keeps a position in a variable, the target moves on', async () => {
+      const target = { currentPosition: { x: 1, y: 60, z: 2 }, id: 'grauer' };
+      effectRegistry.register(
+        'move',
+        class extends ScrawlEffectHandler<unknown> {
+          execute(): void {
+            target.currentPosition.x = 9;
+          }
+        }
+      );
+      const script: ScrawlScript = {
+        id: 'test-script',
+        root: {
+          kind: 'Sequence',
+          steps: [
+            { kind: 'SetVar', name: 'place', value: '$targetGround' },
+            { kind: 'Play', effectId: 'move' },
+            { kind: 'Play', effectId: 'test', ctx: { kept: '$place', now: '$targetGround' } },
+          ],
+        },
+      };
+
+      await new ScrawlExecutor(effectFactory, mockScriptLibrary, mockAppContext, script, { vars: { target } }).start();
+
+      const { options } = TestEffectHandler.calls[0];
+      expect(options.kept).toEqual({ x: 1, y: 60, z: 2 });
+      expect(options.now).toEqual({ x: 9, y: 60, z: 2 });
+    });
+
     it('hits a block in its middle, the server sends that as position', async () => {
       const block = { block: { position: { x: 3, y: 60, z: 4 } } };
       expect((await play({ position: '$targetPos' }, { target: block })).position).toEqual({ x: 3.5, y: 60.5, z: 4.5 });

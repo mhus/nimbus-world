@@ -90,17 +90,7 @@ public class CombatHandler {
         double defMagEvasion = getEffectiveStat(data, "magical.evasion") * magDefSkill;
 
         // Resolve damage
-        double damage = CombatResolver.resolve(
-                msg.getPhysicalDamage(),
-                msg.getPhysicalAccuracy(),
-                msg.getMagicalDamage(),
-                msg.getMagicalAccuracy(),
-                msg.getCritChance(),
-                msg.getCritMultiplier(),
-                defPhysDef,
-                defPhysEvasion,
-                defMagDef,
-                defMagEvasion);
+        double damage = CombatResolver.resolve(msg, defPhysDef, defPhysEvasion, defMagDef, defMagEvasion);
 
         // A player learns whether the attack has hit, NPCs do not care
         if (Strings.CS.startsWith(msg.getSourceEntityId(), "@")) {

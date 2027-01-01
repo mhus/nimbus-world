@@ -136,7 +136,7 @@ class AttackActionTest {
                 .isTrue();
 
         var attack = ArgumentCaptor.forClass(VitalDeltaBroadcastMessage.class);
-        verify(gameplay.getVitalDeltaPublisher()).publishAreaAttack(attack.capture(), eq(false), eq(true));
+        verify(gameplay.getVitalDeltaPublisher()).publishAreaAttack(attack.capture(), eq(2.0), eq(false), eq(true));
         assertThat(attack.getValue().getRadius()).isEqualTo(3);
         assertThat(attack.getValue().getCenter().getX()).isEqualTo(4);
     }
@@ -209,8 +209,10 @@ class AttackActionTest {
     }
 
     private WItem areaWeapon(String gameMode) {
-        WItem staff =
-                WItem.builder().name("staff").server(Map.of("area_radius", "3")).build();
+        WItem staff = WItem.builder()
+                .name("staff")
+                .server(Map.of("area_radius", "3", "area_delay", "2"))
+                .build();
         AdventureData data = new AdventureData();
         data.setCachedItems(Map.of("staff", staff));
         when(session.getGameplayData()).thenReturn(data);

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -130,8 +131,28 @@ class CombatBehaviorHandlerTest {
                         argThat(attack -> attack.getRadius() == 3
                                 && attack.getCenter().getX() == 10
                                 && "mage".equals(attack.getSourceEntityId())),
+                        eq(0.0),
                         eq(true),
                         eq(false));
+    }
+
+    @Test
+    void announcedAttack_waitsForTheStrikeAndPauses() {
+        WItem weapon = weapon("ranged");
+        weapon.setServer(Map.of("rangeType", "ranged", "area_radius", "3", "area_delay", "2"));
+        state.setWeapon(weapon);
+
+        var attack = handler.generateCombatPathway(state.getEntity(), state, 1000, WORLD, 0);
+        var pause = handler.generateCombatPathway(state.getEntity(), state, 3000, WORLD, 0);
+
+        assertThat(attack.getWaypoints().getLast().getTimestamp()).isEqualTo(3000);
+        assertThat(pause.getWaypoints())
+                .singleElement()
+                .satisfies(waypoint -> assertThat(waypoint.getPose()).isEqualTo(ENTITY_POSES.IDLE));
+        verify(vitalDeltaPublisher).publishAreaAttack(any(), eq(2.0), eq(true), eq(false));
+
+        handler.generateCombatPathway(state.getEntity(), state, 5000, WORLD, 0);
+        verify(vitalDeltaPublisher, times(2)).publishAreaAttack(any(), eq(2.0), eq(true), eq(false));
     }
 
     @Test

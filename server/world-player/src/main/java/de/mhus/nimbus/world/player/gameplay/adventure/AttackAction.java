@@ -229,7 +229,8 @@ public class AttackAction implements GameplayAction {
                 .dot(WeaponUtil.getDot(weaponItem))
                 .build();
         if (areaCenter != null) {
-            basic.getVitalDeltaPublisher().publishAreaAttack(attack, playersAllowed, entitiesAllowed);
+            basic.getVitalDeltaPublisher()
+                    .publishAreaAttack(attack, WeaponUtil.getAreaDelay(weaponItem), playersAllowed, entitiesAllowed);
         } else {
             basic.getVitalDeltaPublisher().publishAttack(attack);
         }

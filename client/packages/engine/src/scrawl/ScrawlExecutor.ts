@@ -298,7 +298,8 @@ export class ScrawlExecutor {
           await this.waitEvent(step.name, step.timeout ?? 0);
           break;
         case 'SetVar':
-          this.setVar(step.name, step.value);
+          // A position that is kept: $targetGround would move with the target
+          this.setVar(step.name, this.resolveParam(step.value));
           break;
         case 'Cmd':
           await this.execStepCmd(ctx, step);

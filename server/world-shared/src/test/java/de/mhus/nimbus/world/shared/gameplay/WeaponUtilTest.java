@@ -19,6 +19,21 @@ class WeaponUtilTest {
     }
 
     @Test
+    void areaDelay_needsAnArea() {
+        assertThat(WeaponUtil.getAreaDelay(null)).isZero();
+        assertThat(WeaponUtil.getAreaDelay(weapon("3"))).isZero();
+        assertThat(WeaponUtil.getAreaDelay(delayed("3", "2.5"))).isEqualTo(2.5);
+        assertThat(WeaponUtil.getAreaDelay(delayed("3", "1000"))).isEqualTo(30);
+        assertThat(WeaponUtil.getAreaDelay(delayed("0", "2"))).isZero();
+    }
+
+    private static WItem delayed(String radius, String delay) {
+        return WItem.builder()
+                .server(Map.of("area_radius", radius, "area_delay", delay))
+                .build();
+    }
+
+    @Test
     void area_hitsTheWholeBody() {
         Vector3 center = at(0, 64, 0);
 

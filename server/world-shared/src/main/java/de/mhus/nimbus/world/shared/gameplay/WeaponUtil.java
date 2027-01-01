@@ -19,6 +19,7 @@ public class WeaponUtil {
     public static final double DEFAULT_RANGE = 5.0;
 
     private static final double MAX_AREA_RADIUS = 16.0;
+    private static final double MAX_AREA_DELAY = 30.0;
 
     /** An area hits the whole body, not only the feet */
     private static final double BODY_HEIGHT = 1.8;
@@ -42,6 +43,15 @@ public class WeaponUtil {
     public static double getAreaRadius(WItem weapon) {
         if (weapon == null || weapon.getServer() == null) return 0;
         return Math.clamp(NumberUtils.toDouble(weapon.getServer().get("area_radius"), 0), 0, MAX_AREA_RADIUS);
+    }
+
+    /**
+     * Seconds between the warning on the ground and the strike (server property area_delay), 0 = at once.
+     * Only who is still in the area then is hit.
+     */
+    public static double getAreaDelay(WItem weapon) {
+        if (weapon == null || weapon.getServer() == null || getAreaRadius(weapon) <= 0) return 0;
+        return Math.clamp(NumberUtils.toDouble(weapon.getServer().get("area_delay"), 0), 0, MAX_AREA_DELAY);
     }
 
     /**

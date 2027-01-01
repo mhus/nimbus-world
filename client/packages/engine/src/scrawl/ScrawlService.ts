@@ -10,6 +10,7 @@ import type { ScrawlExecContext } from './ScrawlExecContext';
 import { LogEffect } from './effects/LogEffect';
 import { CommandEffect } from './effects/CommandEffect';
 import { CircleMarkerEffect } from './effects/CircleMarkerEffect';
+import { GroundWarningEffect } from './effects/GroundWarningEffect';
 import { ProjectileEffect } from './effects/ProjectileEffect';
 import { ParticleBeamEffect } from './effects/ParticleBeamEffect';
 import { LoopingSoundEffect } from './effects/LoopingSoundEffect';
@@ -94,6 +95,9 @@ export class ScrawlService {
     // Register CircleMarkerEffect for visual AOE markers
     this.effectRegistry.register('circleMarker', CircleMarkerEffect);
 
+    // Register GroundWarningEffect to announce a strike on an area
+    this.effectRegistry.register('groundWarning', GroundWarningEffect);
+
     // Register ProjectileEffect for flying projectiles
     this.effectRegistry.register('projectile', ProjectileEffect);
 
@@ -141,6 +145,7 @@ export class ScrawlService {
         'log',
         'command',
         'circleMarker',
+        'groundWarning',
         'projectile',
         'particleBeam',
         'sound:loop',

@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -18,6 +19,32 @@ import java.util.concurrent.ThreadLocalRandom;
 public final class CombatResolver {
 
     private CombatResolver() {}
+
+    /**
+     * Resolve an attack message against a defender. Nobody evades an attack that is a sure hit,
+     * the defense reduces its damage as usual.
+     *
+     * @return Negative value = damage to health, 0 = complete miss
+     */
+    public static double resolve(
+            VitalDeltaBroadcastMessage attack,
+            double defPhysDef,
+            double defPhysEvasion,
+            double defMagDef,
+            double defMagEvasion) {
+        boolean sure = attack.isSureHit();
+        return resolve(
+                attack.getPhysicalDamage(),
+                sure ? 1 : attack.getPhysicalAccuracy(),
+                attack.getMagicalDamage(),
+                sure ? 1 : attack.getMagicalAccuracy(),
+                attack.getCritChance(),
+                attack.getCritMultiplier(),
+                defPhysDef,
+                sure ? 0 : defPhysEvasion,
+                defMagDef,
+                sure ? 0 : defMagEvasion);
+    }
 
     /**
      * Resolve an attack against a defender.

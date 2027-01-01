@@ -166,17 +166,7 @@ public class VitalDeltaBroadcastListener {
         double defMagEvasion = getEffectiveStat(combatData, "magical.evasion");
 
         // Resolve damage using CombatResolver
-        double damage = CombatResolver.resolve(
-                msg.getPhysicalDamage(),
-                msg.getPhysicalAccuracy(),
-                msg.getMagicalDamage(),
-                msg.getMagicalAccuracy(),
-                msg.getCritChance(),
-                msg.getCritMultiplier(),
-                defPhysDef,
-                defPhysEvasion,
-                defMagDef,
-                defMagEvasion);
+        double damage = CombatResolver.resolve(msg, defPhysDef, defPhysEvasion, defMagDef, defMagEvasion);
 
         log.debug(
                 "World {}: Attack on {} from {}: physDmg={}, physAcc={}, magDmg={}, magAcc={}, crit={}/{}, def: phys={}/{}, mag={}/{} → damage={}",

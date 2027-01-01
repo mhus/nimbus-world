@@ -94,6 +94,9 @@ public class SimulationState {
     /** Number of attacks performed by entity in current combat (for ATTACK_FLEE: attack once then flee) */
     private int combatAttackCount;
 
+    /** The entity does not attack before this time (millis), for attacks that are announced */
+    private long nextAttackTime;
+
     /** Current schedule phase name (null if no schedule or not yet determined) */
     private String currentSchedulePhase;
 
