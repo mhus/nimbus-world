@@ -61,9 +61,7 @@ public class StatsHandler {
      * item.server "effects" (format: "stat:value[:duration[:probability]]").
      * Only permanent effects (no duration) from wearings are considered.
      *
-     * Skills apply multiplicative bonuses via Skill.applyMultiplicative:
-     * - combat.melee/ranged/magic: multiply physical/magical damage
-     * - combat.defense/magicDefense: multiply physical/magical defense
+     * Skills:
      * - survival.*: additive bonuses to vitals
      */
     public void recalculatePassiveStats(AdventureData data) {
@@ -118,26 +116,8 @@ public class StatsHandler {
         stats.addEffect("hunger.regen", resilience * 0.001);
         stats.addEffect("thirst.regen", resilience * 0.001);
 
-        // Combat skills (multiplicative): applied as percent buffs
-        // combat.melee: multiplies physical damage (start=100 = no change)
-        double meleePercent = AdventureSkills.COMBAT_MELEE.getValue(skills) / 100.0 - 1.0;
-        if (meleePercent != 0) stats.addEffect("physical.damagePercent", meleePercent);
-
-        // combat.ranged: also contributes to physical accuracy
-        double rangedPercent = AdventureSkills.COMBAT_RANGED.getValue(skills) / 100.0 - 1.0;
-        if (rangedPercent != 0) stats.addEffect("physical.accuracy", rangedPercent * 0.1);
-
-        // combat.magic: multiplies magical damage
-        double magicPercent = AdventureSkills.COMBAT_MAGIC.getValue(skills) / 100.0 - 1.0;
-        if (magicPercent != 0) stats.addEffect("magical.damagePercent", magicPercent);
-
-        // combat.defense: multiplies physical defense
-        double defensePercent = AdventureSkills.COMBAT_DEFENSE.getValue(skills) / 100.0 - 1.0;
-        if (defensePercent != 0) stats.addEffect("physical.defensePercent", defensePercent);
-
-        // combat.magicDefense: multiplies magical defense
-        double mDefensePercent = AdventureSkills.COMBAT_MAGIC_DEFENSE.getValue(skills) / 100.0 - 1.0;
-        if (mDefensePercent != 0) stats.addEffect("magical.defensePercent", mDefensePercent);
+        // Combat skills are factors of the attack (AttackAction) and of the defense (CombatHandler), they would count
+        // twice if they were part of these values
 
         log.debug(
                 "Recalculated passive stats: physDef={}, magDef={}, healthMax=+{}, manaMax=+{}",
