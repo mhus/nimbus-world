@@ -36,11 +36,19 @@ public class SessionCommandService {
      * @param args command arguments
      */
     public void sendCommand(SessionCommandTarget targetType, String target, String cmd, List<String> args) {
+        publish(targetType, target, null, cmd, args);
+    }
+
+    private void publish(
+            SessionCommandTarget targetType, String target, String worldId, String cmd, List<String> args) {
         try {
             ObjectNode node = objectMapper.createObjectNode();
             node.put("targetType", targetType.name());
             if (target != null) {
                 node.put("target", target);
+            }
+            if (worldId != null) {
+                node.put("worldId", worldId);
             }
             node.put("cmd", cmd);
             ArrayNode argsNode = objectMapper.createArrayNode();
@@ -83,6 +91,18 @@ public class SessionCommandService {
      */
     public void sendToPlayer(String playerId, String cmd, List<String> args) {
         sendCommand(SessionCommandTarget.PLAYER, playerId, cmd, args);
+    }
+
+    /**
+     * Send a command to the sessions of a player in one world, not to those the player has in other worlds.
+     *
+     * @param worldId the world ID of the session
+     * @param playerId the player ID (e.g., "@userId:characterName")
+     * @param cmd command name
+     * @param args command arguments
+     */
+    public void sendToPlayerInWorld(String worldId, String playerId, String cmd, List<String> args) {
+        publish(SessionCommandTarget.PLAYER, playerId, worldId, cmd, args);
     }
 
     /**

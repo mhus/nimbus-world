@@ -3,6 +3,7 @@
  * Central context containing all services, configuration, and state
  */
 
+import type { MapMarker } from '@nimbus/shared';
 import type { ClientConfig } from './config/ClientConfig';
 import type { ClientService } from './services/ClientService';
 import type { NetworkService } from './services/NetworkService';
@@ -190,6 +191,9 @@ export interface AppContext {
   /** Current world information (after world selection) */
   worldInfo: WorldInfo | null;
 
+  /** Markers of the server by their group, the compass shows them */
+  mapMarkers: Map<string, MapMarker[]>;
+
   /** Player information and properties (dynamically updatable) */
   playerInfo: PlayerInfo | null;
 
@@ -262,6 +266,7 @@ export function createAppContext(
     config,
     serverInfo: null,
     worldInfo: null,
+    mapMarkers: new Map(),
     playerInfo: null,
     sessionId: null,
     defaultHardwareScaling: 1,

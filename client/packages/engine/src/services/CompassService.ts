@@ -1,5 +1,5 @@
 import { AppContext } from '../AppContext';
-import { Vector3, getLogger, ExceptionHandler } from '@nimbus/shared';
+import { Vector3, getLogger, ExceptionHandler, type MapMarker } from '@nimbus/shared';
 
 const logger = getLogger('CompassService');
 
@@ -76,6 +76,8 @@ export class CompassService {
   private timeDisplay: HTMLElement | null = null;
   private cardinalMarkers: Map<string, HTMLElement> = new Map();
   private markers: Map<string, CompassMarkerImpl> = new Map();
+  /** Markers of the server by their group */
+  private markerGroups: Map<string, CompassMarker[]> = new Map();
   private updateInterval: number | null = null;
   private lastUpdateTime: number = 0;
   private readonly UPDATE_THROTTLE_MS = 50; // 50ms = 20fps
@@ -98,6 +100,9 @@ export class CompassService {
 
       // Create compass bar structure
       this.createCompassBar();
+
+      // The server sends markers right after the login, before there is a compass
+      this.appContext.mapMarkers.forEach((markers, group) => this.setMarkers(group, markers));
 
       // Start update loop
       this.startUpdateLoop();
@@ -309,7 +314,8 @@ export class CompassService {
     shape: MarkerShape = 'circle',
     barPosition: MarkerBarPosition = 'center',
     range: number = -1,
-    nearClipDistance: number = 5
+    nearClipDistance: number = 5,
+    label?: string
   ): CompassMarker {
     const id = `marker-${this.markerIdCounter++}`;
     const marker = new CompassMarkerImpl(id, position, color, shape, barPosition, range, nearClipDistance, this);
@@ -326,7 +332,7 @@ export class CompassService {
       triangle: '▲',
       arrow: '↑',
     };
-    element.textContent = symbols[shape];
+    element.textContent = label || symbols[shape];
 
     marker.setElement(element);
     this.markersContainer?.appendChild(element);
@@ -335,6 +341,18 @@ export class CompassService {
     logger.debug(`Added marker ${id} at position (${position.x}, ${position.y}, ${position.z})`);
 
     return marker;
+  }
+
+  /** Replaces all markers of a group, the markers of other groups stay. */
+  public setMarkers(group: string, markers: MapMarker[]): void {
+    this.markerGroups.get(group)?.forEach((marker) => marker.close());
+    this.markerGroups.set(
+      group,
+      markers.map(({ x, z, color, label }) =>
+        // Height does not matter, the compass only knows directions
+        this.addMarker({ x, y: 0, z }, color, 'circle', 'center', -1, 5, label)
+      )
+    );
   }
 
   public removeMarker(id: string): void {
@@ -365,6 +383,7 @@ export class CompassService {
       }
     });
     this.markers.clear();
+    this.markerGroups.clear();
     this.cardinalMarkers.clear();
 
     logger.debug('CompassService disposed');

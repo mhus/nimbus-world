@@ -66,6 +66,7 @@ public class MessageSessionService {
             String targetTypeStr =
                     node.has("targetType") ? node.get("targetType").asText() : null;
             String target = node.has("target") ? node.get("target").asText() : null;
+            String worldId = node.has("worldId") ? node.get("worldId").asText() : null;
             String cmd = node.has("cmd") ? node.get("cmd").asText() : null;
             Integer hexQ = node.has("hexQ") ? node.get("hexQ").asInt() : null;
             Integer hexR = node.has("hexR") ? node.get("hexR").asInt() : null;
@@ -96,7 +97,7 @@ public class MessageSessionService {
             for (PlayerSession session : sessionManager.getAllSessions().values()) {
                 if (!session.isAuthenticated()) continue;
 
-                if (matchesTarget(session, targetType, target, hexQ, hexR)) {
+                if (isInWorld(session, worldId) && matchesTarget(session, targetType, target, hexQ, hexR)) {
                     if (RunningWeatherService.COMMAND.equals(cmd)) {
                         playerWeatherService.startWeather(session, args);
                     } else {
@@ -111,6 +112,13 @@ public class MessageSessionService {
         } catch (Exception e) {
             log.error("Failed to handle session command: {}", e.getMessage(), e);
         }
+    }
+
+    /** @param worldId null if the command is not limited to a world */
+    private static boolean isInWorld(PlayerSession session, String worldId) {
+        return worldId == null
+                || (session.getWorldId() != null
+                        && worldId.equals(session.getWorldId().getId()));
     }
 
     private boolean matchesTarget(

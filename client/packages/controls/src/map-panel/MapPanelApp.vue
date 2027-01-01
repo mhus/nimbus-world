@@ -56,7 +56,9 @@
             v-if="mapImageUrl && !mapImageMissing"
             :src="mapImageUrl"
             alt="Map"
-            class="max-w-full max-h-[80vh]"
+            class="max-w-full max-h-[80vh] cursor-crosshair"
+            title="Click to set your marker"
+            @click="setMarker"
             @error="mapImageMissing = true"
             @load="onMapImageLoad"
           />
@@ -65,7 +67,7 @@
           </div>
           <!-- Player position overlay (only on home hex) -->
           <div
-            v-if="isHome && playerOverlay"
+            v-if="isHome && playerPosition"
             class="absolute pointer-events-none"
             :style="playerOverlayStyle"
           >
@@ -76,6 +78,17 @@
               <div class="absolute left-1/2 top-1/2 w-2 h-2 bg-red-500 rounded-full -translate-x-1/2 -translate-y-1/2"></div>
             </div>
           </div>
+          <!-- Markers, the player can only remove the own ones -->
+          <button
+            v-for="marker in visibleMarkers"
+            :key="marker.id"
+            type="button"
+            class="map-marker"
+            :class="{ 'pointer-events-none': marker.group !== CUSTOM_GROUP }"
+            :style="{ ...positionStyle(marker.x, marker.z), color: marker.color }"
+            :title="marker.group === CUSTOM_GROUP ? 'Remove your marker' : marker.title"
+            @click="removeMarker(marker)"
+          >{{ marker.label }}</button>
         </div>
 
         <!-- Navigation buttons -->
@@ -134,6 +147,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import { showErrorToast } from '@/utils/toast';
+import type { MapMarker } from '@nimbus/shared/generated/dto/MapMarker';
+
+/** Group of the markers the player has set */
+const CUSTOM_GROUP = 'custom';
 
 interface NeighborInfo {
   edge: string;
@@ -157,13 +175,13 @@ interface HexData {
   mapImage?: string | null;
   mapVersion?: number | null;
   neighbors: NeighborInfo[];
+  hexCenterX: number;
+  hexCenterZ: number;
+  hexGridSize: number;
+  hexGridWidth: number;
   // Only on home response
   playerWorldX?: number;
   playerWorldZ?: number;
-  hexCenterX?: number;
-  hexCenterZ?: number;
-  hexGridSize?: number;
-  hexGridWidth?: number;
 }
 
 const loading = ref(true);
@@ -177,15 +195,13 @@ const hexName = ref('');
 const hexTitle = ref('');
 const neighbors = ref<NeighborInfo[]>([]);
 
-// Player overlay data (only valid on home hex)
-const playerOverlay = ref<{
-  playerWorldX: number;
-  playerWorldZ: number;
-  hexCenterX: number;
-  hexCenterZ: number;
-  hexGridSize: number;
-  hexGridWidth: number;
-} | null>(null);
+/** Shown on the home hex only */
+const playerPosition = ref<{ x: number; z: number } | null>(null);
+
+/** Part of the world the image shows: as wide and high as the hex, north at the top */
+const mapArea = ref<{ centerX: number; centerZ: number; width: number; height: number } | null>(null);
+
+const markers = ref<MapMarker[]>([]);
 
 const mapImageWidth = ref(0);
 const mapImageHeight = ref(0);
@@ -196,6 +212,12 @@ const mapImageUrl = ref<string | null>(null);
 const mapImageMissing = ref(false);
 
 const showMapImage = (data: HexData) => {
+  mapArea.value = {
+    centerX: data.hexCenterX,
+    centerZ: data.hexCenterZ,
+    width: data.hexGridWidth,
+    height: data.hexGridSize,
+  };
   mapImageMissing.value = false;
   mapImageWidth.value = 0;
   mapImageHeight.value = 0;
@@ -204,28 +226,71 @@ const showMapImage = (data: HexData) => {
     : null;
 };
 
-const playerOverlayStyle = computed(() => {
-  if (!playerOverlay.value || mapImageWidth.value === 0 || mapImageHeight.value === 0) {
+const positionStyle = (x: number, z: number) => {
+  const area = mapArea.value;
+  if (!area || mapImageWidth.value === 0 || mapImageHeight.value === 0) {
     return { display: 'none' };
   }
-
-  const { playerWorldX, playerWorldZ, hexCenterX, hexCenterZ, hexGridSize, hexGridWidth } = playerOverlay.value;
-
-  // Player position relative to hex center in world coords
-  const relX = playerWorldX - hexCenterX;
-  const relZ = playerWorldZ - hexCenterZ;
-
-  // Map image represents the hex area: width = hexGridWidth, height = hexGridSize
-  // Image center = hex center
-  // Convert world offset to image percentage
-  const pctX = 50 + (relX / hexGridWidth) * 100;
-  const pctY = 50 - (relZ / hexGridSize) * 100; // Z is inverted (world north = image top)
-
+  const percentX = 50 + ((x - area.centerX) / area.width) * 100;
+  const percentY = 50 - ((z - area.centerZ) / area.height) * 100;
   return {
-    left: `calc(${pctX}% - 12px)`,
-    top: `calc(${pctY}% - 12px)`,
+    left: `calc(${percentX}% - 12px)`,
+    top: `calc(${percentY}% - 12px)`,
   };
-});
+};
+
+const playerOverlayStyle = computed(() =>
+  playerPosition.value ? positionStyle(playerPosition.value.x, playerPosition.value.z) : { display: 'none' }
+);
+
+/** The corners of the image belong to the neighbors. Tolerance in blocks, coordinates are rounded. */
+const isInHex = (x: number, z: number, tolerance = 0): boolean => {
+  const area = mapArea.value;
+  if (!area) return false;
+  const dx = Math.abs(x - area.centerX);
+  const dz = Math.abs(z - area.centerZ);
+  return dx <= area.width / 2 + tolerance && dz <= area.height / 2 - (dx / area.width) * (area.height / 2) + tolerance;
+};
+
+const visibleMarkers = computed(() => markers.value.filter(marker => isInHex(marker.x, marker.z, 1)));
+
+const loadMarkers = async () => {
+  try {
+    markers.value = await apiService.get<MapMarker[]>('/control/player/map/markers');
+  } catch (err) {
+    console.error('[MapPanel] Failed to load markers:', err);
+    showErrorToast('Failed to load the markers.');
+  }
+};
+
+const setMarker = async (event: MouseEvent) => {
+  const area = mapArea.value;
+  if (!area) return;
+
+  const image = (event.currentTarget as HTMLImageElement).getBoundingClientRect();
+  const x = area.centerX + ((event.clientX - image.left) / image.width - 0.5) * area.width;
+  const z = area.centerZ - ((event.clientY - image.top) / image.height - 0.5) * area.height;
+  if (!isInHex(x, z)) return;
+
+  try {
+    await apiService.post<MapMarker>('/control/player/map/markers', { x: Math.round(x), z: Math.round(z) });
+    await loadMarkers();
+  } catch (err) {
+    console.error('[MapPanel] Failed to set marker:', err);
+    showErrorToast('Failed to set the marker.');
+  }
+};
+
+const removeMarker = async (marker: MapMarker) => {
+  if (marker.group !== CUSTOM_GROUP) return;
+  try {
+    await apiService.delete(`/control/player/map/markers/${encodeURIComponent(marker.id)}`);
+    await loadMarkers();
+  } catch (err) {
+    console.error('[MapPanel] Failed to remove marker:', err);
+    showErrorToast('Failed to remove the marker.');
+  }
+};
 
 const neighborByEdge = (edge: string): NeighborInfo | undefined => {
   return neighbors.value.find(n => n.edge === edge);
@@ -264,16 +329,10 @@ const loadHome = async () => {
       canNavigate: n.exists && n.explored,
     }));
 
-    if (data.playerWorldX !== undefined) {
-      playerOverlay.value = {
-        playerWorldX: data.playerWorldX,
-        playerWorldZ: data.playerWorldZ!,
-        hexCenterX: data.hexCenterX!,
-        hexCenterZ: data.hexCenterZ!,
-        hexGridSize: data.hexGridSize!,
-        hexGridWidth: data.hexGridWidth!,
-      };
-    }
+    playerPosition.value =
+      data.playerWorldX !== undefined && data.playerWorldZ !== undefined
+        ? { x: data.playerWorldX, z: data.playerWorldZ }
+        : null;
   } catch (err) {
     console.error('[MapPanel] Failed to load home:', err);
     error.value = 'Failed to load map data.';
@@ -298,9 +357,6 @@ const loadHex = async (q: number, r: number) => {
       ...n,
       canNavigate: n.exists && n.explored,
     }));
-
-    // No player overlay on non-home hexes
-    playerOverlay.value = null;
   } catch (err) {
     console.error('[MapPanel] Failed to load hex:', err);
     error.value = 'Failed to load hex data.';
@@ -311,6 +367,7 @@ const loadHex = async (q: number, r: number) => {
 
 onMounted(() => {
   loadHome();
+  loadMarkers();
 });
 </script>
 
@@ -322,6 +379,11 @@ onMounted(() => {
 .nav-btn {
   @apply px-3 py-1.5 rounded bg-amber-700/80 hover:bg-amber-600 text-white text-xs font-bold
          transition-colors shadow-lg border border-amber-500/50 backdrop-blur-sm;
+}
+
+.map-marker {
+  @apply absolute w-6 h-6 flex items-center justify-center text-2xl font-black leading-none cursor-pointer;
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff;
 }
 
 /* Pointy-top hex navigation button positions */

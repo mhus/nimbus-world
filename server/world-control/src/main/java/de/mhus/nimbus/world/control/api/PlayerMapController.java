@@ -11,6 +11,7 @@ import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.HexMapImageService;
 import de.mhus.nimbus.world.shared.world.HexMapImageService.HexMapImage;
 import de.mhus.nimbus.world.shared.world.HexSettingsService;
+import de.mhus.nimbus.world.shared.world.MapMarkerService;
 import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WProgressService;
@@ -26,7 +27,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -45,6 +50,7 @@ public class PlayerMapController extends BaseEditorController {
     private final WProgressService progressService;
     private final HexMapImageService mapImageService;
     private final WWorldInstanceService instanceService;
+    private final MapMarkerService markerService;
 
     @GetMapping("/home")
     @Operation(summary = "Get player's current hex position, world position, and hex grid info")
@@ -92,15 +98,9 @@ public class PlayerMapController extends BaseEditorController {
 
         Map<String, Object> result = buildHexInfo(worldId, playerId.getId(), hexPos, hexGrid, hexGridSize);
 
-        // Add player position relative to hex center for overlay
-        int[] hexCenter = HexMathUtil.hexToCartesian(hexPos, hexGridSize);
-        int gridWidth = HexMathUtil.getGridWidth(hexGridSize);
+        // Player position for the overlay
         result.put("playerWorldX", worldX);
         result.put("playerWorldZ", worldZ);
-        result.put("hexCenterX", hexCenter[0]);
-        result.put("hexCenterZ", hexCenter[1]);
-        result.put("hexGridSize", hexGridSize);
-        result.put("hexGridWidth", gridWidth);
 
         return ResponseEntity.ok(result);
     }
@@ -144,6 +144,56 @@ public class PlayerMapController extends BaseEditorController {
         return ResponseEntity.ok(result);
     }
 
+    @GetMapping("/markers")
+    @Operation(summary = "Get all markers the player sees in this world")
+    public ResponseEntity<?> getMarkers(HttpServletRequest request) {
+        String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
+        PlayerId playerId = playerOf(request);
+        if (Strings.isBlank(worldId) || playerId == null) {
+            return bad("Not authenticated");
+        }
+        return ResponseEntity.ok(markerService.list(worldId, playerId.getId()));
+    }
+
+    @PostMapping("/markers")
+    @Operation(summary = "Set the marker of the player, moves the one that is there")
+    public ResponseEntity<?> setMarker(HttpServletRequest request, @RequestBody SetMarkerRequest body) {
+        String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
+        PlayerId playerId = playerOf(request);
+        if (Strings.isBlank(worldId) || playerId == null) {
+            return bad("Not authenticated");
+        }
+        if (body.x() == null || body.z() == null) {
+            return bad("x and z required");
+        }
+        return ResponseEntity.ok(markerService.setCustom(worldId, playerId.getId(), body.x(), body.z()));
+    }
+
+    @DeleteMapping("/markers/{id}")
+    @Operation(summary = "Delete a marker the player has set")
+    public ResponseEntity<?> deleteMarker(HttpServletRequest request, @PathVariable String id) {
+        String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
+        PlayerId playerId = playerOf(request);
+        if (Strings.isBlank(worldId) || playerId == null) {
+            return bad("Not authenticated");
+        }
+        if (!markerService.deleteCustom(worldId, playerId.getId(), id)) {
+            return notFound("Marker not found");
+        }
+        return ResponseEntity.noContent().build();
+    }
+
+    record SetMarkerRequest(Integer x, Integer z) {}
+
+    private static PlayerId playerOf(HttpServletRequest request) {
+        String userId = (String) request.getAttribute(AccessFilterBase.ATTR_USER_ID);
+        String characterId = (String) request.getAttribute(AccessFilterBase.ATTR_CHARACTER_ID);
+        if (Strings.isBlank(userId) || Strings.isBlank(characterId)) {
+            return null;
+        }
+        return PlayerId.of(userId, characterId).orElse(null);
+    }
+
     private Map<String, Object> buildHexInfo(
             String worldId, String playerId, HexVector2 hexPos, WHexGrid hexGrid, int hexGridSize) {
         WorldId wid = WorldId.unchecked(worldId);
@@ -159,6 +209,13 @@ public class PlayerMapController extends BaseEditorController {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("q", hexPos.getQ());
         result.put("r", hexPos.getR());
+
+        // Area of the image in the world
+        int[] hexCenter = HexMathUtil.hexToCartesian(hexPos, hexGridSize);
+        result.put("hexCenterX", hexCenter[0]);
+        result.put("hexCenterZ", hexCenter[1]);
+        result.put("hexGridSize", hexGridSize);
+        result.put("hexGridWidth", HexMathUtil.getGridWidth(hexGridSize));
 
         if (hexGrid != null && hexGrid.getPublicData() != null) {
             result.put("name", hexGrid.getPublicData().getName());

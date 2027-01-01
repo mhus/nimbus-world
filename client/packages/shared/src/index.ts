@@ -6,6 +6,7 @@
 
 // Types
 export * from './types';
+export type { MapMarker } from './generated/dto/MapMarker';
 
 // Network
 export * from './network';

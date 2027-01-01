@@ -24,6 +24,7 @@ import {SetSpeechVolumeCommand} from "./SetSpeechVolumeCommand";
 import {RegisterFlashSoundsCommand} from "./RegisterFlashSoundsCommand";
 import {NotificationCommand} from "./NotificationCommand";
 import {QuestsCommand} from "./QuestsCommand";
+import {MarkersCommand} from "./MarkersCommand";
 import {SplashScreenCommand} from "./SplashScreenCommand";
 import {ShowTeamCommand} from "./ShowTeamCommand";
 import {InputPanelCommand} from "./InputPanelCommand";
@@ -209,6 +210,7 @@ export class CommandsFactory {
         commandService.registerHandler(new RegisterFlashSoundsCommand(appContext));
         commandService.registerHandler(new NotificationCommand(appContext));
         commandService.registerHandler(new QuestsCommand(appContext));
+        commandService.registerHandler(new MarkersCommand(appContext));
         commandService.registerHandler(new SplashScreenCommand(appContext));
         commandService.registerHandler(new ShowTeamCommand(appContext));
         commandService.registerHandler(new InputPanelCommand(appContext));
