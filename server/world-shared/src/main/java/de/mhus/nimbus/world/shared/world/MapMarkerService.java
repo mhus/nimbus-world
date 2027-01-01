@@ -5,6 +5,7 @@ import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
@@ -26,12 +27,15 @@ public class MapMarkerService {
     private static final String FIELD_Z = "z";
 
     private final WProgressService progressService;
+    private final PlayerQuestService questService;
     private final SessionCommandService sessionCommandService;
     private final ObjectMapper objectMapper;
 
-    /** All markers the player sees in this instance. */
+    /** All markers the player sees in this instance, the own ones and those of the active quest. */
     public List<MapMarker> list(String worldId, String playerId) {
-        return listCustom(worldId, playerId);
+        return Stream.concat(
+                        listCustom(worldId, playerId).stream(), questService.view(worldId, playerId).markers().stream())
+                .toList();
     }
 
     public List<MapMarker> listCustom(String worldId, String playerId) {

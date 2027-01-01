@@ -2,7 +2,7 @@
  * QuestsCommand - Replaces the quests shown at the top right
  *
  * Usage: quests [<title> <target>]...
- * Without parameters no quest is shown.
+ * The first one is the active quest. Without parameters no quest is shown.
  */
 
 import { CommandHandler } from './CommandHandler';

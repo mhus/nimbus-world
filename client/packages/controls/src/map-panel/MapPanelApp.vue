@@ -48,7 +48,26 @@
     </main>
 
     <!-- Map Content -->
-    <main v-else class="flex-1 flex items-center justify-center p-4">
+    <main v-else class="flex-1 flex flex-col items-center justify-center gap-4 p-4">
+      <!-- Quests, the places of the active one are marked -->
+      <div v-if="quests.length > 0" class="flex flex-wrap justify-center gap-2" role="radiogroup" aria-label="Active quest">
+        <button
+          v-for="quest in quests"
+          :key="quest.name"
+          type="button"
+          role="radio"
+          :aria-checked="quest.active"
+          class="max-w-xs px-3 py-2 rounded border text-left transition-colors"
+          :class="quest.active
+            ? 'border-amber-500 bg-amber-900/40'
+            : 'border-gray-700 bg-gray-800 text-gray-400 hover:bg-gray-700'"
+          @click="activateQuest(quest)"
+        >
+          <span class="block text-sm font-bold">{{ i18n(quest.title) }}</span>
+          <span class="block text-xs text-gray-400">{{ i18n(quest.target) }}</span>
+        </button>
+      </div>
+
       <div class="relative inline-block">
         <!-- Map image container -->
         <div class="relative">
@@ -84,9 +103,9 @@
             :key="marker.id"
             type="button"
             class="map-marker"
-            :class="{ 'pointer-events-none': marker.group !== CUSTOM_GROUP }"
+            :class="{ 'cursor-help': marker.group !== CUSTOM_GROUP }"
             :style="{ ...positionStyle(marker.x, marker.z), color: marker.color }"
-            :title="marker.group === CUSTOM_GROUP ? 'Remove your marker' : marker.title"
+            :title="marker.group === CUSTOM_GROUP ? 'Remove your marker' : i18n(marker.title)"
             @click="removeMarker(marker)"
           >{{ marker.label }}</button>
         </div>
@@ -145,10 +164,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { i18n } from '@nimbus/shared';
 import { apiService } from '@/services/ApiService';
 import { showErrorToast } from '@/utils/toast';
 import type { MapMarker } from '@nimbus/shared/generated/dto/MapMarker';
+import type { PlayerQuest } from '@nimbus/shared/generated/dto/PlayerQuest';
 
 /** Group of the markers the player has set */
 const CUSTOM_GROUP = 'custom';
@@ -202,6 +223,8 @@ const playerPosition = ref<{ x: number; z: number } | null>(null);
 const mapArea = ref<{ centerX: number; centerZ: number; width: number; height: number } | null>(null);
 
 const markers = ref<MapMarker[]>([]);
+/** In a fixed order, the server has the active one first */
+const quests = ref<PlayerQuest[]>([]);
 
 const mapImageWidth = ref(0);
 const mapImageHeight = ref(0);
@@ -261,6 +284,32 @@ const loadMarkers = async () => {
     console.error('[MapPanel] Failed to load markers:', err);
     showErrorToast('Failed to load the markers.');
   }
+};
+
+const loadQuests = async () => {
+  try {
+    const loaded = await apiService.get<PlayerQuest[]>('/control/player/quests');
+    quests.value = loaded.sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    console.error('[MapPanel] Failed to load quests:', err);
+    showErrorToast('Failed to load the quests.');
+  }
+};
+
+const activateQuest = async (quest: PlayerQuest) => {
+  if (quest.active) return;
+  try {
+    await apiService.put('/control/player/quests/active', { name: quest.name });
+  } catch (err) {
+    console.error('[MapPanel] Failed to activate quest:', err);
+    showErrorToast('Failed to activate the quest.');
+  }
+  // Also after an error, the quest may be done in the meantime
+  await refresh();
+};
+
+const refresh = async () => {
+  await Promise.all([loadMarkers(), loadQuests()]);
 };
 
 const setMarker = async (event: MouseEvent) => {
@@ -367,8 +416,12 @@ const loadHex = async (q: number, r: number) => {
 
 onMounted(() => {
   loadHome();
-  loadMarkers();
+  refresh();
+  // The map can stay open while the player goes on with a quest
+  window.addEventListener('focus', refresh);
 });
+
+onUnmounted(() => window.removeEventListener('focus', refresh));
 </script>
 
 <style scoped>

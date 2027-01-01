@@ -24,9 +24,10 @@ class MapMarkerServiceTest {
     private static final String TYPE = "MAP_MARKER";
 
     private final WProgressService progressService = mock(WProgressService.class);
+    private final PlayerQuestService questService = mock(PlayerQuestService.class);
     private final SessionCommandService sessionCommandService = mock(SessionCommandService.class);
     private final MapMarkerService service =
-            new MapMarkerService(progressService, sessionCommandService, new ObjectMapper());
+            new MapMarkerService(progressService, questService, sessionCommandService, new ObjectMapper());
 
     @Test
     void theFirstMarkerGetsItsOwnId() {
@@ -73,6 +74,16 @@ class MapMarkerServiceTest {
 
         assertThat(service.deleteCustom(WORLD, PLAYER, "other")).isFalse();
         verifyNoInteractions(sessionCommandService);
+    }
+
+    @Test
+    void theMapShowsTheOwnMarkerAndThoseOfTheQuest() {
+        MapMarker place = new MapMarker("quest-1", "quest", 5, 6, "1", "orange", null);
+        when(progressService.findByWorldIdAndPlayerIdAndType(WORLD, PLAYER, TYPE))
+                .thenReturn(List.of(progress("one", 1, 2)));
+        when(questService.view(WORLD, PLAYER)).thenReturn(new PlayerQuestService.QuestView(List.of(), List.of(place)));
+
+        assertThat(service.list(WORLD, PLAYER)).extracting(MapMarker::id).containsExactly("one", "quest-1");
     }
 
     private static WProgress progress(String id, int x, int z) {

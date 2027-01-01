@@ -24,9 +24,12 @@ public class QuestService {
 
     /** Client command that replaces the shown quests, arguments are title and target of each of them. */
     public static final String CMD_QUESTS = "quests";
+    /** Session command for world-player, which then shows each player the own view of the quests. */
+    public static final String CMD_REFRESH_QUESTS = "refresh-quests";
 
     private static final String COLLECTION = "quests";
     private static final String DEFAULT_STATE = "stage";
+    private static final int MAX_LABEL_LENGTH = 2;
     /** Value of a state in a target, e.g. {hunt.count} */
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{([a-zA-Z_]\\w*\\.[a-zA-Z_]\\w*)}");
 
@@ -48,10 +51,20 @@ public class QuestService {
      * @param target   what the player has to do, {package.name} is the value of a state, null if the quest is not
      *                 shown in this stage
      * @param finished true if the quest is done with this stage
+     * @param markers  places the player has to go to, null if there are none
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Stage(String value, String target, Boolean finished) {}
+    public record Stage(String value, String target, Boolean finished, List<Marker> markers) {}
+
+    /**
+     * @param zone  zone the coordinates belong to, null for the main world
+     * @param label one or two characters, default is the number of the marker
+     * @param title name of the place, default is the title of the quest
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Marker(Integer x, Integer z, String zone, String label, String title) {}
 
     /** @param stage current stage in an instance, null if the state has a value without a stage */
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -123,13 +136,9 @@ public class QuestService {
                         .anyMatch(placeholder -> states.contains(placeholder.group(1)));
     }
 
-    /** Arguments of {@link #CMD_QUESTS} to show what the players of this instance have to do. */
-    public List<String> shownQuests(String worldId) {
-        return progress(worldId).stream()
-                .filter(Progress::isShown)
-                .flatMap(progress ->
-                        List.of(progress.quest().title(), progress.stage().target()).stream())
-                .toList();
+    /** Quests the players of this instance can work on. */
+    public List<Progress> shown(String worldId) {
+        return progress(worldId).stream().filter(Progress::isShown).toList();
     }
 
     private static Stage stageOf(Quest quest, Map<String, Object> state) {
@@ -137,7 +146,8 @@ public class QuestService {
         return quest.stages().stream()
                 .filter(stage -> stage.value().equals(value))
                 .findFirst()
-                .map(stage -> new Stage(stage.value(), withValues(stage.target(), state), stage.finished()))
+                .map(stage ->
+                        new Stage(stage.value(), withValues(stage.target(), state), stage.finished(), stage.markers()))
                 .orElse(null);
     }
 
@@ -170,6 +180,9 @@ public class QuestService {
                     || !(LogicStateExpression.parseValue(stage.value()) instanceof String)) {
                 throw new IllegalArgumentException("Value of a stage has to be a word, not " + stage.value());
             }
+            if (stage.markers() != null) {
+                stage.markers().forEach(QuestService::validate);
+            }
         }
         if (stages.stream().map(Stage::value).distinct().count() < stages.size()) {
             throw new IllegalArgumentException("Two stages have the same value");
@@ -184,6 +197,16 @@ public class QuestService {
                 quest.description(),
                 LogicStateExpression.qualifyKey(state, quest.name()),
                 stages);
+    }
+
+    private static void validate(Marker marker) {
+        if (marker.x() == null || marker.z() == null) {
+            throw new IllegalArgumentException("A marker needs x and z");
+        }
+        if (StringUtils.length(marker.label()) > MAX_LABEL_LENGTH) {
+            throw new IllegalArgumentException(
+                    "Label of a marker has at most " + MAX_LABEL_LENGTH + " characters, not " + marker.label());
+        }
     }
 
     private static String mainWorldId(String worldId) {

@@ -39,9 +39,17 @@ public class QuestTools implements McpToolBean {
                         title,
                         description,
                         state,
-                        stages.stream()
-                                .map(stage -> new QuestService.Stage(stage.value(), stage.target(), stage.finished()))
-                                .toList()));
+                        stages.stream().map(QuestTools::toStage).toList()));
+    }
+
+    private static QuestService.Stage toStage(QuestStageRequest stage) {
+        List<QuestService.Marker> markers = stage.markers() == null
+                ? null
+                : stage.markers().stream()
+                        .map(marker -> new QuestService.Marker(
+                                marker.x(), marker.z(), marker.zone(), marker.label(), marker.title()))
+                        .toList();
+        return new QuestService.Stage(stage.value(), stage.target(), stage.finished(), markers);
     }
 
     @Tool(

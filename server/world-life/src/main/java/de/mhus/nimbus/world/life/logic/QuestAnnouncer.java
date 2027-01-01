@@ -33,7 +33,7 @@ public class QuestAnnouncer {
             if (changed.isEmpty()) {
                 return;
             }
-            sessionCommandService.sendToWorld(worldId, QuestService.CMD_QUESTS, questService.shownQuests(worldId));
+            sessionCommandService.sendToWorld(worldId, QuestService.CMD_REFRESH_QUESTS, List.of());
             changed.stream()
                     .filter(progress -> progress.isFinished()
                             && states.contains(progress.quest().state()))

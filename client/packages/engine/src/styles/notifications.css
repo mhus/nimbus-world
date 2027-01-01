@@ -163,6 +163,16 @@
   font-weight: 500;
 }
 
+/* Name and target of the active quest come first, its color is the one of its markers */
+.notification-container.quest .notification:nth-child(-n + 2) {
+  border-color: #f59e0b;
+}
+
+.notification-container.quest .notification:nth-child(n + 3) {
+  opacity: 0.6;
+  animation: none;
+}
+
 /* === Animations === */
 @keyframes notification-fade-in {
   from {

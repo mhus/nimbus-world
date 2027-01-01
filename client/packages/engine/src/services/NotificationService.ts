@@ -393,11 +393,13 @@ export class NotificationService {
   }
 
   /**
-   * Show these quests instead of the ones shown so far
+   * Show these quests instead of the ones shown so far, the first one is the active quest
    */
   showQuests(quests: Array<{ title: string; target: string }>): void {
     this.clearArea(NotificationArea.QUEST);
-    for (const quest of quests) {
+    // Too many notifications would push out the first one, each quest needs two
+    const maxQuests = NOTIFICATION_AREA_CONFIGS[NotificationArea.QUEST].maxCount / 2;
+    for (const quest of quests.slice(0, maxQuests)) {
       this.newNotification(NotificationType.QUEST_NAME, null, quest.title);
       this.newNotification(NotificationType.QUEST_TARGET, null, quest.target);
     }

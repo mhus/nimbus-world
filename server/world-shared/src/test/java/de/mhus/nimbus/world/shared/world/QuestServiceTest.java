@@ -8,6 +8,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import de.mhus.nimbus.world.shared.world.QuestService.Marker;
 import de.mhus.nimbus.world.shared.world.QuestService.Quest;
 import de.mhus.nimbus.world.shared.world.QuestService.Stage;
 import java.util.List;
@@ -21,7 +22,9 @@ class QuestServiceTest {
     private static final String INSTANCE = "earth:town::abc";
 
     private static final List<Stage> STAGES = List.of(
-            new Stage("open", null, null), new Stage("search", "Find the key", null), new Stage("done", null, true));
+            new Stage("open", null, null, null),
+            new Stage("search", "Find the key", null, null),
+            new Stage("done", null, true, null));
 
     private final WAnythingService anythingService = mock(WAnythingService.class);
     private final LogicEditService logicEditService = mock(LogicEditService.class);
@@ -39,10 +42,13 @@ class QuestServiceTest {
 
     @Test
     void aQuestThatCannotBePlayedIsRejected() {
-        assertInvalid(List.of(new Stage("open", null, null)), "at least two");
-        assertInvalid(List.of(new Stage("1", null, null), new Stage("done", null, true)), "has to be a word");
-        assertInvalid(List.of(new Stage("open", null, null), new Stage("open", null, true)), "same value");
-        assertInvalid(List.of(new Stage("open", null, null), new Stage("search", null, null)), "never end");
+        assertInvalid(List.of(new Stage("open", null, null, null)), "at least two");
+        assertInvalid(
+                List.of(new Stage("1", null, null, null), new Stage("done", null, true, null)), "has to be a word");
+        assertInvalid(List.of(new Stage("open", null, null, null), new Stage("open", null, true, null)), "same value");
+        assertInvalid(List.of(new Stage("open", null, null, null), new Stage("search", null, null, null)), "never end");
+        assertInvalid(withMarker(new Marker(1, null, null, null, null)), "needs x and z");
+        assertInvalid(withMarker(new Marker(1, 2, null, "ABC", null)), "at most 2");
     }
 
     @Test
@@ -55,7 +61,10 @@ class QuestServiceTest {
                         "bread", Map.of("stage", "open"),
                         "wolf", Map.of("stage", "done")));
 
-        assertThat(service.shownQuests(INSTANCE)).containsExactly("Title of key", "Find the key");
+        assertThat(service.shown(INSTANCE)).singleElement().satisfies(progress -> {
+            assertThat(progress.quest().name()).isEqualTo("key");
+            assertThat(progress.stage().target()).isEqualTo("Find the key");
+        });
         assertThat(service.progressOf(INSTANCE, Set.of("wolf.stage", "door.open")))
                 .singleElement()
                 .satisfies(progress -> assertThat(progress.isFinished()).isTrue());
@@ -69,13 +78,22 @@ class QuestServiceTest {
                 "The hunt",
                 null,
                 "hunt.stage",
-                List.of(new Stage("open", null, null), new Stage("hunt", "Wolves: {hunt.count}/3", null)));
+                List.of(new Stage("open", null, null, null), new Stage("hunt", "Wolves: {hunt.count}/3", null, null)));
         when(anythingService.findByWorldIdAndCollectionAndEnabled(WORLD, "quests", true))
                 .thenReturn(List.of(WAnything.builder().name("hunt").data(hunt).build()));
         when(conditionService.loadState(INSTANCE)).thenReturn(Map.of("hunt", Map.of("stage", "hunt", "count", 2)));
 
-        assertThat(service.shownQuests(INSTANCE)).containsExactly("The hunt", "Wolves: 2/3");
+        assertThat(service.shown(INSTANCE))
+                .extracting(progress -> progress.stage().target())
+                .containsExactly("Wolves: 2/3");
         assertThat(service.progressOf(INSTANCE, Set.of("hunt.count"))).hasSize(1);
+    }
+
+    private static List<Stage> withMarker(Marker marker) {
+        return List.of(
+                new Stage("open", null, null, null),
+                new Stage("search", "Go there", null, List.of(marker)),
+                new Stage("done", null, true, null));
     }
 
     private static WAnything entity(String name) {
