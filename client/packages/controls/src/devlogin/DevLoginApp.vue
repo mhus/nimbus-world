@@ -277,7 +277,7 @@
                 </label>
 
                 <!-- Entry Point Options -->
-                <div class="space-y-2">
+                <div class="flex flex-col gap-2">
                   <!-- Last Position -->
                   <label class="label cursor-pointer justify-start gap-3 bg-base-200 p-3 rounded-lg">
                     <input
@@ -292,6 +292,36 @@
                       <div class="text-xs text-base-content/60 mt-1">
                         Spawn at last saved position (if available, otherwise world default)
                       </div>
+                    </div>
+                  </label>
+
+                  <!-- Hex Entry Point -->
+                  <label
+                    class="label justify-start gap-3 bg-base-200 p-3 rounded-lg"
+                    :class="hexEntryPoints.length ? 'cursor-pointer' : 'opacity-60'"
+                  >
+                    <input
+                      type="radio"
+                      name="entry-point"
+                      class="radio radio-primary"
+                      value="hex"
+                      v-model="entryPoint"
+                      :disabled="!hexEntryPoints.length"
+                    />
+                    <div class="flex-1">
+                      <span class="label-text font-medium">Hex Entry Point</span>
+                      <div class="text-xs text-base-content/60 mt-1">
+                        {{ hexEntryPoints.length ? 'Spawn at the entry point of a hex' : 'No hex has an entry point here' }}
+                      </div>
+                      <select
+                        v-if="entryPoint === 'hex' && hexEntryPoints.length"
+                        v-model="selectedHex"
+                        class="select select-bordered select-sm w-full mt-3"
+                      >
+                        <option v-for="hex in hexEntryPoints" :key="hex.key" :value="hex.key">
+                          {{ hex.label }}
+                        </option>
+                      </select>
                     </div>
                   </label>
 
@@ -462,6 +492,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted } from 'vue';
+import type { HexEntryPoint } from '@nimbus/shared/generated/dto/HexEntryPoint';
 import {
   devLoginService,
   type World,
@@ -480,6 +511,7 @@ const STORAGE_KEY_CHARACTER = 'nimbus-devlogin-character';
 const STORAGE_KEY_ACTOR = 'nimbus-devlogin-actor';
 const STORAGE_KEY_AGENT_USER = 'nimbus-devlogin-agent-user';
 const STORAGE_KEY_ENTRY_POINT = 'nimbus-devlogin-entrypoint';
+const STORAGE_KEY_HEX = 'nimbus-devlogin-hex';
 const STORAGE_KEY_GRID_Q = 'nimbus-devlogin-grid-q';
 const STORAGE_KEY_GRID_R = 'nimbus-devlogin-grid-r';
 const STORAGE_KEY_EPOCH = 'nimbus-devlogin-epoch';
@@ -529,7 +561,9 @@ const loadingInstances = ref(false);
 const selectedInstance = ref<string>(''); // empty = new instance, instanceId = rejoin
 
 // Session Login - Entry Point
-const entryPoint = ref<'last' | 'grid' | 'world'>('world');
+const entryPoint = ref<'last' | 'hex' | 'grid' | 'world'>('world');
+const allHexEntryPoints = ref<HexEntryPoint[]>([]);
+const chosenHex = ref<string>(localStorage.getItem(STORAGE_KEY_HEX) ?? ''); // "q,r"
 const gridQ = ref<string>('0');
 const gridR = ref<string>('0');
 
@@ -545,6 +579,34 @@ const loggingIn = ref(false);
 const loginError = ref<string | null>(null);
 
 // ===== COMPUTED =====
+
+// Zones are only offered to editors and support
+const effectiveWorldId = computed(() => {
+  const zone = selectedActor.value === 'PLAYER' ? '' : selectedZone.value;
+  return zone || selectedWorld.value?.worldId;
+});
+
+// Epoch the session will start in
+const effectiveEpoch = computed(() => {
+  if (selectedActor.value === 'EDITOR') return selectedEpoch.value;
+  const instance = selectedInstance.value === '__last__'
+    ? resolveLastInstance()
+    : instances.value.find(inst => inst.instanceId === selectedInstance.value);
+  return instance?.epoch ?? 0;
+});
+
+// A hex can have a variant for each epoch
+const hexEntryPoints = computed(() =>
+  allHexEntryPoints.value
+    .filter(hex => hex.epoches.includes(effectiveEpoch.value))
+    .map(hex => ({ key: `${hex.q},${hex.r}`, label: `${hex.title} (${hex.q}, ${hex.r})` }))
+);
+
+// The chosen hex if it can be entered here, otherwise the first one
+const selectedHex = computed({
+  get: () => (hexEntryPoints.value.find(hex => hex.key === chosenHex.value) ?? hexEntryPoints.value[0])?.key,
+  set: key => { chosenHex.value = key ?? ''; },
+});
 
 // Check if login form is valid
 const canLogin = computed(() => {
@@ -602,6 +664,9 @@ const saveToLocalStorage = () => {
 
     // Save entry point settings
     localStorage.setItem(STORAGE_KEY_ENTRY_POINT, entryPoint.value);
+    if (selectedHex.value) {
+      localStorage.setItem(STORAGE_KEY_HEX, selectedHex.value);
+    }
     localStorage.setItem(STORAGE_KEY_GRID_Q, gridQ.value);
     localStorage.setItem(STORAGE_KEY_GRID_R, gridR.value);
 
@@ -679,7 +744,7 @@ const loadFromLocalStorage = async () => {
 
               // Load entry point settings
               const savedEntryPoint = localStorage.getItem(STORAGE_KEY_ENTRY_POINT);
-              if (savedEntryPoint === 'last' || savedEntryPoint === 'grid' || savedEntryPoint === 'world') {
+              if (savedEntryPoint === 'last' || savedEntryPoint === 'hex' || savedEntryPoint === 'grid' || savedEntryPoint === 'world') {
                 entryPoint.value = savedEntryPoint;
               }
 
@@ -954,16 +1019,12 @@ const handleLogin = async () => {
       let entryPointStr: string | undefined;
       if (entryPoint.value === 'last') {
         entryPointStr = 'last';
+      } else if (entryPoint.value === 'hex') {
+        entryPointStr = selectedHex.value ? `grid:${selectedHex.value}` : 'world';
       } else if (entryPoint.value === 'grid') {
         entryPointStr = `grid:${gridQ.value},${gridR.value}`;
       } else if (entryPoint.value === 'world') {
         entryPointStr = 'world';
-      }
-
-      // Determine effective worldId (include zone for editors and support)
-      let effectiveWorldId = selectedWorld.value.worldId;
-      if ((selectedActor.value === 'EDITOR' || selectedActor.value === 'SUPPORT') && selectedZone.value) {
-        effectiveWorldId = selectedZone.value;
       }
 
       // Instance: PLAYER can rejoin or create new, SUPPORT can only join existing
@@ -980,7 +1041,7 @@ const handleLogin = async () => {
       }
 
       request = {
-        worldId: effectiveWorldId,
+        worldId: effectiveWorldId.value ?? selectedWorld.value.worldId,
         agent: false,
         userId: selectedSessionUser.value.username,
         characterId: selectedCharacter.value.id,
@@ -1068,6 +1129,22 @@ watch(selectedActor, (newActor) => {
     loadInstances(selectedWorld.value.worldId, playerId);
   } else if (newActor === 'SUPPORT') {
     loadInstances(selectedWorld.value.worldId, undefined, true);
+  }
+});
+
+/**
+ * Load the hexes to start in when the world or zone changes
+ */
+watch(effectiveWorldId, async (worldId) => {
+  allHexEntryPoints.value = [];
+  if (!worldId) return;
+  try {
+    const hexes = await devLoginService.getHexEntryPoints(worldId);
+    if (worldId === effectiveWorldId.value) {
+      allHexEntryPoints.value = hexes;
+    }
+  } catch (e) {
+    console.error('[DevLogin] Failed to load hex entry points:', e);
   }
 });
 

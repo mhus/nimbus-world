@@ -1,4 +1,5 @@
 import { apiService } from '@/services/ApiService';
+import type { HexEntryPoint } from '@nimbus/shared/generated/dto/HexEntryPoint';
 
 // ===== Interfaces =====
 
@@ -43,6 +44,7 @@ export interface WorldInstance {
   enabled: boolean;
   accessType?: string;
   durationType?: string;
+  epoch: number;
   createdAt?: string;
 }
 
@@ -134,6 +136,13 @@ class DevLoginService {
    */
   async getZones(worldId: string): Promise<World[]> {
     return this.get<World[]>('/control/aaa/devlogin/zones', { worldId });
+  }
+
+  /**
+   * Get the hexes of a world or zone that have an entry point
+   */
+  async getHexEntryPoints(worldId: string): Promise<HexEntryPoint[]> {
+    return this.get<HexEntryPoint[]>('/control/aaa/devlogin/entrypoints', { worldId });
   }
 
   /**

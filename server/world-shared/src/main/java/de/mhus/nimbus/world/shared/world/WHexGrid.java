@@ -134,6 +134,13 @@ public class WHexGrid implements Identifiable, EpochEntity {
         }
     }
 
+    /** Whether players can arrive in this hex at a place of its own. */
+    public boolean hasEntryPoint() {
+        return publicData != null
+                && publicData.getEntryPoint() != null
+                && publicData.getEntryPoint().getPosition() != null;
+    }
+
     @Id
     private String id;
 

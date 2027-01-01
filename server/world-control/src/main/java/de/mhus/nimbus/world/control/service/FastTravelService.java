@@ -76,7 +76,7 @@ public class FastTravelService {
                         .map(progress -> parsePosition(progress.getQuest()))
                         .toList();
         return hexGridService.findByWorldIdAndPositions(worldId, explored, epoch).values().stream()
-                .filter(FastTravelService::hasEntryPoint)
+                .filter(WHexGrid::hasEntryPoint)
                 .map(hex -> destination(
                         hex.getPosition(),
                         hexSettingsService.findTitle(hex).orElseGet(hex::getPosition),
@@ -90,12 +90,6 @@ public class FastTravelService {
                 .q(Integer.parseInt(parts[0]))
                 .r(Integer.parseInt(parts[1]))
                 .build();
-    }
-
-    private static boolean hasEntryPoint(WHexGrid hex) {
-        return hex.getPublicData() != null
-                && hex.getPublicData().getEntryPoint() != null
-                && hex.getPublicData().getEntryPoint().getPosition() != null;
     }
 
     private static Destination destination(String id, String title, Area area) {

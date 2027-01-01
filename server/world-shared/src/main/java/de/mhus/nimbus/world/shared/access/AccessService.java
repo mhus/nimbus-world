@@ -16,6 +16,9 @@ import de.mhus.nimbus.world.shared.region.RegionSettings;
 import de.mhus.nimbus.world.shared.session.WSession;
 import de.mhus.nimbus.world.shared.session.WSessionStatus;
 import de.mhus.nimbus.world.shared.team.WTeamService;
+import de.mhus.nimbus.world.shared.world.HexSettingsService;
+import de.mhus.nimbus.world.shared.world.WHexGrid;
+import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldInstance;
 import de.mhus.nimbus.world.shared.world.WWorldService;
@@ -26,6 +29,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -58,6 +62,8 @@ public class AccessService {
     private final de.mhus.nimbus.world.shared.session.WSessionService sessionService;
     private final de.mhus.nimbus.world.shared.world.WWorldInstanceService worldInstanceService;
     private final WTeamService teamService;
+    private final WHexGridService hexGridService;
+    private final HexSettingsService hexSettingsService;
     private final JwtService jwtService;
     private final AccessSettings properties;
     private final Base64Service base64Service;
@@ -134,6 +140,30 @@ public class AccessService {
         return worldService.findZonesForMainWorld(worldId).stream()
                 .map(this::mapToWorldInfoDto)
                 .toList();
+    }
+
+    /**
+     * Retrieves the hexes of a world or zone a session can start in.
+     *
+     * @param worldId The worldId of a main world or a zone
+     * @return entry points by title, one for each epoch variant of a hex
+     */
+    @Transactional(readOnly = true)
+    public List<HexEntryPoint> getHexEntryPoints(String worldId) {
+        log.debug("Fetching hex entry points for world: {}", worldId);
+        return hexGridService.findWithEntryPoint(worldId).stream()
+                .map(this::mapToHexEntryPoint)
+                .sorted(Comparator.comparing(HexEntryPoint::title))
+                .toList();
+    }
+
+    private HexEntryPoint mapToHexEntryPoint(WHexGrid hex) {
+        var position = hex.getPublicData().getPosition();
+        return new HexEntryPoint(
+                position.getQ(),
+                position.getR(),
+                hexSettingsService.findTitle(hex).orElseGet(hex::getPosition),
+                hex.getEpoches() != null ? hex.getEpoches() : List.of());
     }
 
     // ===== 1c. getInstancesForPlayer =====

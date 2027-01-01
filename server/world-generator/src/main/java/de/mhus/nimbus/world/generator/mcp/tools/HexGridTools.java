@@ -1,7 +1,9 @@
 package de.mhus.nimbus.world.generator.mcp.tools;
 
+import de.mhus.nimbus.generated.types.Area;
 import de.mhus.nimbus.generated.types.HexGrid;
 import de.mhus.nimbus.generated.types.HexVector2;
+import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
@@ -25,7 +27,7 @@ public class HexGridTools implements McpToolBean {
     @Tool(
             name = "list_hexgrids",
             description =
-                    "List all hex grids for a world. Returns id, position (q,r), name, title, description, enabled status, epoches, and parameters. Use epoch parameter to filter by specific epoch.")
+                    "List all hex grids for a world. Returns id, position (q,r), name, title, description, enabled status, epoches, parameters and entryPoint. Use epoch parameter to filter by specific epoch.")
     public Map<String, Object> listHexGrids(
             @ToolParam(description = "World ID (e.g. 'ymir:Mist'). Must be a world ID, not a collection.")
                     String worldId,
@@ -169,7 +171,12 @@ public class HexGridTools implements McpToolBean {
             @ToolParam(
                             description = "Epoch numbers this hex grid belongs to (replaces existing epoches)",
                             required = false)
-                    List<Integer> epoches) {
+                    List<Integer> epoches,
+            @ToolParam(
+                            description =
+                                    "World position {x,y,z} where players arrive in this hex: fast travel from the map and login. y is ground + 1. Each epoch variant has its own.",
+                            required = false)
+                    Vector3Int entryPoint) {
         log.debug("MCP: Update hex grid: worldId={}, q={}, r={}, id={}", worldId, q, r, id);
 
         if (Strings.isBlank(worldId)) {
@@ -182,12 +189,12 @@ public class HexGridTools implements McpToolBean {
             Optional<WHexGrid> updated;
             if (Strings.isNotBlank(id)) {
                 updated = hexGridService.updateById(id, hexGrid -> {
-                    applyUpdates(hexGrid, name, description, title, icon, enabled, parameters, epoches);
+                    applyUpdates(hexGrid, name, description, title, icon, enabled, parameters, epoches, entryPoint);
                 });
             } else {
                 HexVector2 hexPos = HexVector2.builder().q(q).r(r).build();
                 updated = hexGridService.update(worldId, hexPos, hexGrid -> {
-                    applyUpdates(hexGrid, name, description, title, icon, enabled, parameters, epoches);
+                    applyUpdates(hexGrid, name, description, title, icon, enabled, parameters, epoches, entryPoint);
                 });
             }
 
@@ -264,7 +271,8 @@ public class HexGridTools implements McpToolBean {
             String icon,
             Boolean enabled,
             Map<String, String> parameters,
-            List<Integer> epoches) {
+            List<Integer> epoches,
+            Vector3Int entryPoint) {
         HexGrid publicData = hexGrid.getPublicData();
         if (publicData == null) {
             publicData = HexGrid.builder()
@@ -275,11 +283,19 @@ public class HexGridTools implements McpToolBean {
         if (description != null) publicData.setDescription(description);
         if (title != null) publicData.setTitle(title);
         if (icon != null) publicData.setIcon(icon);
+        if (entryPoint != null) publicData.setEntryPoint(singleBlock(entryPoint));
         hexGrid.setPublicData(publicData);
 
         if (enabled != null) hexGrid.setEnabled(enabled);
         if (parameters != null) hexGrid.setParameters(parameters);
         if (epoches != null) hexGrid.setEpoches(new ArrayList<>(epoches));
+    }
+
+    private static Area singleBlock(Vector3Int position) {
+        return Area.builder()
+                .position(position)
+                .size(Vector3Int.builder().x(1).y(1).z(1).build())
+                .build();
     }
 
     private Map<String, Object> toDto(WHexGrid hexGrid) {
@@ -304,6 +320,9 @@ public class HexGridTools implements McpToolBean {
                             : "");
             if (hexGrid.getPublicData().getIcon() != null) {
                 map.put("icon", hexGrid.getPublicData().getIcon());
+            }
+            if (hexGrid.hasEntryPoint()) {
+                map.put("entryPoint", hexGrid.getPublicData().getEntryPoint());
             }
         }
         map.put("enabled", hexGrid.isEnabled());

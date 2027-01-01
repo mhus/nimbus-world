@@ -39,6 +39,13 @@ public class WHexGridService {
     private final WHexGridRepository repository;
     private final MongoTemplate mongoTemplate;
 
+    // EPOCH-UNFILTERED: returns data across all epochs.
+    /** Enabled hex grids that have an entry point, all epoch variants. */
+    @Transactional(readOnly = true)
+    public List<WHexGrid> findWithEntryPoint(String worldId) {
+        return findAllEnabled(worldId).stream().filter(WHexGrid::hasEntryPoint).toList();
+    }
+
     // --- Find by position ---
 
     // EPOCH-UNFILTERED: returns data across all epochs. Use the epoch-filtered overload for player/gameplay context.

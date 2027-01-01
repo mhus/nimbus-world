@@ -94,11 +94,10 @@ class FastTravelServiceTest {
     }
 
     private static WHexGrid hex(String position, Area entryPoint) {
-        WHexGrid hex = mock(WHexGrid.class);
-        when(hex.getPosition()).thenReturn(position);
-        when(hex.getPublicData())
-                .thenReturn(HexGrid.builder().entryPoint(entryPoint).build());
-        return hex;
+        return WHexGrid.builder()
+                .position(position)
+                .publicData(HexGrid.builder().entryPoint(entryPoint).build())
+                .build();
     }
 
     private static Area area(int x, int y, int z, int size) {

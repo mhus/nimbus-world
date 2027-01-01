@@ -164,6 +164,35 @@ public class ControlAaaController extends BaseEditorController {
         }
     }
 
+    // ===== GET /control/aaa/devlogin/entrypoints =====
+
+    /**
+     * Get the hexes of a world or zone that have an entry point.
+     *
+     * @param worldId World or zone ID
+     * @return List of hexes, one for each epoch variant
+     */
+    @GetMapping("/devlogin/entrypoints")
+    public ResponseEntity<?> getDevLoginEntryPoints(
+            @RequestParam String worldId,
+            @RequestHeader(value = ACCESS_KEY_HEADER, required = false) String accessKey) {
+        var blocked = checkDevLoginEnabled(accessKey);
+        if (blocked != null) return blocked;
+        log.debug("GET /control/aaa/devlogin/entrypoints - worldId={}", worldId);
+
+        ResponseEntity<?> validation = validateId(worldId, "worldId");
+        if (validation != null) return validation;
+
+        try {
+            var entryPoints = accessService.getHexEntryPoints(worldId);
+            log.debug("Returning {} hex entry points for world={}", entryPoints.size(), worldId);
+            return ResponseEntity.ok(entryPoints);
+        } catch (Exception e) {
+            log.error("Failed to load hex entry points", e);
+            return ResponseEntity.status(500).body(Map.of("error", "Failed to load entry points: " + e.getMessage()));
+        }
+    }
+
     // ===== GET /control/aaa/devlogin/instances =====
 
     /**
