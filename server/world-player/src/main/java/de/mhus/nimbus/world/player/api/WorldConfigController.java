@@ -16,6 +16,8 @@ import de.mhus.nimbus.world.shared.session.WPlayerSession;
 import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
 import de.mhus.nimbus.world.shared.session.WSession;
 import de.mhus.nimbus.world.shared.session.WSessionService;
+import de.mhus.nimbus.world.shared.world.SplashScreen;
+import de.mhus.nimbus.world.shared.world.SplashScreenService;
 import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldInstanceService;
@@ -53,6 +55,7 @@ public class WorldConfigController {
     private final WPlayerSessionService playerSessionService;
     private final WHexGridService wHexGridService;
     private final WWorldInstanceService worldInstanceService;
+    private final SplashScreenService splashScreenService;
     private final Environment env;
 
     @GetMapping("/config")
@@ -159,6 +162,10 @@ public class WorldConfigController {
                     .findFirst()
                     .ifPresent(epochMeta -> worldInfo.setStatus(epochMeta.getWorldStatus()));
         }
+
+        SplashScreen splashScreen = splashScreenService.resolve(world, epoch);
+        worldInfo.setSplashScreen(splashScreen.image());
+        worldInfo.setSplashScreenAudio(splashScreen.audio());
 
         // Get session to determine entry point
         String sessionId = accessUtil.getSessionId(request);

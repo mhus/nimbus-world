@@ -7,6 +7,8 @@ import de.mhus.nimbus.world.generator.mcp.McpJobExecutor;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
 import de.mhus.nimbus.world.shared.workflow.WorkflowJobExecutor;
+import de.mhus.nimbus.world.shared.world.SplashScreen;
+import de.mhus.nimbus.world.shared.world.SplashScreenService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.HashMap;
@@ -31,6 +33,7 @@ public class WorldTools implements McpToolBean {
     private final ObjectMapper objectMapper;
     private final McpJobExecutor jobExecutor;
     private final LocationService locationService;
+    private final SplashScreenService splashScreenService;
 
     @Tool(name = "list_worlds", description = "List all available worlds")
     public Map<String, Object> listWorlds() {
@@ -97,6 +100,32 @@ public class WorldTools implements McpToolBean {
 
         return Map.of(
                 "worldId", worldId, "message", "Settings updated successfully", "updatedFields", settings.keySet());
+    }
+
+    @Tool(
+            name = "splash_screen_set",
+            description =
+                    "Set the picture players see while a world is loading, with an optional sound. A picture of the current epoch goes before the one of the world. A zone shows its own in all epochs, without one that of its main world. Import the picture before with texture_import, 16:9 fits best.")
+    public SplashScreen setSplashScreen(
+            @ToolParam(description = "World or zone, e.g. 'ymir:Mist'") String worldId,
+            @ToolParam(
+                            description =
+                                    "Asset path, e.g. 'r:screens/mist.png'. Without it the splash screen is removed",
+                            required = false)
+                    String image,
+            @ToolParam(description = "Asset path of a sound, e.g. 'r:audio/wind.ogg'", required = false) String audio,
+            @ToolParam(description = "Only for this epoch, default the whole world. Not for zones", required = false)
+                    Integer epoch) {
+        var wid = WorldId.of(worldId)
+                .filter(id -> !id.isInstance() && !id.isCollection())
+                .orElseThrow(() -> new McpToolException("Not a world or zone: " + worldId));
+        SplashScreen splashScreen = new SplashScreen(image, audio);
+        try {
+            splashScreenService.save(wid, epoch, splashScreen);
+        } catch (IllegalArgumentException e) {
+            throw new McpToolException(e.getMessage(), e);
+        }
+        return splashScreen;
     }
 
     @Tool(

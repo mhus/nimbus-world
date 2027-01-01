@@ -52,12 +52,12 @@ public class WEpochMeta {
     private String worldStatus = "default";
 
     /**
-     * Splash screen image URL shown when this epoch becomes active.
+     * Asset path of the picture shown while the world is loading in this epoch, goes before the one of the world.
      */
     private String splashScreen;
 
     /**
-     * Splash screen audio URL played when this epoch becomes active.
+     * Asset path of the sound played with the splash screen of this epoch.
      */
     private String splashScreenAudio;
 }

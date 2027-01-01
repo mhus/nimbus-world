@@ -148,39 +148,23 @@ export class NotificationService {
   }
 
   /**
-   * Initialize splash screen audio modifier (internal, called from NimbusClient)
-   * Creates a modifier in the AMBIENT_AUDIO stack with priority 5
-   */
-  initializeSplashScreenAudioModifierInternal(): void {
-
-    const modifierService = this.appContext.services.modifier;
-
-    if (!modifierService) {
-      return;
-    }
-
-    const stack = modifierService.getModifierStack<string>(StackName.AMBIENT_AUDIO);
-
-    if (!stack) {
-      logger.warn('Ambient audio stack not available');
-      return;
-    }
-
-    // Create splash screen audio modifier if not already created
-    if (!this.splashScreenAudioModifier) {
-      this.splashScreenAudioModifier = stack.addModifier('', 5); // Priority 5 (higher than environment=50, lower than death=10)
-      this.splashScreenAudioModifier.setEnabled(false); // Disabled by default
-    }
-  }
-
-  /**
-   * Activate splash screen audio (internal, called from NimbusClient)
+   * Play the sound of the splash screen instead of the ambient audio, until the splash screen is removed
    * @param audioPath Path to audio file
    */
-  activateSplashScreenAudio(audioPath: string): void {
-    if (!this.splashScreenAudioModifier) {
-      logger.warn('Splash screen audio modifier not initialized');
+  playSplashScreenAudio(audioPath: string): void {
+    // The picture could not be loaded or the player is in the world already
+    if (!this.splashScreenElement) {
       return;
+    }
+
+    if (!this.splashScreenAudioModifier) {
+      const stack = this.appContext.services.modifier?.getModifierStack<string>(StackName.AMBIENT_AUDIO);
+      if (!stack) {
+        logger.warn('Ambient audio stack not available');
+        return;
+      }
+      // Priority 5 (higher than environment=50, lower than death=10)
+      this.splashScreenAudioModifier = stack.addModifier('', 5);
     }
 
     this.splashScreenAudioModifier.setValue(audioPath);
@@ -2068,11 +2052,21 @@ export class NotificationService {
         logger.debug('Splash screen image loaded successfully', { imageUrl });
       };
 
+      const element = this.splashScreenElement;
       img.onerror = (error) => {
         logger.warn('Failed to load splash screen image', { assetPath, imageUrl, error });
+        // Do not hide the world or the loading screen behind a black page
+        if (this.splashScreenElement === element) {
+          this.showSplashScreen('');
+        }
       };
 
-      this.splashScreenElement.appendChild(img);
+      // Shows that something is going on
+      const spinner = document.createElement('div');
+      spinner.className = 'spinner';
+      spinner.style.cssText = 'position: absolute; right: 32px; bottom: 32px;';
+
+      element.append(img, spinner);
       document.body.appendChild(this.splashScreenElement);
 
       logger.debug('Splash screen element appended to body', {
@@ -2082,8 +2076,7 @@ export class NotificationService {
 
       // Handle audio if provided
       if (audioPath && audioPath.trim() !== '') {
-        this.initializeSplashScreenAudioModifierInternal();
-        this.activateSplashScreenAudio(audioPath);
+        this.playSplashScreenAudio(audioPath);
       }
     } catch (error) {
       ExceptionHandler.handle(error, 'NotificationService.showSplashScreen', {

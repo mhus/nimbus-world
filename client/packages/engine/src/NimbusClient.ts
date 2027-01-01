@@ -154,23 +154,27 @@ async function initializeApp(): Promise<AppContext> {
   }
 }
 
-function showSplashScreen(appContext: AppContext, networkService: NetworkService) {
-  // Show splash screen if enabled and configured (after worldInfo and NetworkService are loaded)
-  const showSplashScreen = import.meta.env.VITE_SHOW_SPLASH_SCREEN !== 'false';
-  const splashScreenPath = appContext.worldInfo?.splashScreen;
-  const splashScreenAudio = appContext.worldInfo?.splashScreenAudio;
-
-  const notificationService = appContext.services.notification;
-  if (showSplashScreen && splashScreenPath && notificationService) {
-    logger.debug('Showing splash screen', {splashScreenPath, splashScreenAudio});
-    notificationService.showSplashScreen(splashScreenPath, splashScreenAudio);
-  } else {
-    logger.warn('Splash screen not shown', {
-      reason: !showSplashScreen ? 'disabled in env' :
-          !splashScreenPath ? 'no splashScreenPath in worldInfo' :
-              'notificationService not available'
-    });
+/**
+ * Cover the loading of the world with its picture. It stays until the player stands in the world.
+ * Without a picture the plain loading screen is seen.
+ */
+function showSplashScreen(appContext: AppContext): void {
+  const image = splashScreenEnabled() ? appContext.worldInfo?.splashScreen : undefined;
+  if (image) {
+    appContext.services.notification?.showSplashScreen(image);
   }
+}
+
+/** The sound comes later than the picture, it needs the audio service. */
+function playSplashScreenAudio(appContext: AppContext): void {
+  const { splashScreen, splashScreenAudio } = appContext.worldInfo ?? {};
+  if (splashScreenEnabled() && splashScreen && splashScreenAudio) {
+    appContext.services.notification?.playSplashScreenAudio(splashScreenAudio);
+  }
+}
+
+function splashScreenEnabled(): boolean {
+  return import.meta.env.VITE_SHOW_SPLASH_SCREEN !== 'false';
 }
 
 /**
@@ -201,6 +205,9 @@ async function initializeCoreServices(appContext: AppContext): Promise<void> {
     logger.debug('Initializing NetworkService...');
     const networkService = new NetworkService(appContext);
     appContext.services.network = networkService;
+
+    // The world is known now, so its picture covers all the rest of the loading
+    showSplashScreen(appContext);
 
     // Register message handlers BEFORE connecting
     logger.debug('Registering message handlers...');
@@ -292,8 +299,7 @@ async function initializeCoreServices(appContext: AppContext): Promise<void> {
     const audioService = new AudioService(appContext);
     appContext.services.audio = audioService;
 
-    // a good time to show splash screen
-    showSplashScreen(appContext, networkService);
+    playSplashScreenAudio(appContext);
 
     // Initialize ChunkService
     logger.debug('Initializing ChunkService...');

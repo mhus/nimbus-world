@@ -8,6 +8,8 @@ import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.config.ServerSettings;
 import de.mhus.nimbus.world.shared.access.AccessValidator;
+import de.mhus.nimbus.world.shared.world.SplashScreen;
+import de.mhus.nimbus.world.shared.world.SplashScreenService;
 import de.mhus.nimbus.world.shared.world.WEpochMeta;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldInstance;
@@ -41,6 +43,9 @@ class WorldConfigControllerTest {
     private ServerSettings serverSettings;
 
     @Mock
+    private SplashScreenService splashScreenService;
+
+    @Mock
     private Environment env;
 
     @Mock
@@ -62,6 +67,8 @@ class WorldConfigControllerTest {
         when(worldService.getByWorldId(worldId)).thenReturn(Optional.of(world));
         when(worldInstanceService.findByInstanceIdWithValidation(INSTANCE))
                 .thenReturn(Optional.of(WWorldInstance.builder().epoch(1).build()));
+        when(splashScreenService.resolve(world, 1))
+                .thenReturn(new SplashScreen("r:screens/war.png", "r:audio/war.ogg"));
         when(serverSettings.getControlsBaseUrl()).thenReturn("/controls");
         when(env.getActiveProfiles()).thenReturn(new String[0]);
 
@@ -70,5 +77,7 @@ class WorldConfigControllerTest {
         assertThat(info.getWorldId()).isEqualTo(INSTANCE);
         assertThat(info.getEditorUrl()).isEqualTo("/controls/");
         assertThat(info.getStatus()).isEqualTo("war");
+        assertThat(info.getSplashScreen()).isEqualTo("r:screens/war.png");
+        assertThat(info.getSplashScreenAudio()).isEqualTo("r:audio/war.ogg");
     }
 }

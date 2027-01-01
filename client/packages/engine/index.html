@@ -46,6 +46,23 @@
       #loading.hidden {
         display: none;
       }
+      #loading-splash {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        background: black;
+      }
+      #loading.splash .spinner {
+        position: absolute;
+        right: 32px;
+        bottom: 32px;
+        z-index: 1;
+      }
+      #loading.splash #loading-text {
+        display: none;
+      }
       .spinner {
         width: 50px;
         height: 50px;
@@ -68,6 +85,29 @@
       <div class="spinner"></div>
       <div id="loading-text">Loading Nimbus Client...</div>
     </div>
+    <script>
+      // Shows the splash screen of the world while the client itself is still loading. The client takes it over later.
+      // Without a picture, or if something fails, the plain loading screen stays.
+      (async () => {
+        if ('%VITE_SHOW_SPLASH_SCREEN%' === 'false') return;
+        try {
+          const { apiUrl } = await (await fetch('./config.json')).json();
+          const response = await fetch(`${apiUrl}/player/world/config/worldinfo`, { credentials: 'include' });
+          if (!response.ok) return;
+          const { worldId, splashScreen } = await response.json();
+          if (!splashScreen) return;
+          const image = new Image();
+          image.id = 'loading-splash';
+          image.src = `${apiUrl}/player/worlds/${worldId}/assets/${splashScreen}`;
+          await image.decode();
+          const loading = document.getElementById('loading');
+          loading.prepend(image);
+          loading.classList.add('splash');
+        } catch (error) {
+          console.debug('No early splash screen', error);
+        }
+      })();
+    </script>
     <canvas id="renderCanvas"></canvas>
 
     <!-- Notification containers -->

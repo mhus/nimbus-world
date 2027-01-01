@@ -1,16 +1,15 @@
 <template>
-  <div class="min-h-screen flex flex-col items-center justify-center bg-base-200">
+  <!-- Looks like the loading screen of the client, which comes next and shows the splash screen of the world -->
+  <div v-if="status === 'loading'" class="teleport-loading">
+    <div class="teleport-spinner"></div>
+    <div>{{ loadingMessage }}</div>
+  </div>
+
+  <div v-else class="min-h-screen flex flex-col items-center justify-center bg-base-200">
     <div class="card bg-base-100 shadow-xl w-full max-w-md">
       <div class="card-body items-center text-center">
-        <!-- Loading State -->
-        <div v-if="status === 'loading'" class="space-y-4">
-          <div class="loading loading-spinner loading-lg text-primary"></div>
-          <h2 class="card-title">Teleporting...</h2>
-          <p class="text-base-content/70">{{ loadingMessage }}</p>
-        </div>
-
         <!-- Error State -->
-        <div v-else-if="status === 'error'" class="space-y-4">
+        <div class="space-y-4">
           <svg class="w-16 h-16 text-error" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
@@ -20,15 +19,6 @@
             <button class="btn btn-primary" @click="retry">Retry</button>
             <a href="/" class="btn btn-ghost">Go Home</a>
           </div>
-        </div>
-
-        <!-- Success State (Redirecting) -->
-        <div v-else-if="status === 'redirecting'" class="space-y-4">
-          <svg class="w-16 h-16 text-success" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
-          </svg>
-          <h2 class="card-title text-success">Teleportation Successful!</h2>
-          <p class="text-base-content/70">Redirecting to new world...</p>
         </div>
       </div>
     </div>
@@ -40,7 +30,7 @@ import { ref, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
 
 // State
-const status = ref<'loading' | 'error' | 'redirecting'>('loading');
+const status = ref<'loading' | 'error'>('loading');
 const loadingMessage = ref('Preparing teleportation...');
 const errorMessage = ref('');
 
@@ -86,14 +76,7 @@ async function performTeleportLogin() {
       await authorize(data.accessUrls, data.accessToken);
     }
 
-    // Redirect to jump URL
-    status.value = 'redirecting';
     loadingMessage.value = 'Entering new world...';
-
-    // Add small delay for UX (let user see success message)
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    // Redirect
     window.location.href = data.jumpUrl;
 
   } catch (err) {
@@ -143,5 +126,26 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* Add any component-specific styles here if needed */
+.teleport-loading {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  background: #1a1a1a;
+  color: #fff;
+}
+.teleport-spinner {
+  width: 50px;
+  height: 50px;
+  border: 4px solid rgba(255, 255, 255, 0.1);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: teleport-spin 1s linear infinite;
+}
+@keyframes teleport-spin {
+  to { transform: rotate(360deg); }
+}
 </style>
