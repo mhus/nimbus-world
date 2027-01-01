@@ -92,6 +92,14 @@ export class NotificationService {
       this.updateStatusEffectsDisplay(effects);
     });
 
+    // The death screen is opened by the 'died' command only (dead mode is also used for a
+    // lost connection), but it ends whenever the dead mode ends
+    playerService.on('player:deadStateChanged', (isDead: boolean) => {
+      if (!isDead) {
+        this.hideDeathScreen();
+      }
+    });
+
     // Subscribe to vitals changes
     playerService.on('vitals:changed', (vitals: any[]) => {
       this.updateVitalsDisplay(vitals);
@@ -677,6 +685,9 @@ export class NotificationService {
 
   /** Center text display */
   private centerTextElement: HTMLElement | null = null;
+
+  /** Death screen, visible from death until revive */
+  private deathScreenElement: HTMLElement | null = null;
 
   /** Splash screen display */
   private splashScreenElement: HTMLElement | null = null;
@@ -1818,6 +1829,8 @@ export class NotificationService {
       }
 
       // Remove center text element
+      this.hideDeathScreen();
+
       if (this.centerTextElement) {
         this.centerTextElement.remove();
         this.centerTextElement = null;
@@ -1912,6 +1925,57 @@ export class NotificationService {
         opacity,
       });
     }
+  }
+
+  /**
+   * Show the death screen: dark red overlay with a text, until hideDeathScreen() is called.
+   * It does not depend on the weather, unlike the fog of the dead mode.
+   */
+  showDeathScreen(): void {
+    if (this.deathScreenElement) {
+      return;
+    }
+
+    const screen = document.createElement('div');
+    screen.id = 'death-screen';
+    screen.style.cssText = `
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      background: radial-gradient(ellipse at center, rgba(40, 0, 0, 0.55) 0%, rgba(10, 0, 0, 0.92) 100%);
+      color: #d8c8c8;
+      text-align: center;
+      text-shadow: 0 2px 8px black;
+      pointer-events: none;
+      z-index: 9000;
+    `;
+
+    const title = document.createElement('div');
+    title.textContent = 'Du bist gestorben';
+    title.style.cssText = 'font-size: 64px; font-weight: bold; color: #c62828;';
+
+    const hint = document.createElement('div');
+    hint.textContent = 'Wenn dich niemand wiederbelebt, verlässt du bald die Welt.';
+    hint.style.cssText = 'font-size: 20px;';
+
+    screen.append(title, hint);
+    document.body.appendChild(screen);
+    screen.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 1500, easing: 'ease-in' });
+
+    this.deathScreenElement = screen;
+    logger.debug('Death screen shown');
+  }
+
+  /**
+   * Hide the death screen
+   */
+  hideDeathScreen(): void {
+    this.deathScreenElement?.remove();
+    this.deathScreenElement = null;
   }
 
   /**

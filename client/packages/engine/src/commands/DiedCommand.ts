@@ -1,7 +1,7 @@
 /**
  * DiedCommand - Handle server notification that the player has died
  *
- * Enters dead mode (fog, no movement, death pose) and disables reconnection
+ * Enters dead mode (fog, no movement, death pose), shows the death screen and disables reconnection
  * so that when the server closes the connection after the death timeout,
  * the client redirects to the exit URL instead of attempting to reconnect.
  */
@@ -33,6 +33,8 @@ export class DiedCommand extends CommandHandler {
     if (playerService) {
       playerService.setPlayerDeadState(true);
     }
+
+    this.appContext.services.notification?.showDeathScreen();
 
     // Disable reconnection — when server closes the connection after timeout,
     // the client should redirect to exit URL, not try to reconnect

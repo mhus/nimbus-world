@@ -1612,6 +1612,11 @@ export class PlayerService {
     const deltaTime = (now - this.lastVitalsUpdate) / 1000; // Convert to seconds
     this.lastVitalsUpdate = now;
 
+    // The server stops all vitals of a dead player, do not regenerate them in the display
+    if (this.isDead) {
+      return;
+    }
+
     let changed = false;
 
     for (const vital of this.vitals.values()) {
