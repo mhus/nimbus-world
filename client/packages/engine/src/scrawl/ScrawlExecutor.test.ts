@@ -56,6 +56,7 @@ describe('ScrawlExecutor', () => {
       playerInfo: null,
       sessionId: null,
       defaultHardwareScaling: 1,
+      mapMarkers: new Map(),
     };
 
     // Create effect dependencies
