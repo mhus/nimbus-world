@@ -20,7 +20,7 @@ class FastTravelSessionServiceTest {
 
     private final ClientService clientService = mock(ClientService.class);
     private final PlayerSession session = mock(PlayerSession.class);
-    private final AdventureData data = mock(AdventureData.class);
+    private final AdventureData data = new AdventureData();
     private final FastTravelSessionService service = new FastTravelSessionService(clientService);
 
     @Test
@@ -35,11 +35,25 @@ class FastTravelSessionServiceTest {
     @Test
     void theDeadStay() {
         when(session.getGameplayData()).thenReturn(data);
-        when(data.getDeathTimestamp()).thenReturn(1L);
+        data.setDeathTimestamp(1);
 
         service.travel(session, POSITION);
 
         verify(clientService, never()).sendCommand(any(), anyString(), anyList());
         verify(clientService).sendSystemNotification(eq(session), anyString(), anyString());
+    }
+
+    @Test
+    void fightersStayUntilTheFightIsOver() {
+        when(session.getGameplayData()).thenReturn(data);
+
+        data.setCombatIdleTimer(AdventureData.COMBAT_SECONDS - 1);
+        service.travel(session, POSITION);
+        verify(clientService, never()).sendCommand(any(), anyString(), anyList());
+        verify(clientService).sendSystemNotification(eq(session), anyString(), anyString());
+
+        data.setCombatIdleTimer(AdventureData.COMBAT_SECONDS);
+        service.travel(session, POSITION);
+        verify(clientService).sendCommand(session, "travel", POSITION);
     }
 }

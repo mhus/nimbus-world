@@ -20,8 +20,11 @@ import lombok.EqualsAndHashCode;
 @EqualsAndHashCode(callSuper = true)
 public class AdventureData extends EntityCombatData {
 
-    /** Seconds since last combat action (for adrenaline decay) */
-    private double combatIdleTimer;
+    /** Seconds without a combat action after which a fight is over */
+    public static final double COMBAT_SECONDS = 10;
+
+    /** Seconds since last combat action, an own attack or a hit taken. A new player has not fought yet */
+    private double combatIdleTimer = COMBAT_SECONDS;
 
     /** Current player movement state from client (transient, not persisted) */
     private transient String movementState = "WALK";
@@ -153,6 +156,10 @@ public class AdventureData extends EntityCombatData {
     }
 
     private String lastVitalisData;
+
+    public boolean isInCombat() {
+        return combatIdleTimer < COMBAT_SECONDS;
+    }
 
     public boolean isUnderwater() {
         return "SWIM".equals(movementState);
