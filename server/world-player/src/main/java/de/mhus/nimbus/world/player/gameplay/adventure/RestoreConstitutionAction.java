@@ -4,6 +4,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.GameplayAction;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
@@ -98,7 +99,7 @@ public class RestoreConstitutionAction implements GameplayAction {
         if (restoreAllStr != null && !restoreAllStr.isBlank()) {
             double targetPercent = parsePercent(restoreAllStr);
             if (targetPercent > 0) {
-                adventure.getCharacterService().restoreAllConstitution(docId);
+                repair(session, data, null, targetPercent / 100.0);
                 restored = true;
             }
         }
@@ -113,7 +114,7 @@ public class RestoreConstitutionAction implements GameplayAction {
             if (targetPercent <= 0) continue;
 
             double targetValue = targetPercent / 100.0;
-            adventure.getCharacterService().setConstitution(docId, category, targetValue);
+            repair(session, data, category, targetValue);
             restored = true;
         }
 
@@ -124,6 +125,19 @@ public class RestoreConstitutionAction implements GameplayAction {
         }
 
         return restored;
+    }
+
+    /** @param category what is repaired (weapon, armor, tool ...), null for everything the player carries */
+    private void repair(PlayerSession session, AdventureData data, String category, double condition) {
+        data.getCachedItems().values().stream()
+                .filter(item -> item.getCondition() != null)
+                .filter(item -> category == null || category.equals(ItemValues.category(item)))
+                .filter(item -> adventure.getInventoryHandler().hasItem(data, item.getName()))
+                .forEach(item -> adventure
+                        .getPlayerItemService()
+                        .repair(session.getWorldId().getRegionId(), item.getName(), condition)
+                        .ifPresent(repaired ->
+                                adventure.getCombatHandler().sendCondition(session, item.getName(), repaired)));
     }
 
     private double parsePercent(String value) {

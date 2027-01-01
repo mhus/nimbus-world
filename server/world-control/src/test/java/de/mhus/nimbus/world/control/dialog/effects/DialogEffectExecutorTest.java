@@ -10,17 +10,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dialog.DialogContext;
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Effect;
 import de.mhus.nimbus.world.control.dialog.DialogEffectExecutor;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
-import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.session.WSession;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import de.mhus.nimbus.world.shared.world.WItemService;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
@@ -30,7 +32,7 @@ class DialogEffectExecutorTest {
 
     private static final String WORLD = "earth:town::abc";
 
-    private final RCharacterService characterService = mock(RCharacterService.class);
+    private final InventoryService inventoryService = mock(InventoryService.class);
     private final WorldClientService worldClientService = mock(WorldClientService.class);
     private final WItemService itemService = mock(WItemService.class);
     private final SessionCommandService sessionCommandService = mock(SessionCommandService.class);
@@ -50,17 +52,17 @@ class DialogEffectExecutorTest {
     @BeforeEach
     void setUp() {
         executor = new DialogEffectExecutor(List.of(
-                new TakeItemEffectHandler(characterService, itemNotifier),
+                new TakeItemEffectHandler(inventoryService, itemNotifier),
                 new SetLogicEffectHandler(worldClientService),
-                new GiveItemEffectHandler(characterService, itemNotifier)));
+                new GiveItemEffectHandler(inventoryService, itemNotifier)));
         executor.init();
         when(character.getId()).thenReturn("c1");
-        when(characterService.addBackpackItem("c1", "bread", 3)).thenReturn(true);
+        when(inventoryService.give("c1", WorldId.unchecked(WORLD), "bread", 3)).thenReturn(true);
     }
 
     @Test
     void theRewardFollowsTheItemAndTheStage() throws Exception {
-        when(characterService.removeBackpackItem("c1", "key", 1)).thenReturn(true);
+        when(inventoryService.takeByTemplate("c1", "key", 1)).thenReturn(Map.of("key", 1));
         when(worldClientService.applyLogic(any(), any(), any())).thenReturn(Set.of("key.stage"));
         when(sessionService.getWithPlayerUrl("s1"))
                 .thenReturn(Optional.of(
@@ -73,7 +75,7 @@ class DialogEffectExecutorTest {
                         WORLD,
                         List.of("state.key.stage = (state.key.stage == 'found' ? 'done' : state.key.stage)"),
                         "dialog:miller");
-        verify(characterService).addBackpackItem("c1", "bread", 3);
+        verify(inventoryService).give("c1", WorldId.unchecked(WORLD), "bread", 3);
         verify(worldClientService, times(2))
                 .sendPlayerCommand(WORLD, "s1", "http://player", "BackpackModified", List.of(), null);
         verify(sessionCommandService).sendToPlayer("@tom:tom", "notification", List.of("3", "", "- 1 key"));
@@ -85,17 +87,17 @@ class DialogEffectExecutorTest {
         assertThat(executor.executeAll(reward(), context)).isFalse();
 
         verify(worldClientService, never()).applyLogic(any(), any(), any());
-        verify(characterService, never()).addBackpackItem(any(), any(), anyInt());
+        verify(inventoryService, never()).give(any(), any(), any(), anyInt());
     }
 
     @Test
     void thereIsNoRewardForAStageThatIsOver() throws Exception {
-        when(characterService.removeBackpackItem("c1", "key", 1)).thenReturn(true);
+        when(inventoryService.takeByTemplate("c1", "key", 1)).thenReturn(Map.of("key", 1));
         when(worldClientService.applyLogic(any(), any(), any())).thenReturn(Set.of());
 
         assertThat(executor.executeAll(reward(), context)).isFalse();
 
-        verify(characterService, never()).addBackpackItem(any(), any(), anyInt());
+        verify(inventoryService, never()).give(any(), any(), any(), anyInt());
     }
 
     private static List<Effect> reward() throws Exception {

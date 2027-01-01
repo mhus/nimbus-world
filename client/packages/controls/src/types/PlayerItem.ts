@@ -1,0 +1,56 @@
+/**
+ * An item as the player sees it, a stack or a unique one with its own condition.
+ * Counterpart of PlayerItemDto in world-control.
+ */
+export interface PlayerItem {
+  itemId: string;
+  title: string;
+  itemType?: string;
+  texture?: string;
+  description?: string;
+  amount: number;
+  /** Groups of slots where it can be worn */
+  wearableSlots?: string[];
+  /** Whether it can be assigned to a shortcut */
+  shortcut: boolean;
+  /** 1 = new, 0 = broken, missing if it does not wear out */
+  condition?: number;
+  /** What it does in its current condition */
+  values: PlayerItemValues;
+}
+
+export interface PlayerItemValues {
+  physicalDamage?: number;
+  magicalDamage?: number;
+  accuracy?: number;
+  critChance?: number;
+  range?: number;
+  physicalDefense?: number;
+  magicalDefense?: number;
+  evasion?: number;
+}
+
+const WARN_BELOW = 0.5;
+const CRITICAL_BELOW = 0.2;
+
+export const conditionPercent = (condition: number): number =>
+  condition > 0 ? Math.max(1, Math.round(condition * 100)) : 0;
+
+export const conditionTextClass = (condition: number): string => {
+  if (condition < CRITICAL_BELOW) return 'text-red-400';
+  return condition < WARN_BELOW ? 'text-yellow-400' : 'text-green-400';
+};
+
+export const conditionBarClass = (condition: number): string => {
+  if (condition < CRITICAL_BELOW) return 'bg-red-500';
+  return condition < WARN_BELOW ? 'bg-yellow-500' : 'bg-green-500';
+};
+
+/** The worn item that the item would compete with, one with the same kind of values first */
+export const findWornCounterpart = (item: PlayerItem, wornItems: PlayerItem[]): PlayerItem | undefined => {
+  const candidates = wornItems.filter(
+    worn => worn.itemId !== item.itemId && worn.wearableSlots?.some(slot => item.wearableSlots?.includes(slot))
+  );
+  const keys = Object.keys(item.values) as Array<keyof PlayerItemValues>;
+  return candidates.find(worn => keys.some(key => worn.values[key] !== undefined)) ?? candidates[0];
+};

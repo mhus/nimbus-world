@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.service.CraftingService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
@@ -253,10 +254,8 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
     }
 
     private List<Map<String, Object>> buildBackpackItemList(RCharacter character, WorldId worldId) {
-        Map<String, Integer> itemIds =
-                character.getBackpack() != null && character.getBackpack().getItemIds() != null
-                        ? character.getBackpack().getItemIds()
-                        : Map.of();
+        // Recipes know templates, unique items are counted like a stack
+        Map<String, Integer> itemIds = InventoryService.countByTemplate(character);
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (var entry : itemIds.entrySet()) {

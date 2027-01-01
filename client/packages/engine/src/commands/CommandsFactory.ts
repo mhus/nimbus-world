@@ -31,6 +31,7 @@ import {InputPanelCommand} from "./InputPanelCommand";
 import {SetPlayerInfoCommand} from "./SetPlayerInfoCommand";
 import {SetShortcutCommand} from "./SetShortcutCommand";
 import {ShortcutModifiedCommand} from "./ShortcutModifiedCommand";
+import {ItemConditionCommand} from "./ItemConditionCommand";
 import {SettingsModifiedCommand} from "./SettingsModifiedCommand";
 import {StatusEffectCommand} from "./StatusEffectCommand";
 import {VitalsCommand} from "./VitalsCommand";
@@ -218,6 +219,7 @@ export class CommandsFactory {
         commandService.registerHandler(new SetPlayerInfoCommand(appContext));
         commandService.registerHandler(new SetShortcutCommand(appContext));
         commandService.registerHandler(new ShortcutModifiedCommand(appContext));
+        commandService.registerHandler(new ItemConditionCommand(appContext));
         commandService.registerHandler(new SettingsModifiedCommand(appContext));
         commandService.registerHandler(new StatusEffectCommand(appContext));
         commandService.registerHandler(new VitalsCommand(appContext));

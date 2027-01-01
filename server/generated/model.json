@@ -2109,6 +2109,13 @@
         "javaTypeHint" : null,
         "comment" : null
       }, {
+        "name" : "condition",
+        "type" : "number",
+        "optional" : true,
+        "visibility" : null,
+        "javaTypeHint" : "Double",
+        "comment" : "// javaType: Double"
+      }, {
         "name" : "parameters",
         "type" : "Record<string, string>",
         "optional" : true,

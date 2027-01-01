@@ -4,16 +4,16 @@ import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.types.*;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import de.mhus.nimbus.world.shared.world.WChest;
 import de.mhus.nimbus.world.shared.world.WChestService;
-import de.mhus.nimbus.world.shared.world.WItem;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -41,7 +41,8 @@ public class PlayerChestController extends BaseEditorController {
 
     private final WChestService chestService;
     private final RCharacterService characterService;
-    private final WItemService wItemService;
+    private final InventoryService inventoryService;
+    private final PlayerItemDtoService itemDtoService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
 
@@ -95,7 +96,7 @@ public class PlayerChestController extends BaseEditorController {
         result.put("worldId", worldId);
         result.put("bank", buildChestData(parsedWorldId, bankChest));
         result.put("transfer", buildChestData(parsedWorldId, transferChest));
-        result.put("backpack", Map.of("items", enrichBackpackItems(parsedWorldId, itemIds)));
+        result.put("backpack", Map.of("items", itemDtoService.ofBackpack(parsedWorldId, itemIds)));
         result.put("shortcutItemIds", getShortcutItemIds(character));
 
         return ResponseEntity.ok(result);
@@ -133,7 +134,7 @@ public class PlayerChestController extends BaseEditorController {
         // Find item in chest
         ItemRef chestItem = null;
         for (ItemRef item : chest.getItems()) {
-            if (item.getName().equals(body.itemId())) {
+            if (item.getItemId().equals(body.itemId())) {
                 chestItem = item;
                 break;
             }
@@ -162,7 +163,8 @@ public class PlayerChestController extends BaseEditorController {
         }
 
         // Atomic backpack update: add or increase item
-        boolean backpackUpdated = characterService.addBackpackItem(character.getId(), body.itemId(), transferAmount);
+        boolean backpackUpdated =
+                inventoryService.give(character.getId(), WorldId.unchecked(worldId), body.itemId(), transferAmount);
         if (!backpackUpdated) {
             // Compensate: the chest was already reduced, so return the amount to
             // the chest to avoid losing the item.
@@ -258,7 +260,7 @@ public class PlayerChestController extends BaseEditorController {
         }
 
         // Atomic backpack update: reduce or remove item
-        boolean backpackUpdated = characterService.removeBackpackItem(character.getId(), body.itemId(), transferAmount);
+        boolean backpackUpdated = inventoryService.take(character.getId(), body.itemId(), transferAmount);
         if (!backpackUpdated) {
             return bad("Failed to update backpack (concurrent modification or insufficient quantity)");
         }
@@ -266,7 +268,7 @@ public class PlayerChestController extends BaseEditorController {
         // Atomic chest update: add or increase item
         ItemRef existingChestItem = null;
         for (ItemRef item : chest.getItems()) {
-            if (item.getName().equals(body.itemId())) {
+            if (item.getItemId().equals(body.itemId())) {
                 existingChestItem = item;
                 break;
             }
@@ -285,7 +287,8 @@ public class PlayerChestController extends BaseEditorController {
         if (!chestUpdated) {
             // Compensate: the backpack was already reduced, so return the amount
             // to the backpack to avoid losing the item.
-            boolean restored = characterService.addBackpackItem(character.getId(), body.itemId(), transferAmount);
+            boolean restored =
+                    inventoryService.give(character.getId(), WorldId.unchecked(worldId), body.itemId(), transferAmount);
             log.error(
                     "Chest update failed after backpack was modified; backpack restore={}. chestId={}, itemId={}, amount={}",
                     restored,
@@ -325,7 +328,7 @@ public class PlayerChestController extends BaseEditorController {
         data.put("name", chest.getName());
         data.put("title", chest.getTitle());
         data.put("capacity", chest.getCapacity());
-        data.put("items", enrichChestItems(parsedWorldId, chest.getItems()));
+        data.put("items", itemDtoService.ofChest(parsedWorldId, chest.getItems()));
         return data;
     }
 
@@ -363,89 +366,6 @@ public class PlayerChestController extends BaseEditorController {
         }
         String regionId = parsedWorldId.getRegionId();
         return characterService.getCharacter(userId, regionId, characterId).orElse(null);
-    }
-
-    private List<Map<String, Object>> enrichChestItems(WorldId parsedWorldId, List<ItemRef> items) {
-        List<Map<String, Object>> enriched = new ArrayList<>();
-        if (items == null) return enriched;
-
-        for (ItemRef ref : items) {
-            String texture = ref.getTexture();
-            String name = ref.getName();
-            String itemType = null;
-            String description = null;
-
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, ref.getItemId());
-            if (itemOpt.isPresent()) {
-                Item publicData = itemOpt.get().getPublicData();
-                if (publicData != null) {
-                    itemType = publicData.getItemType();
-                    if (texture == null && !Strings.isBlank(publicData.getTexture())) {
-                        texture = publicData.getTexture();
-                    }
-                    if (Strings.isBlank(name) && !Strings.isBlank(publicData.getName())) {
-                        name = publicData.getName();
-                    }
-                    if (!Strings.isBlank(publicData.getDescription())) {
-                        description = publicData.getDescription();
-                    }
-                }
-            }
-
-            if (Strings.isBlank(name)) {
-                name = ref.getItemId();
-            }
-
-            Map<String, Object> info = new LinkedHashMap<>();
-            info.put("itemId", ref.getItemId());
-            info.put("name", name);
-            info.put("itemType", itemType);
-            info.put("texture", texture);
-            info.put("description", description);
-            info.put("amount", ref.getAmount());
-            enriched.add(info);
-        }
-        return enriched;
-    }
-
-    private List<Map<String, Object>> enrichBackpackItems(WorldId parsedWorldId, Map<String, Integer> itemIds) {
-        List<Map<String, Object>> items = new ArrayList<>();
-        if (itemIds == null) return items;
-
-        for (var entry : itemIds.entrySet()) {
-            String itemId = entry.getKey();
-            int count = entry.getValue();
-
-            String texture = null;
-            String name = itemId;
-            String itemType = null;
-            String description = null;
-
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, itemId);
-            if (itemOpt.isPresent()) {
-                Item publicData = itemOpt.get().getPublicData();
-                if (publicData != null) {
-                    itemType = publicData.getItemType();
-                    texture = publicData.getTexture();
-                    if (!Strings.isBlank(publicData.getName())) {
-                        name = publicData.getName();
-                    }
-                    if (!Strings.isBlank(publicData.getDescription())) {
-                        description = publicData.getDescription();
-                    }
-                }
-            }
-
-            Map<String, Object> info = new LinkedHashMap<>();
-            info.put("itemId", itemId);
-            info.put("name", name);
-            info.put("itemType", itemType);
-            info.put("texture", texture);
-            info.put("description", description);
-            info.put("count", count);
-            items.add(info);
-        }
-        return items;
     }
 
     // --- Request DTOs ---

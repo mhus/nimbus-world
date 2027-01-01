@@ -44,14 +44,17 @@ public class AdventureData extends EntityCombatData {
     /** Cached skills from RCharacter (transient, not persisted) */
     private transient Map<String, Integer> cachedSkills;
 
-    /** Cached constitution from RCharacter (transient, not persisted) */
-    private transient Map<String, Double> cachedConstitution;
-
     /** Timestamp until which collecting is blocked (transient, not persisted) */
     private transient long nextCollectAllowed;
 
     /** Timestamp until which attacking is blocked by attack speed cooldown (transient, not persisted) */
     private transient long nextAttackAllowed;
+
+    /** The last attack that has worn the weapon, an area attack may hit several times (transient, not persisted) */
+    private transient String lastWearAttackId;
+
+    /** Timestamp until which the player is not told again why an attack is not possible (transient, not persisted) */
+    private transient long nextAttackNotice;
 
     /** Last stamina speed override sent to client (0 = no override, >0 = speed factor) */
     private transient double lastStaminaSpeed;

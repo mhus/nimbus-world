@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.control.service;
 
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.world.CraftingRecipeDefinition;
 import de.mhus.nimbus.world.shared.world.SpellWordService;
@@ -10,7 +11,6 @@ import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WProgress;
 import de.mhus.nimbus.world.shared.world.WProgressService;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +41,7 @@ public class CraftingService {
     private final WProgressService progressService;
     private final SpellWordService spellWordService;
     private final RCharacterService characterService;
+    private final InventoryService inventoryService;
 
     // ── Recipe Definitions ──────────────────────────────────────────────
 
@@ -167,8 +168,7 @@ public class CraftingService {
             log.warn("Crafting failed: character not found: {}", characterId);
             return Optional.empty();
         }
-        Map<String, Integer> backpackItems =
-                craftingChar.getBackpack() != null ? craftingChar.getBackpack().getItemIds() : Map.of();
+        Map<String, Integer> backpackItems = InventoryService.countByTemplate(craftingChar);
         for (var entry : recipe.getMaterials().entrySet()) {
             if (backpackItems.getOrDefault(entry.getKey(), 0) < entry.getValue()) {
                 log.warn(
@@ -182,14 +182,13 @@ public class CraftingService {
 
         // Remove materials. If a concurrent backpack change makes a removal fail,
         // restore the already-removed materials and abort (compensation).
-        List<Map.Entry<String, Integer>> removedMaterials = new ArrayList<>();
+        Map<String, Integer> removedMaterials = new HashMap<>();
         for (var entry : recipe.getMaterials().entrySet()) {
-            if (characterService.removeBackpackItem(characterId, entry.getKey(), entry.getValue())) {
-                removedMaterials.add(entry);
+            Map<String, Integer> taken = inventoryService.takeByTemplate(characterId, entry.getKey(), entry.getValue());
+            if (!taken.isEmpty()) {
+                removedMaterials.putAll(taken);
             } else {
-                for (var done : removedMaterials) {
-                    characterService.addBackpackItem(characterId, done.getKey(), done.getValue());
-                }
+                inventoryService.giveBack(characterId, removedMaterials);
                 log.warn(
                         "Crafting aborted: insufficient material {} x{} for character {} (concurrent change)",
                         entry.getKey(),
@@ -211,7 +210,12 @@ public class CraftingService {
         }
 
         // Add result to backpack
-        characterService.addBackpackItem(characterId, resultItemId, recipe.getResultAmount());
+        if (!inventoryService.give(characterId, regionWorldId, resultItemId, recipe.getResultAmount())) {
+            inventoryService.giveBack(characterId, removedMaterials);
+            log.warn("Crafting aborted: could not add {} to character {}", resultItemId, characterId);
+            return Optional.empty();
+        }
+        inventoryService.discard(craftingChar.getRegionId(), removedMaterials);
 
         // Learn recipe if not known
         var recipeEntity = anythingService.findByWorldIdAndCollectionAndName(

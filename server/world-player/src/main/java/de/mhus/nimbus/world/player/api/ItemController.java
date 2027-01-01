@@ -2,8 +2,8 @@ package de.mhus.nimbus.world.player.api;
 
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.access.AccessValidator;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.WItem;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -26,7 +26,7 @@ import org.springframework.web.bind.annotation.*;
 @Tag(name = "Items", description = "Item management (read-only)")
 public class ItemController {
 
-    private final WItemService itemService;
+    private final RItemService itemService;
     private final AccessValidator accessUtil;
 
     // DTO for search results
@@ -110,7 +110,7 @@ public class ItemController {
         }
 
         return itemService
-                .findByItemId(wid, itemId)
+                .resolve(wid, itemId)
                 .map(WItem::getPublicData)
                 .map(ResponseEntity::ok)
                 .orElseGet(() -> {

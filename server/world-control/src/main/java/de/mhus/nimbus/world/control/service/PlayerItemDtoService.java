@@ -1,0 +1,116 @@
+package de.mhus.nimbus.world.control.service;
+
+import de.mhus.nimbus.generated.types.Item;
+import de.mhus.nimbus.generated.types.ItemRef;
+import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.region.ItemIds;
+import de.mhus.nimbus.world.shared.region.RItemService;
+import de.mhus.nimbus.world.shared.world.WItem;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
+import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.math.NumberUtils;
+import org.springframework.stereotype.Service;
+
+/**
+ * Prepares the items of a backpack, a chest or a trader for the panels of the player.
+ */
+@Service
+@RequiredArgsConstructor
+public class PlayerItemDtoService {
+
+    private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
+    private static final String PARAMETER_SHORTCUT = "shortcut";
+    private static final String PARAMETER_RANGE = "range";
+
+    private final RItemService playerItemService;
+
+    /** @param amounts amount by item id, as in a backpack */
+    public List<PlayerItemDto> ofBackpack(WorldId worldId, Map<String, Integer> amounts) {
+        if (amounts == null) return List.of();
+        return amounts.entrySet().stream()
+                .map(entry -> of(worldId, entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    public List<PlayerItemDto> ofChest(WorldId worldId, Collection<ItemRef> refs) {
+        if (refs == null) return List.of();
+        return refs.stream().map(ref -> of(worldId, ref)).toList();
+    }
+
+    public PlayerItemDto of(WorldId worldId, ItemRef ref) {
+        return of(ref, playerItemService.resolve(worldId, ref.getItemId()).orElse(null));
+    }
+
+    /** @param item data of the item, null if it is unknown */
+    public PlayerItemDto of(ItemRef ref, WItem item) {
+        PlayerItemDto dto = of(ref.getItemId(), ref.getAmount(), item);
+        return dto.toBuilder()
+                .title(item == null ? StringUtils.defaultIfBlank(ref.getName(), dto.title()) : dto.title())
+                .texture(StringUtils.defaultIfBlank(ref.getTexture(), dto.texture()))
+                .build();
+    }
+
+    public PlayerItemDto of(WorldId worldId, String itemId, int amount) {
+        return of(itemId, amount, playerItemService.resolve(worldId, itemId).orElse(null));
+    }
+
+    /** @param item data of the item, null if it is unknown */
+    public PlayerItemDto of(String itemId, int amount, WItem item) {
+        var dto = PlayerItemDto.builder()
+                .itemId(itemId)
+                .title(ItemIds.templateOf(itemId))
+                .amount(amount)
+                .values(values(item));
+        if (item == null) return dto.build();
+        dto.condition(item.getCondition());
+
+        Item data = item.getPublicData();
+        if (data == null) return dto.build();
+        String wearingSlot = parameter(data, PARAMETER_WEARING_SLOT);
+        return dto.title(StringUtils.firstNonBlank(data.getTitle(), item.templateName(), itemId))
+                .itemType(StringUtils.firstNonBlank(data.getItemType(), data.getType()))
+                .texture(StringUtils.trimToNull(data.getTexture()))
+                .description(StringUtils.trimToNull(data.getDescription()))
+                .wearableSlots(wearingSlot == null ? null : List.of(wearingSlot))
+                .shortcut(Boolean.parseBoolean(parameter(data, PARAMETER_SHORTCUT)))
+                .build();
+    }
+
+    private static PlayerItemDto.Values values(WItem item) {
+        Map<String, Double> effects = ItemValues.effects(item);
+        double range = ItemValues.isWeapon(item) && item.getPublicData() != null
+                ? NumberUtils.toDouble(parameter(item.getPublicData(), PARAMETER_RANGE))
+                : 0;
+        return PlayerItemDto.Values.builder()
+                .physicalDamage(effects.get("physical.damage"))
+                .magicalDamage(effects.get("magical.damage"))
+                .accuracy(best(effects, "physical.accuracy", "magical.accuracy"))
+                .critChance(effects.get("critChance"))
+                .range(range > 0 ? range : null)
+                .physicalDefense(effects.get("physical.defense"))
+                .magicalDefense(effects.get("magical.defense"))
+                .evasion(best(effects, "physical.evasion", "magical.evasion"))
+                .build();
+    }
+
+    private static Double best(Map<String, Double> effects, String... stats) {
+        return Stream.of(stats)
+                .map(effects::get)
+                .filter(Objects::nonNull)
+                .max(Double::compare)
+                .orElse(null);
+    }
+
+    private static String parameter(Item data, String name) {
+        return data.getParameters() == null
+                ? null
+                : StringUtils.trimToNull(data.getParameters().get(name));
+    }
+}

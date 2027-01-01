@@ -57,23 +57,24 @@
                 :key="item.itemId"
                 class="relative w-14 h-14 rounded border-2 cursor-pointer transition-all hover:border-gray-500 flex items-center justify-center bg-gray-700"
                 :class="selectedItem?.itemId === item.itemId ? 'border-amber-400 shadow-lg shadow-amber-400/20' : 'border-gray-600'"
-                :title="item.name"
+                :title="item.title"
                 @click="selectItem(item)"
               >
                 <img
                   v-if="item.texture"
                   :src="getAssetUrl(item.texture)"
-                  :alt="item.name"
+                  :alt="item.title"
                   class="w-10 h-10 object-contain"
                   style="image-rendering: pixelated;"
                   @error="onImageError($event)"
                 />
-                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+                <ItemConditionBar :condition="item.condition" />
                 <!-- Count badge -->
                 <span
-                  v-if="item.count > 1"
+                  v-if="item.amount > 1"
                   class="absolute -bottom-1 -right-1 bg-amber-500 text-gray-900 text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                >{{ item.count > 99 ? '99+' : item.count }}</span>
+                >{{ item.amount > 99 ? '99+' : item.amount }}</span>
               </div>
             </div>
 
@@ -84,7 +85,7 @@
                   <img
                     v-if="selectedItem.texture"
                     :src="getAssetUrl(selectedItem.texture)"
-                    :alt="selectedItem.name"
+                    :alt="selectedItem.title"
                     class="w-12 h-12 object-contain"
                     style="image-rendering: pixelated;"
                     @error="onImageError($event)"
@@ -92,10 +93,11 @@
                   <span v-else class="text-gray-500 text-xs">No icon</span>
                 </div>
                 <div class="min-w-0">
-                  <h3 class="font-semibold text-amber-300 truncate">{{ selectedItem.name }}</h3>
+                  <h3 class="font-semibold text-amber-300 truncate">{{ selectedItem.title }}</h3>
                   <p class="text-xs text-gray-400">{{ selectedItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedItem.description" class="text-xs text-gray-500 mt-1">{{ selectedItem.description }}</p>
-                  <p v-if="selectedItem.count" class="text-xs text-gray-500 mt-1">Count: {{ selectedItem.count }}</p>
+                  <ItemValues :item="selectedItem" :compare-with="wornCounterpart" />
+                  <p v-if="selectedItem.amount" class="text-xs text-gray-500 mt-1">Amount: {{ selectedItem.amount }}</p>
                 </div>
               </div>
               <p class="text-xs text-gray-500 mt-2 italic">Click a shortcut slot to assign this item</p>
@@ -172,6 +174,7 @@
                   />
                   <span v-else-if="!shortcuts[key]" class="text-gray-500 text-xs">-</span>
                   <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ shortcuts[key].name?.substring(0, 6) }}</span>
+                  <ItemConditionBar :condition="shortcutCondition(shortcuts[key])" />
                   <!-- Slot label -->
                   <span class="absolute -top-2 left-1/2 -translate-x-1/2 text-[10px] text-gray-500 bg-gray-800 px-1 rounded">{{ row.labels[idx] }}</span>
                 </div>
@@ -187,17 +190,11 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import ItemConditionBar from '@/components/ItemConditionBar.vue';
+import ItemValues from '@/components/ItemValues.vue';
+import { findWornCounterpart } from '@/types/PlayerItem';
+import type { PlayerItem } from '@/types/PlayerItem';
 import type { ShortcutDefinition } from '@nimbus/shared/types/ShortcutDefinition';
-
-interface BackpackItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  count: number;
-  shortcut: boolean;
-}
 
 interface SpecialAction {
   type: string;
@@ -238,13 +235,24 @@ const error = ref<string | null>(null);
 const actionMessage = ref<{ text: string; type: 'success' | 'error' } | null>(null);
 
 const worldId = ref('');
-const backpackItems = ref<BackpackItemInfo[]>([]);
+const backpackItems = ref<PlayerItem[]>([]);
 const shortcutableItems = computed(() =>
   backpackItems.value.filter(item => item.shortcut)
 );
 const shortcuts = ref<Record<string, ShortcutDefinition>>({});
-const selectedItem = ref<BackpackItemInfo | null>(null);
+const selectedItem = ref<PlayerItem | null>(null);
 const selectedAction = ref<SpecialAction | null>(null);
+const wornItems = ref<PlayerItem[]>([]);
+
+const wornCounterpart = computed(() =>
+  selectedItem.value ? findWornCounterpart(selectedItem.value, wornItems.value) : undefined
+);
+
+/** Condition of the item that is used by a shortcut */
+const shortcutCondition = (shortcut?: ShortcutDefinition): number | undefined =>
+  shortcut?.itemId
+    ? [...backpackItems.value, ...wornItems.value].find(item => item.itemId === shortcut.itemId)?.condition
+    : undefined;
 
 const getAssetUrl = (texturePath: string): string => {
   if (!texturePath || !worldId.value) return '';
@@ -256,7 +264,7 @@ const onImageError = (event: Event) => {
   img.style.display = 'none';
 };
 
-const selectItem = (item: BackpackItemInfo) => {
+const selectItem = (item: PlayerItem) => {
   selectedAction.value = null;
   if (selectedItem.value?.itemId === item.itemId) {
     selectedItem.value = null;
@@ -327,7 +335,7 @@ const doClear = async (slotKey: string) => {
 const loadData = async () => {
   try {
     const [backpackResponse, shortcutResponse] = await Promise.all([
-      apiService.get<{ worldId: string; items: BackpackItemInfo[] }>(
+      apiService.get<{ worldId: string; items: PlayerItem[]; wornItems: PlayerItem[] }>(
         '/control/player/backpack-shortcut/backpack'
       ),
       apiService.get<{ shortcuts: Record<string, ShortcutDefinition> }>(
@@ -336,6 +344,7 @@ const loadData = async () => {
     ]);
     worldId.value = backpackResponse.worldId || '';
     backpackItems.value = backpackResponse.items || [];
+    wornItems.value = backpackResponse.wornItems || [];
     shortcuts.value = shortcutResponse.shortcuts || {};
   } catch (err) {
     console.error('[ShortcutPanel] Failed to load data:', err);

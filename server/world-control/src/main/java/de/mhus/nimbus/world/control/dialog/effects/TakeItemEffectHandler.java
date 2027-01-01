@@ -4,7 +4,8 @@ import de.mhus.nimbus.world.control.dialog.DialogContext;
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Effect;
 import de.mhus.nimbus.world.control.dialog.DialogEffectHandler;
 import de.mhus.nimbus.world.control.dialog.DialogEffectRefusedException;
-import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.InventoryService;
+import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -14,7 +15,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class TakeItemEffectHandler implements DialogEffectHandler {
 
-    private final RCharacterService characterService;
+    private final InventoryService inventoryService;
     private final ItemNotifier itemNotifier;
 
     @Override
@@ -29,10 +30,12 @@ public class TakeItemEffectHandler implements DialogEffectHandler {
         }
         int count = effect.count() != null ? effect.count() : 1;
         String characterId = ctx.getCharacter().getId();
-        if (!characterService.removeBackpackItem(characterId, effect.item(), count)) {
+        Map<String, Integer> taken = inventoryService.takeByTemplate(characterId, effect.item(), count);
+        if (taken.isEmpty()) {
             throw new DialogEffectRefusedException(
                     "character " + characterId + " does not have " + count + " " + effect.item());
         }
+        inventoryService.discard(ctx.getCharacter().getRegionId(), taken);
         itemNotifier.notifyChange(ctx, effect.item(), -count);
         log.debug("Took {} x{} from character {}", effect.item(), count, characterId);
     }

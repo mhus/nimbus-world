@@ -5,6 +5,7 @@ import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class WItemPositionService {
 
     private final WItemPositionRepository repository;
+    private final RItemService itemService;
     private final WWorldService worldService;
     private final MongoTemplate mongoTemplate;
 
@@ -236,9 +238,13 @@ public class WItemPositionService {
         List<WItemPosition> sourceItemPositions = repository.findByWorldId(sourceWorldId);
         int duplicatedCount = 0;
         for (WItemPosition sourceItemPosition : sourceItemPositions) {
+            // A unique item can lie at one place only
+            String itemId = itemService.copy(WorldId.unchecked(targetWorldId), sourceItemPosition.getItemId());
+            if (sourceItemPosition.getPublicData() != null)
+                sourceItemPosition.getPublicData().setName(itemId);
             WItemPosition targetItemPosition = WItemPosition.builder()
                     .worldId(targetWorldId)
-                    .itemId(sourceItemPosition.getItemId())
+                    .itemId(itemId)
                     .chunk(sourceItemPosition.getChunk())
                     .publicData(sourceItemPosition.getPublicData())
                     .epoches(

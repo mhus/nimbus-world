@@ -81,7 +81,7 @@ public class VitalDeltaBroadcastListener {
             if (VitalDeltaBroadcastMessage.TYPE_ATTACK.equals(type)) {
                 adventureGameplay.handleIncomingAttack(targetSession, data, msg);
             } else if (VitalDeltaBroadcastMessage.TYPE_ATTACK_RESULT.equals(type)) {
-                handleAttackResult(targetSession, adventureGameplay, msg);
+                handleAttackResult(targetSession, data, adventureGameplay, msg);
             } else if (VitalDeltaBroadcastMessage.TYPE_REVIVE.equals(type)) {
                 adventureGameplay.handleIncomingRevive(targetSession, data, msg);
             } else {
@@ -116,7 +116,10 @@ public class VitalDeltaBroadcastListener {
     }
 
     private void handleAttackResult(
-            PlayerSession session, AdventureGameplay adventureGameplay, VitalDeltaBroadcastMessage msg) {
+            PlayerSession session,
+            AdventureData data,
+            AdventureGameplay adventureGameplay,
+            VitalDeltaBroadcastMessage msg) {
         boolean hit = msg.getDelta() != 0;
         String texture = hit ? "n:textures/actions/attack_hit.png" : "n:textures/actions/attack_blocked.png";
         clientService.sendCommand(session, "flashImage", List.of(texture, "500", "0.5"));
@@ -136,6 +139,7 @@ public class VitalDeltaBroadcastListener {
         // Successful attack: +1 skill experience
         if (hit) {
             adventureGameplay.addSkillExperienceForSession(session);
+            adventureGameplay.wearWeapon(session, data, msg.getWeaponItemId(), msg.getAttackId());
         }
 
         log.debug(

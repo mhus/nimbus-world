@@ -1,10 +1,10 @@
 package de.mhus.nimbus.world.control.dialog;
 
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Condition;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.world.LogicConditionService;
 import de.mhus.nimbus.world.shared.world.LogicStateExpression;
 import java.util.List;
-import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -90,9 +90,7 @@ public class DialogConditionEvaluator {
 
     private boolean evaluateItem(Condition condition, DialogContext ctx) {
         if (ctx.getCharacter() == null || ctx.getCharacter().getBackpack() == null) return false;
-        Map<String, Integer> items = ctx.getCharacter().getBackpack().getItemIds();
-        if (items == null) return false;
-        int have = items.getOrDefault(condition.itemName(), 0);
+        int have = InventoryService.countByTemplate(ctx.getCharacter()).getOrDefault(condition.itemName(), 0);
         int need = condition.count() != null ? condition.count() : 1;
         return have >= need;
     }

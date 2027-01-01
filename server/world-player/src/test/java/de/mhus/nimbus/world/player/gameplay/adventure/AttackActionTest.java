@@ -1,12 +1,14 @@
 package de.mhus.nimbus.world.player.gameplay.adventure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,35 +28,69 @@ import tools.jackson.databind.ObjectMapper;
 
 class AttackActionTest {
 
+    private static final String SWORD = "iron_sword~a1";
+
     private final AdventureGameplay gameplay = mock(AdventureGameplay.class, RETURNS_DEEP_STUBS);
     private final PlayerSession session = mock(PlayerSession.class);
 
     @BeforeEach
     void setUp() {
         when(session.getWorldId()).thenReturn(WorldId.unchecked("r1:w1::i-a"));
-        when(session.getGameplayData()).thenReturn(new AdventureData());
+        AdventureData unarmed = new AdventureData();
+        unarmed.initDefaults();
+        when(session.getGameplayData()).thenReturn(unarmed);
         when(gameplay.isAttackAllowed(session, "fox")).thenReturn(true);
-        when(gameplay.getItemWear(any(), anyDouble())).thenReturn(0.01);
+        when(gameplay.getInventoryHandler().hasItem(any(), any())).thenReturn(true);
     }
 
     @Test
-    void bareFistsDoNotWearOut() {
+    void bareFistsNeedNoWeapon() {
         when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn(AdventureGameplay.FIST_ITEM_ID);
 
-        assertThat(new AttackAction(gameplay).handlePlayerAction(session, "fox", "attack", "key1", null, null))
-                .isTrue();
+        assertThat(attack()).isTrue();
 
-        verify(gameplay, never()).applyConstitutionWear(any(), any(), any(), anyDouble(), any());
+        assertThat(published().getPhysicalDamage()).isEqualTo(5);
     }
 
     @Test
-    void weaponsWearOut() {
-        when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn("iron_sword");
+    void theWeaponInUseCountsEvenIfItIsNotWorn() {
+        sword(1.0);
 
-        assertThat(new AttackAction(gameplay).handlePlayerAction(session, "fox", "attack", "key1", null, null))
-                .isTrue();
+        assertThat(attack()).isTrue();
 
-        verify(gameplay).applyConstitutionWear(eq(session), any(), eq("weapon"), eq(0.01), any());
+        assertThat(published().getPhysicalDamage()).isEqualTo(17);
+        assertThat(published().getPhysicalAccuracy()).isCloseTo(0.8, within(0.001));
+        assertThat(published().getWeaponItemId()).isEqualTo(SWORD);
+        assertThat(published().getAttackId()).isNotBlank();
+    }
+
+    @Test
+    void aWornWeaponHitsAsOftenButNotAsHard() {
+        sword(0.5);
+
+        assertThat(attack()).isTrue();
+
+        assertThat(published().getPhysicalDamage()).isEqualTo(5 + 12 * 0.75);
+        assertThat(published().getPhysicalAccuracy()).isCloseTo(0.8, within(0.001));
+    }
+
+    @Test
+    void aBrokenWeaponIsUselessAndThePlayerIsToldOnce() {
+        sword(0);
+
+        assertThat(attack()).isFalse();
+        assertThat(attack()).isFalse();
+
+        verify(gameplay.getVitalDeltaPublisher(), never()).publishAttack(any(VitalDeltaBroadcastMessage.class));
+        verify(gameplay.getCombatHandler(), times(1)).notifyBroken(eq(session), any());
+    }
+
+    @Test
+    void aWeaponThatIsGoneCanNotBeUsed() {
+        sword(1.0);
+        when(gameplay.getInventoryHandler().hasItem(any(), eq(SWORD))).thenReturn(false);
+
+        assertThat(attack()).isFalse();
     }
 
     @Test
@@ -94,6 +130,29 @@ class AttackActionTest {
 
         assertThat(new AttackAction(gameplay).handleItemAction(session, sword, "attack", target(1)))
                 .isFalse();
+    }
+
+    private boolean attack() {
+        return new AttackAction(gameplay).handlePlayerAction(session, "fox", "attack", "key1", null, null);
+    }
+
+    private VitalDeltaBroadcastMessage published() {
+        var attack = ArgumentCaptor.forClass(VitalDeltaBroadcastMessage.class);
+        verify(gameplay.getVitalDeltaPublisher(), atLeastOnce()).publishAttack(attack.capture());
+        return attack.getValue();
+    }
+
+    private void sword(double condition) {
+        WItem sword = WItem.builder()
+                .name(SWORD)
+                .condition(condition)
+                .server(Map.of("action", "attack", "effects", "physical.damage:12,physical.accuracy:0.1"))
+                .build();
+        AdventureData data = new AdventureData();
+        data.initDefaults();
+        data.setCachedItems(Map.of(SWORD, sword));
+        when(session.getGameplayData()).thenReturn(data);
+        when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn(SWORD);
     }
 
     private WItem areaWeapon(String gameMode) {

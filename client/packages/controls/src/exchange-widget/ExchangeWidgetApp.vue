@@ -74,12 +74,13 @@
               :class="getPartnerSelectedAmount(item.itemId) > 0
                 ? 'border-blue-400 shadow-lg shadow-blue-400/20'
                 : 'border-gray-600'"
-              :title="item.name + (item.description ? ' — ' + item.description : '')"
+              :title="item.title + (item.description ? ' — ' + item.description : '')"
             >
-              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.name"
+              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.title"
                    class="w-10 h-10 object-contain" style="image-rendering: pixelated;"
                    @error="onImageError($event)" />
-              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+              <ItemConditionBar :condition="item.condition" />
               <span v-if="item.amount > 1"
                     class="absolute -bottom-1 -right-1 bg-amber-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
                 {{ item.amount > 99 ? '99+' : item.amount }}
@@ -141,13 +142,14 @@
                   : 'border-gray-600',
                 data.myAccepted ? 'opacity-50 cursor-default' : 'cursor-pointer hover:border-gray-400'
               ]"
-              :title="item.name + (item.description ? ' — ' + item.description : '')"
+              :title="item.title + (item.description ? ' — ' + item.description : '')"
               @click="!data.myAccepted && toggleItemSelection(item.itemId)"
             >
-              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.name"
+              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.title"
                    class="w-10 h-10 object-contain" style="image-rendering: pixelated;"
                    @error="onImageError($event)" />
-              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+              <ItemConditionBar :condition="item.condition" />
               <span v-if="item.amount > 1"
                     class="absolute -bottom-1 -right-1 bg-amber-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">
                 {{ item.amount > 99 ? '99+' : item.amount }}
@@ -188,14 +190,15 @@
         <div class="flex items-start gap-3">
           <div class="w-14 h-14 rounded bg-gray-700 border border-gray-600 flex items-center justify-center flex-shrink-0">
             <img v-if="selectedItemDetail.texture" :src="getAssetUrl(selectedItemDetail.texture)"
-                 :alt="selectedItemDetail.name" class="w-10 h-10 object-contain" style="image-rendering: pixelated;"
+                 :alt="selectedItemDetail.title" class="w-10 h-10 object-contain" style="image-rendering: pixelated;"
                  @error="onImageError($event)" />
             <span v-else class="text-gray-500 text-xs">No icon</span>
           </div>
           <div class="min-w-0 flex-1">
-            <h3 class="font-semibold text-amber-300 truncate text-sm">{{ selectedItemDetail.name }}</h3>
+            <h3 class="font-semibold text-amber-300 truncate text-sm">{{ selectedItemDetail.title }}</h3>
             <p class="text-xs text-gray-400">{{ selectedItemDetail.itemType || 'Unknown type' }}</p>
             <p v-if="selectedItemDetail.description" class="text-xs text-gray-500 mt-0.5">{{ selectedItemDetail.description }}</p>
+            <ItemValues :item="selectedItemDetail" />
             <p class="text-xs text-gray-500 mt-0.5">Available: {{ selectedItemDetail.amount }}</p>
           </div>
           <!-- Amount selector (only when item is selected) -->
@@ -245,6 +248,9 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { ApiService } from '@/services/ApiService';
 import { useModal } from '@/composables/useModal';
+import ItemConditionBar from '@/components/ItemConditionBar.vue';
+import ItemValues from '@/components/ItemValues.vue';
+import type { PlayerItem } from '@/types/PlayerItem';
 
 const apiService = new ApiService();
 const { closeModal, onParentClose } = useModal();
@@ -255,23 +261,14 @@ const error = ref('');
 const statusMessage = ref('');
 const statusIsError = ref(false);
 
-interface EnrichedItem {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  amount: number;
-}
-
 interface SelectedItem { itemId: string; amount: number; }
 
 interface ExchangeData {
   myLeaseId: string;
   partnerLeaseId: string;
   partnerName: string;
-  myTransferItems: EnrichedItem[];
-  partnerTransferItems: EnrichedItem[];
+  myTransferItems: PlayerItem[];
+  partnerTransferItems: PlayerItem[];
   mySilver: number;
   myGold: number;
   mySilverOffer: number;

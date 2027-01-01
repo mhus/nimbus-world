@@ -212,16 +212,7 @@ public class VitalDeltaBroadcastListener {
         }
 
         // Send attack result back to attacker (with optional NPC hit sound)
-        vitalDeltaPublisher.publishAttackResult(
-                worldId.getId(),
-                msg.getSourceEntityId(),
-                msg.getTargetEntityId(),
-                damage != 0,
-                damage,
-                hitSound,
-                soundX,
-                soundY,
-                soundZ);
+        vitalDeltaPublisher.publishAttackResult(msg, damage, hitSound, soundX, soundY, soundZ);
 
         // Track attacker for loot eligibility (even on miss — they are engaged)
         if (msg.getSourceEntityId() != null) {

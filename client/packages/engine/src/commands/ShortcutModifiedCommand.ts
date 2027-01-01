@@ -110,8 +110,8 @@ export class ShortcutModifiedCommand extends CommandHandler {
           if (item?.texture) {
             shortcut.iconPath = item.texture;
           }
-          if (item?.name) {
-            shortcut.name = item.name;
+          if (item) {
+            shortcut.name = item.title || item.name;
           }
         } catch (err) {
           logger.warn('Failed to load item for hand shortcut', { key, equippedItemId, error: (err as Error).message });

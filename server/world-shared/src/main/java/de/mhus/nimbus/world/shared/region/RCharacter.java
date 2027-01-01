@@ -58,10 +58,6 @@ public class RCharacter {
     // Character-based currency
     private long silver;
 
-    // Constitution: wear/durability per category (1.0 = perfect, 0.0 = broken)
-    // Keys: e.g. "weapon", "armor", "magic", "tool"
-    private Map<String, Double> constitution;
-
     // Reputation per faction/group (e.g. "villagers" -> 10, "bandits" -> -5)
     private Map<String, Integer> reputation;
 
@@ -95,11 +91,6 @@ public class RCharacter {
         return reputation;
     }
 
-    public Map<String, Double> getConstitution() {
-        if (constitution == null) constitution = new HashMap<>();
-        return constitution;
-    }
-
     public Map<String, Integer> getSpellWords() {
         if (spellWords == null) spellWords = new HashMap<>();
         return spellWords;
@@ -112,13 +103,6 @@ public class RCharacter {
 
     public boolean isPlayerBlocked(String entityId) {
         return blockedPlayers != null && blockedPlayers.contains(entityId);
-    }
-
-    /**
-     * Get constitution value for a category. Returns 1.0 if not set.
-     */
-    public double getConstitutionValue(String category) {
-        return getConstitution().getOrDefault(category, 1.0);
     }
 
     public void setSkill(String skill, int level) {

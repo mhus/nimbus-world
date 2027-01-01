@@ -1,18 +1,17 @@
 package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
-import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.PlayerInfo;
 import de.mhus.nimbus.generated.types.ShortcutDefinition;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.session.WSessionService;
-import de.mhus.nimbus.world.shared.world.WItem;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -40,7 +39,7 @@ import org.springframework.web.bind.annotation.*;
 public class PlayerBackpackShortcutController extends BaseEditorController {
 
     private final RCharacterService characterService;
-    private final WItemService wItemService;
+    private final PlayerItemDtoService itemDtoService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
 
@@ -78,54 +77,19 @@ public class PlayerBackpackShortcutController extends BaseEditorController {
 
         PlayerBackpack backpack = character.getBackpack();
         Map<String, Integer> itemIds = backpack != null ? backpack.getItemIds() : null;
-
-        List<Map<String, Object>> items = new ArrayList<>();
-        if (itemIds != null) {
-            for (var entry : itemIds.entrySet()) {
-                String itemId = entry.getKey();
-                int count = entry.getValue();
-
-                String texture = null;
-                String name = itemId;
-                String itemType = null;
-                String description = null;
-                boolean shortcut = false;
-
-                Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, itemId);
-                if (itemOpt.isPresent()) {
-                    Item publicData = itemOpt.get().getPublicData();
-                    if (publicData != null) {
-                        texture = publicData.getTexture();
-                        if (!Strings.isBlank(publicData.getName())) {
-                            name = publicData.getName();
-                        }
-                        if (!Strings.isBlank(publicData.getDescription())) {
-                            description = publicData.getDescription();
-                        }
-                        if (publicData.getParameters() != null) {
-                            Object sc = publicData.getParameters().get("shortcut");
-                            if (Boolean.TRUE.equals(sc) || "true".equals(sc)) {
-                                shortcut = true;
-                            }
-                        }
-                    }
-                }
-
-                Map<String, Object> info = new LinkedHashMap<>();
-                info.put("itemId", itemId);
-                info.put("name", name);
-                info.put("itemType", itemType);
-                info.put("texture", texture);
-                info.put("description", description);
-                info.put("count", count);
-                info.put("shortcut", shortcut);
-                items.add(info);
-            }
-        }
+        List<String> wornItemIds = backpack != null && backpack.getWearingItemIds() != null
+                ? backpack.getWearingItemIds().values().stream()
+                        .filter(Objects::nonNull)
+                        .toList()
+                : List.of();
 
         return ResponseEntity.ok(Map.of(
                 "worldId", worldId,
-                "items", items));
+                "items", itemDtoService.ofBackpack(parsedWorldId, itemIds),
+                "wornItems",
+                        wornItemIds.stream()
+                                .map(itemId -> itemDtoService.of(parsedWorldId, itemId, 1))
+                                .toList()));
     }
 
     /**
@@ -212,28 +176,8 @@ public class PlayerBackpackShortcutController extends BaseEditorController {
         }
 
         // Enrich item to build ShortcutDefinition server-side
-        String texture = null;
-        String name = body.itemId();
-        boolean shortcutAllowed = false;
-
-        Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, body.itemId());
-        if (itemOpt.isPresent()) {
-            Item publicData = itemOpt.get().getPublicData();
-            if (publicData != null) {
-                texture = publicData.getTexture();
-                if (!Strings.isBlank(publicData.getName())) {
-                    name = publicData.getName();
-                }
-                if (publicData.getParameters() != null) {
-                    Object sc = publicData.getParameters().get("shortcut");
-                    if (Boolean.TRUE.equals(sc) || "true".equals(sc)) {
-                        shortcutAllowed = true;
-                    }
-                }
-            }
-        }
-
-        if (!shortcutAllowed) {
+        PlayerItemDto item = itemDtoService.of(parsedWorldId, body.itemId(), 1);
+        if (!item.shortcut()) {
             return bad("Item is not allowed as shortcut");
         }
 
@@ -241,8 +185,8 @@ public class PlayerBackpackShortcutController extends BaseEditorController {
         ShortcutDefinition shortcut = new ShortcutDefinition();
         shortcut.setType("use");
         shortcut.setItemId(body.itemId());
-        shortcut.setName(name);
-        shortcut.setIconPath(texture);
+        shortcut.setName(item.title());
+        shortcut.setIconPath(item.texture());
         shortcut.setWait(0);
 
         // Atomic update via MongoTemplate

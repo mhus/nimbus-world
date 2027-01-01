@@ -527,12 +527,11 @@ class CombatSystemTest {
             data.getCombatStats().put("physical.damage", CombatStat.of("physical.damage", 10));
             data.getCombatStats().put("physical.accuracy", CombatStat.of("physical.accuracy", 0.8));
             data.getCombatStats().put("magical.damage", CombatStat.of("magical.damage", 5));
-            data.setCachedConstitution(Map.of("weapon", 1.0));
 
             String rangeType = "melee";
             String damageType = "physical";
             double rangeSkillFactor = AdventureSkills.COMBAT_MELEE.getValue(data.getCachedSkills()) / 100.0;
-            double weaponCon = data.getCachedConstitution().getOrDefault("weapon", 1.0);
+            double weaponCon = 1.0;
             boolean hasPhysical = damageType.contains("physical");
             boolean hasMagical = damageType.contains("magical");
 
@@ -550,11 +549,10 @@ class CombatSystemTest {
             var data = createDataWithSkills(Map.of("combat_ranged", 100, "combat_magic", 200));
             data.getCombatStats().put("physical.damage", CombatStat.of("physical.damage", 3));
             data.getCombatStats().put("magical.damage", CombatStat.of("magical.damage", 15));
-            data.setCachedConstitution(Map.of("weapon", 0.8));
 
             String damageType = "magical";
             double magicSkillFactor = AdventureSkills.COMBAT_MAGIC.getValue(data.getCachedSkills()) / 100.0;
-            double weaponCon = data.getCachedConstitution().getOrDefault("weapon", 1.0);
+            double weaponCon = 0.8;
             boolean hasPhysical = damageType.contains("physical");
             boolean hasMagical = damageType.contains("magical");
 
@@ -571,7 +569,6 @@ class CombatSystemTest {
             var data = createDataWithSkills(Map.of("combat_melee", 150, "combat_ranged", 100, "combat_magic", 120));
             data.getCombatStats().put("physical.damage", CombatStat.of("physical.damage", 10));
             data.getCombatStats().put("magical.damage", CombatStat.of("magical.damage", 8));
-            data.setCachedConstitution(Map.of("weapon", 1.0));
 
             String rangeType = "melee";
             String damageType = "physical,magical";
@@ -590,9 +587,8 @@ class CombatSystemTest {
         void wornWeapon_reducesDamage() {
             var data = createDataWithSkills(Map.of("combat_melee", 100));
             data.getCombatStats().put("physical.damage", CombatStat.of("physical.damage", 10));
-            data.setCachedConstitution(Map.of("weapon", 0.3)); // 70% worn
 
-            double weaponCon = data.getCachedConstitution().get("weapon");
+            double weaponCon = 0.3; // 70% worn
             double physDmg = 10.0 * weaponCon * 1.0; // skill factor 1.0
 
             assertThat(physDmg).isCloseTo(3.0, within(0.01));
@@ -605,7 +601,6 @@ class CombatSystemTest {
             data.getCombatStats().put("physical.evasion", CombatStat.of("physical.evasion", 0.2));
             data.getCombatStats().put("magical.defense", CombatStat.of("magical.defense", 8));
             data.getCombatStats().put("magical.evasion", CombatStat.of("magical.evasion", 0.1));
-            data.setCachedConstitution(Map.of("armor", 1.0));
 
             double armorCon = 1.0;
             double physDefSkill = AdventureSkills.COMBAT_DEFENSE.getValue(data.getCachedSkills()) / 100.0;

@@ -11,6 +11,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.BasicGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashMap;
 import java.util.List;
@@ -59,17 +60,21 @@ public class InventoryHandler {
             data.setCachedShortcuts(
                     playerInfo != null && playerInfo.getShortcuts() != null ? playerInfo.getShortcuts() : Map.of());
 
-            // Reuse already cached items (items don't change during a session)
-            Map<String, WItem> existingItems = data.getCachedItems();
-            Map<String, WItem> items = existingItems != null ? new HashMap<>(existingItems) : new HashMap<>();
+            // Reuse already cached templates, they don't change during a session, but unique items do
+            Map<String, WItem> items = new HashMap<>();
+            if (data.getCachedItems() != null) {
+                data.getCachedItems().forEach((itemId, item) -> {
+                    if (!ItemIds.isInstance(itemId)) items.put(itemId, item);
+                });
+            }
             var worldId = session.getWorldId();
 
             // Backpack items
             if (backpack != null && backpack.getItemIds() != null) {
                 for (String itemId : backpack.getItemIds().keySet()) {
                     if (!items.containsKey(itemId)) {
-                        gameplay.getItemService()
-                                .findByItemId(worldId, itemId)
+                        gameplay.getPlayerItemService()
+                                .resolve(worldId, itemId)
                                 .ifPresent(item -> items.put(itemId, item));
                     }
                 }
@@ -79,8 +84,8 @@ public class InventoryHandler {
             if (backpack != null && backpack.getWearingItemIds() != null) {
                 for (String itemId : backpack.getWearingItemIds().values()) {
                     if (itemId != null && !items.containsKey(itemId)) {
-                        gameplay.getItemService()
-                                .findByItemId(worldId, itemId)
+                        gameplay.getPlayerItemService()
+                                .resolve(worldId, itemId)
                                 .ifPresent(item -> items.put(itemId, item));
                     }
                 }
@@ -90,8 +95,8 @@ public class InventoryHandler {
             if (playerInfo != null && playerInfo.getShortcuts() != null) {
                 for (ShortcutDefinition shortcut : playerInfo.getShortcuts().values()) {
                     if (shortcut != null && shortcut.getItemId() != null && !items.containsKey(shortcut.getItemId())) {
-                        gameplay.getItemService()
-                                .findByItemId(worldId, shortcut.getItemId())
+                        gameplay.getPlayerItemService()
+                                .resolve(worldId, shortcut.getItemId())
                                 .ifPresent(item -> items.put(shortcut.getItemId(), item));
                     }
                 }
@@ -205,8 +210,8 @@ public class InventoryHandler {
         }
 
         // Fallback: item not in cache, load from DB
-        WItem item = gameplay.getItemService()
-                .findByItemId(session.getWorldId(), itemId)
+        WItem item = gameplay.getPlayerItemService()
+                .resolve(session.getWorldId(), itemId)
                 .orElse(null);
         if (item == null || item.getServer() == null) return null;
         return item.getServer().get("action");
@@ -225,8 +230,8 @@ public class InventoryHandler {
         var cachedItems = data.getCachedItems();
         WItem item = cachedItems != null ? cachedItems.get(itemId) : null;
         if (item == null) {
-            item = gameplay.getItemService()
-                    .findByItemId(session.getWorldId(), itemId)
+            item = gameplay.getPlayerItemService()
+                    .resolve(session.getWorldId(), itemId)
                     .orElse(null);
         }
         if (item == null || item.getPublicData() == null) return;
@@ -291,5 +296,14 @@ public class InventoryHandler {
         var backpack = data.getCachedBackpack();
         if (backpack == null || backpack.getWearingItemIds() == null) return null;
         return backpack.getWearingItemIds().get(slot);
+    }
+
+    /** Whether the player carries the item, a shortcut may still know one that is gone. */
+    public boolean hasItem(AdventureData data, String itemId) {
+        var backpack = data.getCachedBackpack();
+        if (backpack == null) return false;
+        return backpack.getItemIds() != null && backpack.getItemIds().getOrDefault(itemId, 0) > 0
+                || backpack.getWearingItemIds() != null
+                        && backpack.getWearingItemIds().containsValue(itemId);
     }
 }

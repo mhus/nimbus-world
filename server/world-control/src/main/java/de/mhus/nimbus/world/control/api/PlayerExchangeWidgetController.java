@@ -1,11 +1,12 @@
 package de.mhus.nimbus.world.control.api;
 
-import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
@@ -15,8 +16,6 @@ import de.mhus.nimbus.world.shared.session.SessionCommandTarget;
 import de.mhus.nimbus.world.shared.util.ForbiddenWordFilter;
 import de.mhus.nimbus.world.shared.world.WChest;
 import de.mhus.nimbus.world.shared.world.WChestService;
-import de.mhus.nimbus.world.shared.world.WItem;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WLease;
 import de.mhus.nimbus.world.shared.world.WLeaseService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -49,8 +48,9 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
 
     private final WLeaseService leaseService;
     private final WChestService chestService;
-    private final WItemService wItemService;
     private final RCharacterService characterService;
+    private final InventoryService inventoryService;
+    private final PlayerItemDtoService itemDtoService;
     private final RUserService userService;
     private final SessionCommandService sessionCommandService;
     private final ForbiddenWordFilter forbiddenWordFilter;
@@ -118,8 +118,8 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         result.put("partnerName", resolveCharacterName(partnerEntityId));
 
         // Enriched items (with name, texture, description, itemType)
-        result.put("myTransferItems", enrichItems(parsedWorldId, myChest.getItems()));
-        result.put("partnerTransferItems", enrichItems(parsedWorldId, partnerChest.getItems()));
+        result.put("myTransferItems", itemDtoService.ofChest(parsedWorldId, myChest.getItems()));
+        result.put("partnerTransferItems", itemDtoService.ofChest(parsedWorldId, partnerChest.getItems()));
 
         // My currency & offer
         result.put("mySilver", mySilver);
@@ -420,7 +420,7 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
                 // Take partial — reduce amount in chest
                 chestService.updateItemAmount(chestA.getId(), sel.itemId(), ref.getAmount() - sel.amount());
             }
-            characterService.addBackpackItem(charB.get().getId(), sel.itemId(), sel.amount());
+            inventoryService.give(charB.get().getId(), WorldId.unchecked(worldId), sel.itemId(), sel.amount());
         }
         // Items A wanted from B's chest → reduce in B's chest, add to A's backpack
         for (SelectedItem sel : wantedByA) {
@@ -430,7 +430,7 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
             } else {
                 chestService.updateItemAmount(chestB.getId(), sel.itemId(), ref.getAmount() - sel.amount());
             }
-            characterService.addBackpackItem(charA.get().getId(), sel.itemId(), sel.amount());
+            inventoryService.give(charA.get().getId(), WorldId.unchecked(worldId), sel.itemId(), sel.amount());
         }
 
         // --- Phase 3: Distribute currency ---
@@ -453,47 +453,6 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
     }
 
     // --- Helper methods ---
-
-    private List<Map<String, Object>> enrichItems(WorldId parsedWorldId, List<ItemRef> items) {
-        List<Map<String, Object>> enriched = new ArrayList<>();
-        if (items == null) return enriched;
-
-        for (ItemRef ref : items) {
-            String texture = ref.getTexture();
-            String name = ref.getName();
-            String itemType = null;
-            String description = null;
-
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, ref.getItemId());
-            if (itemOpt.isPresent()) {
-                Item publicData = itemOpt.get().getPublicData();
-                if (publicData != null) {
-                    itemType = publicData.getItemType();
-                    if (texture == null && !Strings.isBlank(publicData.getTexture())) {
-                        texture = publicData.getTexture();
-                    }
-                    if (Strings.isBlank(name) && !Strings.isBlank(publicData.getName())) {
-                        name = publicData.getName();
-                    }
-                    if (publicData.getDescription() != null) {
-                        description = publicData.getDescription();
-                    }
-                }
-            }
-
-            if (Strings.isBlank(name)) name = ref.getItemId();
-
-            Map<String, Object> info = new LinkedHashMap<>();
-            info.put("itemId", ref.getItemId());
-            info.put("name", name);
-            info.put("itemType", itemType);
-            info.put("texture", texture);
-            info.put("description", description);
-            info.put("amount", ref.getAmount());
-            enriched.add(info);
-        }
-        return enriched;
-    }
 
     private Map<String, ItemRef> indexByItemId(List<ItemRef> items) {
         Map<String, ItemRef> map = new LinkedHashMap<>();

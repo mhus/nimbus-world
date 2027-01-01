@@ -78,11 +78,12 @@
               :key="'shop-' + item.itemId"
               class="relative w-14 h-14 rounded border-2 cursor-pointer transition-all hover:border-gray-500 flex items-center justify-center bg-gray-700"
               :class="selectedBuyItem?.itemId === item.itemId ? 'border-amber-400 shadow-lg shadow-amber-400/20' : 'border-gray-600'"
-              :title="item.name + ' - ' + item.buyPrice + ' Silver'"
+              :title="item.title + ' - ' + item.buyPrice + ' Silver'"
               @click="selectBuyItem(item)"
             >
-              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.name" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
-              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.title" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
+              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+              <ItemConditionBar :condition="item.condition" />
               <span v-if="item.amount > 1" class="absolute -bottom-1 -right-1 bg-amber-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">{{ item.amount > 99 ? '99+' : item.amount }}</span>
             </div>
           </div>
@@ -94,9 +95,10 @@
                 <img v-if="selectedBuyItem.texture" :src="getAssetUrl(selectedBuyItem.texture)" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
               </div>
               <div class="min-w-0 flex-1">
-                <h3 class="font-semibold text-amber-300 truncate text-sm">{{ selectedBuyItem.name }}</h3>
+                <h3 class="font-semibold text-amber-300 truncate text-sm">{{ selectedBuyItem.title }}</h3>
                 <p class="text-xs text-gray-400">{{ selectedBuyItem.itemType || 'Unknown type' }}</p>
                 <p v-if="selectedBuyItem.description" class="text-xs text-gray-500 mt-0.5">{{ selectedBuyItem.description }}</p>
+                <ItemValues :item="selectedBuyItem" />
                 <p class="text-xs text-amber-400 mt-0.5 font-medium flex items-center gap-1">Price: {{ selectedBuyItem.buyPrice }} <img :src="getAssetUrl('n:textures/currencies/silver-coin.png')" class="w-3.5 h-3.5 inline" style="image-rendering: pixelated;" /> each</p>
               </div>
             </div>
@@ -123,12 +125,13 @@
               :key="'bp-' + item.itemId"
               class="relative w-14 h-14 rounded border-2 cursor-pointer transition-all hover:border-gray-500 flex items-center justify-center bg-gray-700"
               :class="selectedSellItem?.itemId === item.itemId ? 'border-green-400 shadow-lg shadow-green-400/20' : 'border-gray-600'"
-              :title="item.name + ' - Sell: ' + item.sellPrice + ' Silver'"
+              :title="item.title + ' - Sell: ' + item.sellPrice + ' Silver'"
               @click="selectSellItem(item)"
             >
-              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.name" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
-              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
-              <span v-if="item.count > 1" class="absolute -bottom-1 -right-1 bg-green-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">{{ item.count > 99 ? '99+' : item.count }}</span>
+              <img v-if="item.texture" :src="getAssetUrl(item.texture)" :alt="item.title" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
+              <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+              <ItemConditionBar :condition="item.condition" />
+              <span v-if="item.amount > 1" class="absolute -bottom-1 -right-1 bg-green-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center">{{ item.amount > 99 ? '99+' : item.amount }}</span>
             </div>
           </div>
 
@@ -139,14 +142,15 @@
                 <img v-if="selectedSellItem.texture" :src="getAssetUrl(selectedSellItem.texture)" class="w-10 h-10 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
               </div>
               <div class="min-w-0 flex-1">
-                <h3 class="font-semibold text-green-300 truncate text-sm">{{ selectedSellItem.name }}</h3>
+                <h3 class="font-semibold text-green-300 truncate text-sm">{{ selectedSellItem.title }}</h3>
                 <p class="text-xs text-gray-400">{{ selectedSellItem.itemType || 'Unknown type' }}</p>
                 <p v-if="selectedSellItem.description" class="text-xs text-gray-500 mt-0.5">{{ selectedSellItem.description }}</p>
+                <ItemValues :item="selectedSellItem" />
                 <p class="text-xs text-green-400 mt-0.5 font-medium flex items-center gap-1">Sell: {{ selectedSellItem.sellPrice }} <img :src="getAssetUrl('n:textures/currencies/silver-coin.png')" class="w-3.5 h-3.5 inline" style="image-rendering: pixelated;" /> each</p>
               </div>
             </div>
             <div class="mt-2 flex items-center gap-2">
-              <input v-model.number="sellAmount" type="number" min="1" :max="selectedSellItem.count" class="w-20 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-sm text-gray-100 focus:outline-none focus:border-green-400" />
+              <input v-model.number="sellAmount" type="number" min="1" :max="selectedSellItem.amount" class="w-20 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-sm text-gray-100 focus:outline-none focus:border-green-400" />
               <button @click="addToCartSell" class="flex-1 px-3 py-1.5 bg-green-600 text-white rounded hover:bg-green-500 transition-colors text-sm font-medium">
                 Add to Cart (+{{ selectedSellItem.sellPrice * sellAmount }} <img :src="getAssetUrl('n:textures/currencies/silver-coin.png')" class="w-4 h-4 inline" style="image-rendering: pixelated;" />)
               </button>
@@ -189,7 +193,7 @@
             <img v-if="item.texture" :src="getAssetUrl(item.texture)" class="w-6 h-6 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
             <span v-else class="text-gray-500 text-xs">?</span>
           </div>
-          <span class="flex-1 text-gray-300">Buy {{ item.amount }}x {{ item.name }}</span>
+          <span class="flex-1 text-gray-300">Buy {{ item.amount }}x {{ item.title }}</span>
           <span class="text-red-400 flex items-center gap-0.5">-{{ item.totalPrice }} <img :src="getAssetUrl('n:textures/currencies/silver-coin.png')" class="w-3.5 h-3.5" style="image-rendering: pixelated;" /></span>
           <button @click="removeFromCartBuy(item.itemId)" class="text-gray-500 hover:text-red-400 text-xs">x</button>
         </div>
@@ -204,7 +208,7 @@
             <img v-if="item.texture" :src="getAssetUrl(item.texture)" class="w-6 h-6 object-contain" style="image-rendering: pixelated;" @error="onImageError($event)" />
             <span v-else class="text-gray-500 text-xs">?</span>
           </div>
-          <span class="flex-1 text-gray-300">Sell {{ item.amount }}x {{ item.name }}</span>
+          <span class="flex-1 text-gray-300">Sell {{ item.amount }}x {{ item.title }}</span>
           <span class="text-green-400 flex items-center gap-0.5">+{{ item.totalPrice }} <img :src="getAssetUrl('n:textures/currencies/silver-coin.png')" class="w-3.5 h-3.5" style="image-rendering: pixelated;" /></span>
           <button @click="removeFromCartSell(item.itemId)" class="text-gray-500 hover:text-red-400 text-xs">x</button>
         </div>
@@ -240,30 +244,21 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import ItemConditionBar from '@/components/ItemConditionBar.vue';
+import ItemValues from '@/components/ItemValues.vue';
+import type { PlayerItem } from '@/types/PlayerItem';
 
-interface ShopItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  amount: number;
+interface ShopItemInfo extends PlayerItem {
   buyPrice: number;
 }
 
-interface BackpackItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  count: number;
+interface BackpackItemInfo extends PlayerItem {
   sellPrice: number;
 }
 
 interface CartItem {
   itemId: string;
-  name: string;
+  title: string;
   amount: number;
   totalPrice: number;
 }
@@ -328,8 +323,8 @@ const effectiveShopItems = computed(() => {
 const effectiveBackpackItems = computed(() => {
   return backpackItems.value.map(item => {
     const inCart = cartSells.value.find(c => c.itemId === item.itemId);
-    return { ...item, count: item.count - (inCart?.amount || 0) };
-  }).filter(item => item.count > 0);
+    return { ...item, amount: item.amount - (inCart?.amount || 0) };
+  }).filter(item => item.amount > 0);
 });
 
 const getAssetUrl = (texturePath: string): string => {
@@ -379,7 +374,7 @@ const addToCartBuy = () => {
     existing.amount += amount;
     existing.totalPrice = existing.amount * item.buyPrice;
   } else {
-    cartBuys.value.push({ itemId: item.itemId, name: item.name || item.itemId, amount, totalPrice: amount * item.buyPrice });
+    cartBuys.value.push({ itemId: item.itemId, title: item.title || item.itemId, amount, totalPrice: amount * item.buyPrice });
   }
   selectedBuyItem.value = null;
 };
@@ -389,7 +384,7 @@ const addToCartSell = () => {
   const item = selectedSellItem.value;
   // Use effective count (original minus already in cart)
   const effectiveItem = effectiveBackpackItems.value.find(i => i.itemId === item.itemId);
-  const maxCount = effectiveItem?.count || 0;
+  const maxCount = effectiveItem?.amount || 0;
   if (maxCount <= 0) return;
   const amount = Math.max(1, Math.min(sellAmount.value, maxCount));
   const existing = cartSells.value.find(c => c.itemId === item.itemId);
@@ -397,7 +392,7 @@ const addToCartSell = () => {
     existing.amount += amount;
     existing.totalPrice = existing.amount * item.sellPrice;
   } else {
-    cartSells.value.push({ itemId: item.itemId, name: item.name || item.itemId, amount, totalPrice: amount * item.sellPrice });
+    cartSells.value.push({ itemId: item.itemId, title: item.title || item.itemId, amount, totalPrice: amount * item.sellPrice });
   }
   selectedSellItem.value = null;
 };

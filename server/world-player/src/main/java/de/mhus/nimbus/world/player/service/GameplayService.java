@@ -1,19 +1,20 @@
 package de.mhus.nimbus.world.player.service;
 
-import de.mhus.nimbus.generated.types.ShortcutDefinition;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.EditorGameplay;
 import de.mhus.nimbus.world.player.gameplay.Gameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.session.SessionAuthenticatedConsumer;
+import de.mhus.nimbus.world.shared.region.InventoryService;
+import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.session.WPlayerSessionService;
 import de.mhus.nimbus.world.shared.world.WItem;
 import de.mhus.nimbus.world.shared.world.WItemPosition;
 import de.mhus.nimbus.world.shared.world.WItemPositionService;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
@@ -35,7 +36,8 @@ public class GameplayService implements SessionAuthenticatedConsumer {
     private final WPlayerSessionService playerSessionService;
     private final ClientService clientService;
     private final RCharacterService characterService;
-    private final WItemService itemService;
+    private final RItemService playerItemService;
+    private final InventoryService inventoryService;
     private final WItemPositionService itemPositionService;
     private Map<String, Gameplay> gameplayMap;
 
@@ -386,7 +388,7 @@ public class GameplayService implements SessionAuthenticatedConsumer {
         }
 
         // Load item
-        var wItemOpt = itemService.findByItemId(session.getWorldId(), itemId);
+        var wItemOpt = playerItemService.resolve(session.getWorldId(), itemId);
         if (wItemOpt.isEmpty()) {
             log.warn("Item {} not found in world {}", itemId, session.getWorldId());
             return false;
@@ -443,80 +445,50 @@ public class GameplayService implements SessionAuthenticatedConsumer {
      */
     public boolean reduceItem(PlayerSession session, String itemId, int quantity) {
         if (session.getWorldId() == null || quantity <= 0) return false;
+        if (isImmortal(session, itemId)) {
+            log.debug("Item {} is immortal, not consuming for player {}", itemId, session.getEntityId());
+            return true;
+        }
+        if (!takeFromBackpack(session, itemId, quantity)) return false;
+        playerItemService.delete(session.getWorldId().getRegionId(), itemId);
+        return true;
+    }
 
-        String entityId = session.getEntityId();
-        if (entityId == null) return false;
+    /**
+     * Take one item out of the backpack to put it somewhere else.
+     * A stack that is immortal stays, a unique item can be at one place only.
+     */
+    public boolean takeItem(PlayerSession session, String itemId) {
+        if (session.getWorldId() == null) return false;
+        if (!ItemIds.isInstance(itemId) && isImmortal(session, itemId)) return true;
+        return takeFromBackpack(session, itemId, 1);
+    }
 
-        PlayerId playerId = PlayerId.of(entityId).orElse(null);
+    private boolean isImmortal(PlayerSession session, String itemId) {
+        return playerItemService
+                .resolve(session.getWorldId(), itemId)
+                .map(WItem::getServer)
+                .map(server -> "true".equals(server.get("immortal")))
+                .orElse(false);
+    }
+
+    private boolean takeFromBackpack(PlayerSession session, String itemId, int quantity) {
+        PlayerId playerId = session.getEntityId() == null
+                ? null
+                : PlayerId.of(session.getEntityId()).orElse(null);
         if (playerId == null) return false;
 
-        String regionId = session.getWorldId().getRegionId();
-
-        // Check if item is immortal
-        var wItemOpt = itemService.findByItemId(session.getWorldId(), itemId);
-        if (wItemOpt.isPresent()) {
-            WItem wItem = wItemOpt.get();
-            if (wItem.getServer() != null && "true".equals(wItem.getServer().get("immortal"))) {
-                log.debug("Item {} is immortal, not consuming for player {}", itemId, entityId);
-                return true;
-            }
-        }
-
-        // Load character to get ID and check current state
-        var characterOpt = characterService.getCharacter(playerId.getUserId(), regionId, playerId.getCharacterId());
-        if (characterOpt.isEmpty()) return false;
-
-        RCharacter character = characterOpt.get();
-        var backpack = character.getBackpack();
-        if (backpack == null || backpack.getItemIds() == null) return false;
-
-        Integer currentCount = backpack.getItemIds().get(itemId);
-        if (currentCount == null || currentCount < quantity) {
-            return false;
-        }
-
-        // Atomic MongoDB update via $inc (validates sufficient quantity, cleans up at 0)
-        boolean updated = characterService.removeBackpackItem(character.getId(), itemId, quantity);
-        if (!updated) {
-            log.warn("Atomic backpack reduce failed for player {} item {} x{}", entityId, itemId, quantity);
-            return false;
-        }
-
-        boolean removed = currentCount - quantity <= 0;
-
-        // If item fully removed, clean up shortcuts referencing this item
-        if (removed
-                && character.getPublicData() != null
-                && character.getPublicData().getShortcuts() != null) {
-            var shortcuts = character.getPublicData().getShortcuts();
-            List<String> keysToRemove = new ArrayList<>();
-            for (var entry : shortcuts.entrySet()) {
-                ShortcutDefinition def = entry.getValue();
-                if (def != null && itemId.equals(def.getItemId())) {
-                    keysToRemove.add(entry.getKey());
-                }
-            }
-            if (!keysToRemove.isEmpty()) {
-                for (String key : keysToRemove) {
-                    shortcuts.remove(key);
-                }
-                characterService.updateCharater(character);
-            }
-        }
-
-        log.info(
-                "Reduced item {} by {} for player {} (remaining: {}, removed: {})",
-                itemId,
-                quantity,
-                entityId,
-                removed ? 0 : currentCount - quantity,
-                removed);
+        boolean taken = characterService
+                .getCharacter(playerId.getUserId(), session.getWorldId().getRegionId(), playerId.getCharacterId())
+                .filter(character -> inventoryService.take(character.getId(), itemId, quantity))
+                .isPresent();
+        if (!taken) return false;
+        log.info("Took item {} x{} from player {}", itemId, quantity, session.getEntityId());
 
         // Reload character from DB and refresh caches
         onBackpackModified(session);
         // Always notify client so backpack UI updates (item count changed)
         onShortcutModified(session);
-
         return true;
     }
 
@@ -581,7 +553,7 @@ public class GameplayService implements SessionAuthenticatedConsumer {
         }
 
         // Atomic MongoDB update via $inc
-        boolean updated = characterService.addBackpackItem(character.getId(), itemId, quantity);
+        boolean updated = inventoryService.give(character.getId(), session.getWorldId(), itemId, quantity);
         if (!updated) {
             log.warn("Atomic backpack update failed for player {} item {} x{}", entityId, itemId, quantity);
             return false;

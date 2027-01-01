@@ -27,7 +27,6 @@ import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.SessionManager;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
-import de.mhus.nimbus.world.shared.gameplay.Skill;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
@@ -169,7 +168,6 @@ public class AdventureGameplay extends BasicGameplay {
         // Load initial caches
         inventoryHandler.refreshInventoryCache(session, data);
         statsHandler.refreshSkillsCache(session, data);
-        statsHandler.refreshConstitutionCache(session, data);
 
         // Send initial vitals to client
         vitalsHandler.sendVitalsUpdate(session, data);
@@ -291,7 +289,7 @@ public class AdventureGameplay extends BasicGameplay {
 
     @Override
     public void onConstitutionModified(PlayerSession session) {
-        statsHandler.onConstitutionModified(session);
+        inventoryHandler.onBackpackModified(session);
     }
 
     // --- Effect handling ---
@@ -389,22 +387,30 @@ public class AdventureGameplay extends BasicGameplay {
 
         String itemName = itemRef.getName();
         int amount = Math.max(1, itemRef.getAmount());
-        WItem wItem = itemService.findByItemId(session.getWorldId(), itemName).orElse(null);
+        WItem wItem = playerItemService.resolve(session.getWorldId(), itemName).orElse(null);
         Map<String, String> collectInfo = wItem != null && wItem.getServer() != null
                 ? GameplayUtil.extractParams("collect_", wItem.getServer(), null)
                 : Map.of();
         if (!checkLogicCondition(session, collectInfo)) return;
 
-        boolean added = gameplayService.putIntoBackpack(session, itemName, amount);
+        // Taken away first, nobody else can get the same item
+        Vector3Int place = Vector3Int.builder().x(x).y(y).z(z).build();
+        boolean fromBaseWorld = itemPositionService
+                .getItemAt(session.getWorldId(), x, y, z, session.getEpoch())
+                .filter(position -> !session.getWorldId().getId().equals(position.getWorldId()))
+                .isPresent();
+        var removed = itemPlacementService.remove(session.getWorldId(), place, session.getEpoch());
+        if (removed.isEmpty()) return;
+
+        // Other instances of the world have the item too
+        String itemId = fromBaseWorld ? playerItemService.copy(session.getWorldId(), itemName) : itemName;
+        boolean added = gameplayService.putIntoBackpack(session, itemId, amount);
         if (!added) {
+            itemPlacementService.put(session.getWorldId(), removed.get(), session.getEpoch());
             log.debug("Could not add item {} to backpack for player {}", itemName, session.getEntityId());
             clientService.sendNotification(session, 0, "", "Backpack full", null);
             return;
         }
-
-        // Remove item from world for all clients
-        itemPlacementService.remove(
-                session.getWorldId(), Vector3Int.builder().x(x).y(y).z(z).build(), session.getEpoch());
 
         // Play sound at item position
         String soundValue = null;
@@ -507,12 +513,9 @@ public class AdventureGameplay extends BasicGameplay {
         return combatHandler.isAttackAllowed(session, targetEntityId);
     }
 
-    /**
-     * Apply constitution wear after attack or defense.
-     */
-    public void applyConstitutionWear(
-            PlayerSession session, AdventureData data, String category, double itemWear, Skill careSkill) {
-        combatHandler.applyConstitutionWear(session, data, category, itemWear, careSkill);
+    /** The attack with this weapon has hit. */
+    public void wearWeapon(PlayerSession session, AdventureData data, String itemId, String attackId) {
+        combatHandler.wearWeapon(session, data, itemId, attackId);
     }
 
     /**
@@ -520,13 +523,6 @@ public class AdventureGameplay extends BasicGameplay {
      */
     public void addSkillExperienceForSession(PlayerSession session) {
         statsHandler.addSkillExperienceForSession(session);
-    }
-
-    /**
-     * Get the wear value from an item's server properties.
-     */
-    public double getItemWear(WItem item, double defaultWear) {
-        return combatHandler.getItemWear(item, defaultWear);
     }
 
     // --- GameMode resolution ---

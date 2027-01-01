@@ -9,13 +9,16 @@ import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
+import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
+import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 
@@ -29,7 +32,7 @@ public class AttackAction implements GameplayAction {
 
     private static final double STAMINA_COST = 5.0;
     private static final double ATTACK_ADRENALINE = 5.0;
-    private static final double DEFAULT_WEAPON_WEAR = 0.01;
+    private static final long NOTICE_INTERVAL_MS = 3000;
 
     /** The position of the player on the server is a bit older than that of the client */
     private static final double RANGE_TOLERANCE = 3.0;
@@ -103,9 +106,18 @@ public class AttackAction implements GameplayAction {
         String worldId = session.getWorldId() != null ? session.getWorldId().getId() : null;
         if (worldId == null) return false;
 
+        boolean bareHands = weaponItemId == null || AdventureGameplay.FIST_ITEM_ID.equals(weaponItemId);
+        if (!bareHands && !basic.getInventoryHandler().hasItem(data, weaponItemId)) {
+            log.debug("Player {} does not have the weapon {}", session.getEntityId(), weaponItemId);
+            return false;
+        }
         WItem weaponItem = weaponItemId != null && data.getCachedItems() != null
                 ? data.getCachedItems().get(weaponItemId)
                 : null;
+        if (weaponItem != null && weaponItem.broken()) {
+            if (isNoticeDue(data)) basic.getCombatHandler().notifyBroken(session, weaponItem);
+            return false;
+        }
         double areaRadius = WeaponUtil.getAreaRadius(weaponItem);
         Vector3 areaCenter = areaRadius > 0 ? resolveAreaCenter(session, weaponItem, params) : null;
         if (targetEntityId == null && areaCenter == null) return false;
@@ -133,12 +145,25 @@ public class AttackAction implements GameplayAction {
                     session.getEntityId(),
                     stamina.getCurrent(),
                     STAMINA_COST);
+            if (isNoticeDue(data)) {
+                basic.getClientService()
+                        .sendNotification(
+                                session,
+                                0,
+                                "",
+                                I18nUtil.builder()
+                                        .en("Not enough stamina")
+                                        .de("Zu wenig Ausdauer")
+                                        .build(),
+                                null);
+            }
             return false;
         }
 
         // Check attack speed cooldown
-        CombatStat attackSpeedStat = data.getCombatStat("attackSpeed");
-        double attackSpeed = attackSpeedStat != null ? attackSpeedStat.getEffective() : 1.0;
+        // The weapon in use counts, no matter if it is worn
+        Map<String, Double> weapon = bareHands ? Map.of() : ItemValues.effects(weaponItem);
+        double attackSpeed = getEffective(data, weapon, "attackSpeed");
         if (attackSpeed <= 0) attackSpeed = 1.0;
         double cooldownMs = 1000.0 / attackSpeed;
         long now = System.currentTimeMillis();
@@ -166,52 +191,38 @@ public class AttackAction implements GameplayAction {
         double rangeSkillFactor = calculateRangeSkillFactor(data, rangeType);
         double magicSkillFactor = AdventureSkills.COMBAT_MAGIC.getValue(data.getCachedSkills()) / 100.0;
 
-        // Combat stats scaled by weapon constitution, skill, and damage type
-        double weaponCon = getConstitution(data, "weapon");
+        // Combat stats scaled by skill and damage type, the condition of the weapon is part of its damage
         boolean hasPhysical = damageType.contains("physical");
         boolean hasMagical = damageType.contains("magical");
 
-        double physDmg = hasPhysical ? getEffective(data, "physical.damage") * weaponCon * rangeSkillFactor : 0;
-        double physAcc = hasPhysical ? getEffective(data, "physical.accuracy") * weaponCon * rangeSkillFactor : 0;
-        double magDmg = hasMagical ? getEffective(data, "magical.damage") * weaponCon * magicSkillFactor : 0;
-        double magAcc = hasMagical ? getEffective(data, "magical.accuracy") * weaponCon * magicSkillFactor : 0;
-        double critChance = getEffective(data, "critChance") * weaponCon;
-        double critMult = getEffective(data, "critMultiplier");
+        double physDmg = hasPhysical ? getEffective(data, weapon, "physical.damage") * rangeSkillFactor : 0;
+        double physAcc = hasPhysical ? getEffective(data, weapon, "physical.accuracy") * rangeSkillFactor : 0;
+        double magDmg = hasMagical ? getEffective(data, weapon, "magical.damage") * magicSkillFactor : 0;
+        double magAcc = hasMagical ? getEffective(data, weapon, "magical.accuracy") * magicSkillFactor : 0;
+        double critChance = getEffective(data, weapon, "critChance");
+        double critMult = getEffective(data, weapon, "critMultiplier");
 
         // Publish attack via Redis (include sessionId for position lookup and weaponItemId)
+        VitalDeltaBroadcastMessage attack = VitalDeltaBroadcastMessage.builder()
+                .attackId(UUID.randomUUID().toString())
+                .worldId(worldId)
+                .targetEntityId(targetEntityId)
+                .sourceEntityId(session.getEntityId())
+                .sourceSessionId(session.getSessionId())
+                .center(areaCenter)
+                .radius(areaRadius)
+                .physicalDamage(physDmg)
+                .physicalAccuracy(physAcc)
+                .magicalDamage(magDmg)
+                .magicalAccuracy(magAcc)
+                .critChance(critChance)
+                .critMultiplier(critMult)
+                .weaponItemId(weaponItemId)
+                .build();
         if (areaCenter != null) {
-            basic.getVitalDeltaPublisher()
-                    .publishAreaAttack(
-                            VitalDeltaBroadcastMessage.builder()
-                                    .worldId(worldId)
-                                    .sourceEntityId(session.getEntityId())
-                                    .sourceSessionId(session.getSessionId())
-                                    .center(areaCenter)
-                                    .radius(areaRadius)
-                                    .physicalDamage(physDmg)
-                                    .physicalAccuracy(physAcc)
-                                    .magicalDamage(magDmg)
-                                    .magicalAccuracy(magAcc)
-                                    .critChance(critChance)
-                                    .critMultiplier(critMult)
-                                    .weaponItemId(weaponItemId)
-                                    .build(),
-                            playersAllowed,
-                            entitiesAllowed);
+            basic.getVitalDeltaPublisher().publishAreaAttack(attack, playersAllowed, entitiesAllowed);
         } else {
-            basic.getVitalDeltaPublisher()
-                    .publishAttack(
-                            worldId,
-                            targetEntityId,
-                            session.getEntityId(),
-                            physDmg,
-                            physAcc,
-                            magDmg,
-                            magAcc,
-                            critChance,
-                            critMult,
-                            session.getSessionId(),
-                            weaponItemId);
+            basic.getVitalDeltaPublisher().publishAttack(attack);
         }
 
         // Play attack sound (weapon-specific or default, random pick from comma-separated list)
@@ -222,14 +233,6 @@ public class AttackAction implements GameplayAction {
         // Adrenaline gain + combat timer reset
         basic.getEffectProcessor().addAdrenaline(data, ATTACK_ADRENALINE);
         basic.getEffectProcessor().onCombatAction(data);
-
-        // Weapon constitution wear (not for bare fists, not for potions — they are consumed)
-        if (weaponItemId != null
-                && !AdventureGameplay.FIST_ITEM_ID.equals(weaponItemId)
-                && !"potion".equals(weaponType)) {
-            double itemWear = basic.getItemWear(weaponItem, DEFAULT_WEAPON_WEAR);
-            basic.applyConstitutionWear(session, data, "weapon", itemWear, AdventureSkills.COMBAT_WEAPON_CARE);
-        }
 
         log.debug(
                 "Player {} attacked {} with {} {} [range={}, dmgType={}, phys={}/{}, mag={}/{}, crit={}/{}]",
@@ -307,14 +310,19 @@ public class AttackAction implements GameplayAction {
         return val != null && !val.isBlank() ? val.trim() : defaultValue;
     }
 
-    private double getEffective(AdventureData data, String statName) {
+    /** Value of the player together with what the weapon adds to it */
+    private double getEffective(AdventureData data, Map<String, Double> weapon, String statName) {
         CombatStat stat = data.getCombatStat(statName);
-        return stat != null ? stat.getEffective() : 0;
+        if (stat == null) return 0;
+        double percent = stat.getBuffPercent() + weapon.getOrDefault(statName + "Percent", 0.0);
+        return Math.max(0, (stat.getBase() + stat.getBuffFlat() + weapon.getOrDefault(statName, 0.0)) * (1 + percent));
     }
 
-    private double getConstitution(AdventureData data, String category) {
-        var con = data.getCachedConstitution();
-        if (con == null) return 1.0;
-        return con.getOrDefault(category, 1.0);
+    /** The button may be pressed many times, the player is told once in a while why nothing happens */
+    private boolean isNoticeDue(AdventureData data) {
+        long now = System.currentTimeMillis();
+        if (now < data.getNextAttackNotice()) return false;
+        data.setNextAttackNotice(now + NOTICE_INTERVAL_MS);
+        return true;
     }
 }

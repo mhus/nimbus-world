@@ -86,18 +86,19 @@
                 :class="selectedChestItem?.itemId === item.itemId
                   ? (activeTab === 'bank' ? 'border-red-400 shadow-lg shadow-red-400/20' : 'border-amber-400 shadow-lg shadow-amber-400/20')
                   : 'border-gray-600'"
-                :title="item.name"
+                :title="item.title"
                 @click="selectChestItem(item)"
               >
                 <img
                   v-if="item.texture"
                   :src="getAssetUrl(item.texture)"
-                  :alt="item.name"
+                  :alt="item.title"
                   class="w-10 h-10 object-contain"
                   style="image-rendering: pixelated;"
                   @error="onImageError($event)"
                 />
-                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+                <ItemConditionBar :condition="item.condition" />
                 <span
                   v-if="item.amount > 1"
                   class="absolute -bottom-1 -right-1 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
@@ -113,7 +114,7 @@
                   <img
                     v-if="selectedChestItem.texture"
                     :src="getAssetUrl(selectedChestItem.texture)"
-                    :alt="selectedChestItem.name"
+                    :alt="selectedChestItem.title"
                     class="w-12 h-12 object-contain"
                     style="image-rendering: pixelated;"
                     @error="onImageError($event)"
@@ -121,9 +122,10 @@
                   <span v-else class="text-gray-500 text-xs">No icon</span>
                 </div>
                 <div class="min-w-0 flex-1">
-                  <h3 class="font-semibold truncate" :class="activeTab === 'bank' ? 'text-red-300' : 'text-amber-300'">{{ selectedChestItem.name }}</h3>
+                  <h3 class="font-semibold truncate" :class="activeTab === 'bank' ? 'text-red-300' : 'text-amber-300'">{{ selectedChestItem.title }}</h3>
                   <p class="text-xs text-gray-400">{{ selectedChestItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedChestItem.description" class="text-xs text-gray-500 mt-1">{{ selectedChestItem.description }}</p>
+                  <ItemValues :item="selectedChestItem" />
                   <p class="text-xs text-gray-500 mt-1">Amount: {{ selectedChestItem.amount }}</p>
                 </div>
               </div>
@@ -162,22 +164,23 @@
                 :key="'bp-' + item.itemId"
                 class="relative w-14 h-14 rounded border-2 transition-all flex items-center justify-center bg-gray-700"
                 :class="backpackItemClass(item)"
-                :title="isShortcutItem(item.itemId) ? item.name + ' (shortcut)' : item.name"
+                :title="isShortcutItem(item.itemId) ? item.title + ' (shortcut)' : item.title"
                 @click="selectBackpackItem(item)"
               >
                 <img
                   v-if="item.texture"
                   :src="getAssetUrl(item.texture)"
-                  :alt="item.name"
+                  :alt="item.title"
                   class="w-10 h-10 object-contain"
                   style="image-rendering: pixelated;"
                   @error="onImageError($event)"
                 />
-                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+                <ItemConditionBar :condition="item.condition" />
                 <span
-                  v-if="item.count > 1"
+                  v-if="item.amount > 1"
                   class="absolute -bottom-1 -right-1 bg-blue-500 text-white text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                >{{ item.count > 99 ? '99+' : item.count }}</span>
+                >{{ item.amount > 99 ? '99+' : item.amount }}</span>
               </div>
             </div>
 
@@ -188,7 +191,7 @@
                   <img
                     v-if="selectedBackpackItem.texture"
                     :src="getAssetUrl(selectedBackpackItem.texture)"
-                    :alt="selectedBackpackItem.name"
+                    :alt="selectedBackpackItem.title"
                     class="w-12 h-12 object-contain"
                     style="image-rendering: pixelated;"
                     @error="onImageError($event)"
@@ -196,10 +199,11 @@
                   <span v-else class="text-gray-500 text-xs">No icon</span>
                 </div>
                 <div class="min-w-0 flex-1">
-                  <h3 class="font-semibold text-blue-300 truncate">{{ selectedBackpackItem.name }}</h3>
+                  <h3 class="font-semibold text-blue-300 truncate">{{ selectedBackpackItem.title }}</h3>
                   <p class="text-xs text-gray-400">{{ selectedBackpackItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedBackpackItem.description" class="text-xs text-gray-500 mt-1">{{ selectedBackpackItem.description }}</p>
-                  <p class="text-xs text-gray-500 mt-1">Count: {{ selectedBackpackItem.count }}</p>
+                  <ItemValues :item="selectedBackpackItem" />
+                  <p class="text-xs text-gray-500 mt-1">Amount: {{ selectedBackpackItem.amount }}</p>
                 </div>
               </div>
               <div class="mt-3 flex items-center gap-2">
@@ -207,7 +211,7 @@
                   v-model.number="backpackTransferAmount"
                   type="number"
                   min="1"
-                  :max="selectedBackpackItem.count"
+                  :max="selectedBackpackItem.amount"
                   class="w-20 px-2 py-1 bg-gray-700 border border-gray-600 rounded text-sm text-gray-100 focus:outline-none focus:border-blue-400"
                 />
                 <button
@@ -230,24 +234,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
 import { apiService } from '@/services/ApiService';
-
-interface ChestItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  amount: number;
-}
-
-interface BackpackItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  count: number;
-}
+import ItemConditionBar from '@/components/ItemConditionBar.vue';
+import ItemValues from '@/components/ItemValues.vue';
+import type { PlayerItem } from '@/types/PlayerItem';
 
 type PanelState = 'LOADING' | 'ERROR' | 'ACTIVE';
 type ChestTab = 'bank' | 'transfer';
@@ -259,18 +248,18 @@ const activeTab = ref<ChestTab>('bank');
 
 const worldId = ref('');
 
-const bankItems = ref<ChestItemInfo[]>([]);
+const bankItems = ref<PlayerItem[]>([]);
 const bankCapacity = ref(0);
-const transferItems = ref<ChestItemInfo[]>([]);
+const transferItems = ref<PlayerItem[]>([]);
 const transferCapacity = ref(0);
-const backpackItems = ref<BackpackItemInfo[]>([]);
+const backpackItems = ref<PlayerItem[]>([]);
 const shortcutItemIds = ref<Set<string>>(new Set());
 
 const activeChestItems = computed(() => activeTab.value === 'bank' ? bankItems.value : transferItems.value);
 const activeChestCapacity = computed(() => activeTab.value === 'bank' ? bankCapacity.value : transferCapacity.value);
 
-const selectedChestItem = ref<ChestItemInfo | null>(null);
-const selectedBackpackItem = ref<BackpackItemInfo | null>(null);
+const selectedChestItem = ref<PlayerItem | null>(null);
+const selectedBackpackItem = ref<PlayerItem | null>(null);
 const chestTransferAmount = ref(1);
 const backpackTransferAmount = ref(1);
 const transferring = ref(false);
@@ -296,7 +285,7 @@ const showMessage = (text: string, type: 'success' | 'error') => {
   setTimeout(() => { transferMessage.value = null; }, 3000);
 };
 
-const selectChestItem = (item: ChestItemInfo) => {
+const selectChestItem = (item: PlayerItem) => {
   selectedBackpackItem.value = null;
   if (selectedChestItem.value?.itemId === item.itemId) {
     selectedChestItem.value = null;
@@ -308,20 +297,20 @@ const selectChestItem = (item: ChestItemInfo) => {
 
 const isShortcutItem = (itemId: string): boolean => shortcutItemIds.value.has(itemId);
 
-const backpackItemClass = (item: BackpackItemInfo): string => {
+const backpackItemClass = (item: PlayerItem): string => {
   if (isShortcutItem(item.itemId)) return 'border-red-500 opacity-70 cursor-not-allowed';
   if (selectedBackpackItem.value?.itemId === item.itemId) return 'border-blue-400 shadow-lg shadow-blue-400/20 cursor-pointer hover:border-gray-500';
   return 'border-gray-600 cursor-pointer hover:border-gray-500';
 };
 
-const selectBackpackItem = (item: BackpackItemInfo) => {
+const selectBackpackItem = (item: PlayerItem) => {
   if (isShortcutItem(item.itemId)) return;
   selectedChestItem.value = null;
   if (selectedBackpackItem.value?.itemId === item.itemId) {
     selectedBackpackItem.value = null;
   } else {
     selectedBackpackItem.value = item;
-    backpackTransferAmount.value = item.count;
+    backpackTransferAmount.value = item.amount;
   }
 };
 
@@ -329,9 +318,9 @@ const loadChests = async () => {
   try {
     const response = await apiService.get<{
       worldId: string;
-      bank: { name: string; title: string; capacity: number; items: ChestItemInfo[] };
-      transfer: { name: string; title: string; capacity: number; items: ChestItemInfo[] };
-      backpack: { items: BackpackItemInfo[] };
+      bank: { name: string; title: string; capacity: number; items: PlayerItem[] };
+      transfer: { name: string; title: string; capacity: number; items: PlayerItem[] };
+      backpack: { items: PlayerItem[] };
       shortcutItemIds: string[];
     }>('/control/player/chest');
 
@@ -375,7 +364,7 @@ const transferToBackpack = async () => {
 
 const transferToChest = async () => {
   if (!selectedBackpackItem.value || transferring.value) return;
-  const amount = Math.max(1, Math.min(backpackTransferAmount.value, selectedBackpackItem.value.count));
+  const amount = Math.max(1, Math.min(backpackTransferAmount.value, selectedBackpackItem.value.amount));
   transferring.value = true;
 
   try {

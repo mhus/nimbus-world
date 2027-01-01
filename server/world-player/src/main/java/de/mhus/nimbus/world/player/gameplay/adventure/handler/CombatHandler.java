@@ -11,11 +11,13 @@ import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.Skill;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
+import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.Strings;
 
 /**
  * Handles combat mechanics: incoming attacks, player death, armor wear,
@@ -39,6 +41,7 @@ public class CombatHandler {
             WEARABLE_SLOT.LEFT_HAND_2, WEARABLE_SLOT.RIGHT_HAND_2);
 
     private static final double DEFAULT_ARMOR_WEAR = 0.005;
+    private static final double DEFAULT_WEAPON_WEAR = 0.01;
 
     private final AdventureGameplay gameplay;
 
@@ -74,14 +77,13 @@ public class CombatHandler {
             return;
         }
 
-        // Read defender's cached defence stats, scaled by armor constitution and defense skills
-        double armorCon = getConstitutionValue(data, "armor");
+        // Read defender's cached defence stats, scaled by defense skills. They depend on the condition of the armor.
         double physDefSkill = AdventureSkills.COMBAT_DEFENSE.getValue(data.getCachedSkills()) / 100.0;
         double magDefSkill = AdventureSkills.COMBAT_MAGIC_DEFENSE.getValue(data.getCachedSkills()) / 100.0;
-        double defPhysDef = getEffectiveStat(data, "physical.defense") * armorCon * physDefSkill;
-        double defPhysEvasion = getEffectiveStat(data, "physical.evasion") * armorCon * physDefSkill;
-        double defMagDef = getEffectiveStat(data, "magical.defense") * armorCon * magDefSkill;
-        double defMagEvasion = getEffectiveStat(data, "magical.evasion") * armorCon * magDefSkill;
+        double defPhysDef = getEffectiveStat(data, "physical.defense") * physDefSkill;
+        double defPhysEvasion = getEffectiveStat(data, "physical.evasion") * physDefSkill;
+        double defMagDef = getEffectiveStat(data, "magical.defense") * magDefSkill;
+        double defMagEvasion = getEffectiveStat(data, "magical.evasion") * magDefSkill;
 
         // Resolve damage
         double damage = CombatResolver.resolve(
@@ -95,6 +97,11 @@ public class CombatHandler {
                 defPhysEvasion,
                 defMagDef,
                 defMagEvasion);
+
+        // A player learns whether the attack has hit, NPCs do not care
+        if (Strings.CS.startsWith(msg.getSourceEntityId(), "@")) {
+            gameplay.getVitalDeltaPublisher().publishAttackResult(msg, damage);
+        }
 
         if (damage == 0) {
             log.debug(
@@ -129,13 +136,7 @@ public class CombatHandler {
                 .sendCommand(
                         session, "playSound", List.of(GameplayUtil.resolveSound(null, GameplayUtil.SOUND_ATTACK_HIT)));
 
-        // Armor constitution wear - only wear items matching the incoming damage type
-        boolean physicalHit = msg.getPhysicalDamage() > 0;
-        boolean magicalHit = msg.getMagicalDamage() > 0;
-        double armorWear = calculateArmorWear(data, physicalHit, magicalHit);
-        if (armorWear > 0) {
-            applyConstitutionWear(session, data, "armor", armorWear, AdventureSkills.COMBAT_ARMOR_CARE);
-        }
+        wearArmor(session, data, msg.getPhysicalDamage() > 0, msg.getMagicalDamage() > 0);
     }
 
     /**
@@ -192,83 +193,68 @@ public class CombatHandler {
     }
 
     /**
-     * Calculate average armor wear from equipped defense items matching the incoming damage type.
-     * Body armor slots are always included. Hand slots are only included if the item type is "shield".
-     * Items are filtered by their damageType property - only items matching the incoming damage are worn.
+     * Every worn piece of armor that protects against the damage wears out on its own.
+     * Of the items in the hands only shields are armor.
      */
-    public double calculateArmorWear(AdventureData data, boolean physicalHit, boolean magicalHit) {
+    private void wearArmor(PlayerSession session, AdventureData data, boolean physicalHit, boolean magicalHit) {
         var backpack = data.getCachedBackpack();
-        if (backpack == null || backpack.getWearingItemIds() == null) return 0;
-        var cachedItems = data.getCachedItems();
+        var items = data.getCachedItems();
+        if (backpack == null || backpack.getWearingItemIds() == null || items == null) return;
 
-        double totalWear = 0;
-        int count = 0;
-
-        // Body armor slots
-        for (var slot : BODY_ARMOR_SLOTS) {
-            String itemId = backpack.getWearingItemIds().get(slot);
-            if (itemId == null) continue;
-            WItem item = cachedItems != null ? cachedItems.get(itemId) : null;
-            if (!matchesDamageType(item, physicalHit, magicalHit)) continue;
-            totalWear += getItemWear(item, DEFAULT_ARMOR_WEAR);
-            count++;
+        boolean worn = false;
+        for (var entry : backpack.getWearingItemIds().entrySet()) {
+            WItem item = items.get(entry.getValue());
+            boolean armor = BODY_ARMOR_SLOTS.contains(entry.getKey())
+                    || HAND_SLOTS.contains(entry.getKey()) && "shield".equals(getServerProp(item, "type"));
+            if (!armor || !matchesDamageType(item, physicalHit, magicalHit)) continue;
+            worn |= wear(session, data, item, DEFAULT_ARMOR_WEAR, AdventureSkills.COMBAT_ARMOR_CARE);
         }
+        if (worn) gameplay.getStatsHandler().recalculatePassiveStats(data);
+    }
 
-        // Hand slots - only shields
-        for (var slot : HAND_SLOTS) {
-            String itemId = backpack.getWearingItemIds().get(slot);
-            if (itemId == null) continue;
-            WItem item = cachedItems != null ? cachedItems.get(itemId) : null;
-            if (!"shield".equals(getServerProp(item, "type"))) continue;
-            if (!matchesDamageType(item, physicalHit, magicalHit)) continue;
-            totalWear += getItemWear(item, DEFAULT_ARMOR_WEAR);
-            count++;
-        }
-
-        return count > 0 ? totalWear / count : 0;
+    /** The attack with this weapon has hit. It wears out once, no matter how many targets were hit. */
+    public void wearWeapon(PlayerSession session, AdventureData data, String itemId, String attackId) {
+        if (itemId == null || data.getCachedItems() == null) return;
+        if (attackId != null && attackId.equals(data.getLastWearAttackId())) return;
+        data.setLastWearAttackId(attackId);
+        wear(session, data, data.getCachedItems().get(itemId), DEFAULT_WEAPON_WEAR, AdventureSkills.COMBAT_WEAPON_CARE);
     }
 
     /**
-     * Apply constitution wear after attack or defense.
-     * Calculates actual wear from item base wear and care skill, then reduces
-     * the constitution value atomically in MongoDB and updates the local cache.
+     * Wear out a unique item, skill 100 = normal wear, skill 200 = half of it.
      *
-     * @param session   Player session
-     * @param data      Adventure data with cached constitution
-     * @param category  Constitution category ("weapon" or "armor")
-     * @param itemWear  Base wear from item server property (e.g. 0.01)
-     * @param careSkill Skill that reduces wear (higher = less wear)
+     * @return false if it is no unique item or already broken
      */
-    public void applyConstitutionWear(
-            PlayerSession session, AdventureData data, String category, double itemWear, Skill careSkill) {
-        if (itemWear <= 0) return;
+    private boolean wear(PlayerSession session, AdventureData data, WItem item, double defaultWear, Skill careSkill) {
+        if (item == null || item.getCondition() == null || item.broken()) return false;
+        double skillFactor = Math.max(0.01, careSkill.getValue(data.getCachedSkills()) / 100.0);
+        var condition = gameplay.getPlayerItemService()
+                .wear(session.getWorldId().getRegionId(), item.getName(), getItemWear(item, defaultWear) / skillFactor);
+        if (condition.isEmpty()) return false;
+        item.setCondition(condition.get());
+        sendCondition(session, item.getName(), item.getCondition());
+        if (item.broken()) notifyBroken(session, item);
+        return true;
+    }
 
-        // Skill factor: skill 100 = 1.0x wear, skill 200 = 0.5x wear
-        double skillFactor = careSkill.getValue(data.getCachedSkills()) / 100.0;
-        if (skillFactor <= 0) skillFactor = 0.01;
-        double actualWear = itemWear / skillFactor;
+    /** The client shows the condition of the items in the shortcut bar. */
+    public void sendCondition(PlayerSession session, String itemId, double condition) {
+        gameplay.getClientService().sendCommand(session, "itemCondition", List.of(itemId, String.valueOf(condition)));
+    }
 
-        // Update local cache directly
-        var con = data.getCachedConstitution();
-        if (con == null) {
-            con = new java.util.HashMap<>();
-            data.setCachedConstitution(con);
-        }
-        double current = con.getOrDefault(category, 1.0);
-        double newValue = Math.max(0.0, current - actualWear);
-        con.put(category, newValue);
-
-        // Atomic DB update
-        String entityId = session.getEntityId();
-        if (entityId == null || session.getWorldId() == null) return;
-        var playerId = de.mhus.nimbus.shared.types.PlayerId.of(entityId).orElse(null);
-        if (playerId == null) return;
-        String regionId = session.getWorldId().getRegionId();
-        var characterOpt =
-                gameplay.getCharacterService().getCharacter(playerId.getUserId(), regionId, playerId.getCharacterId());
-        if (characterOpt.isEmpty()) return;
-
-        gameplay.getCharacterService().reduceConstitution(characterOpt.get().getId(), category, actualWear);
+    public void notifyBroken(PlayerSession session, WItem item) {
+        var itemData = item.getPublicData();
+        String title = itemData != null && itemData.getTitle() != null ? itemData.getTitle() : item.templateName();
+        gameplay.getClientService()
+                .sendNotification(
+                        session,
+                        0,
+                        "",
+                        I18nUtil.builder()
+                                .en(title + " is broken")
+                                .de(title + " ist kaputt")
+                                .build(),
+                        itemData != null ? itemData.getTexture() : null);
     }
 
     /**
@@ -286,15 +272,6 @@ public class CombatHandler {
     public double getEffectiveStat(AdventureData data, String statName) {
         CombatStat stat = data.getCombatStat(statName);
         return stat != null ? stat.getEffective() : 0;
-    }
-
-    /**
-     * Get constitution value for a category, defaulting to 1.0.
-     */
-    public double getConstitutionValue(AdventureData data, String category) {
-        var con = data.getCachedConstitution();
-        if (con == null) return 1.0;
-        return con.getOrDefault(category, 1.0);
     }
 
     /**

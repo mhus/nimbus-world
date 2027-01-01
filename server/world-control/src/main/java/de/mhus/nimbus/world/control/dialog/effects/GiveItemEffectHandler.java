@@ -1,9 +1,10 @@
 package de.mhus.nimbus.world.control.dialog.effects;
 
+import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dialog.DialogContext;
 import de.mhus.nimbus.world.control.dialog.DialogDtos.Effect;
 import de.mhus.nimbus.world.control.dialog.DialogEffectHandler;
-import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.InventoryService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -13,7 +14,7 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class GiveItemEffectHandler implements DialogEffectHandler {
 
-    private final RCharacterService characterService;
+    private final InventoryService inventoryService;
     private final ItemNotifier itemNotifier;
 
     @Override
@@ -28,7 +29,8 @@ public class GiveItemEffectHandler implements DialogEffectHandler {
             return;
         }
         int count = effect.count() != null ? effect.count() : 1;
-        boolean success = characterService.addBackpackItem(ctx.getCharacter().getId(), effect.item(), count);
+        boolean success = inventoryService.give(
+                ctx.getCharacter().getId(), WorldId.unchecked(ctx.getWorldId()), effect.item(), count);
         if (success) {
             itemNotifier.notifyChange(ctx, effect.item(), count);
             log.debug(

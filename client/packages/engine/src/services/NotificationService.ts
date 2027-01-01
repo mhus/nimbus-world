@@ -1056,7 +1056,13 @@ export class NotificationService {
     try {
       let textureUrl: string | null = null;
 
-      // Check if shortcut has custom iconPath
+      const itemService = this.appContext.services.item;
+      const itemId = shortcut.itemId || shortcut.id;
+      const item = itemId && itemService ? await itemService.getItem(itemId) : null;
+      if (item) {
+        this.addConditionBar(slot, itemId, item.condition);
+      }
+
       if (shortcut.iconPath) {
         // Use custom icon path directly
         const networkService = this.appContext.services.network;
@@ -1064,29 +1070,8 @@ export class NotificationService {
           textureUrl = networkService.getAssetUrl(shortcut.iconPath);
           logger.debug('Using custom iconPath for shortcut', { iconPath: shortcut.iconPath, textureUrl });
         }
-      } else {
-        // Fall back to itemId texture
-        const itemService = this.appContext.services.item;
-        if (!itemService) {
-          logger.warn('ItemService not available');
-          return;
-        }
-
-        // Get item ID from shortcut definition
-        const itemId = shortcut.itemId || shortcut.id;
-        if (!itemId) {
-          logger.debug('No itemId in shortcut', { shortcut });
-          return;
-        }
-
-        // Load item from server
-        const item = await itemService.getItem(itemId);
-        if (!item) {
-          logger.debug('Item not found', { itemId });
-          return;
-        }
-
-        // Get texture URL (now async)
+      } else if (item && itemService) {
+        // Fall back to the texture of the item
         textureUrl = await itemService.getTextureUrl(item);
       }
 
@@ -1112,6 +1097,50 @@ export class NotificationService {
     } catch (error) {
       ExceptionHandler.handle(error, 'NotificationService.loadShortcutItem', { shortcut });
     }
+  }
+
+  /**
+   * Show the condition of an item at the bottom of its slot, nothing if it does not wear out
+   */
+  private addConditionBar(slot: HTMLElement, itemId: string, condition?: number): void {
+    if (condition === undefined || condition === null) return;
+
+    const track = document.createElement('div');
+    track.style.cssText = `
+      position: absolute;
+      bottom: 1px;
+      left: 2px;
+      right: 2px;
+      height: 3px;
+      background: rgba(0, 0, 0, 0.8);
+      border-radius: 2px;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 1;
+    `;
+    const bar = document.createElement('div');
+    bar.dataset.conditionItemId = itemId;
+    bar.style.height = '100%';
+    this.styleConditionBar(bar, condition);
+    track.appendChild(bar);
+    slot.appendChild(track);
+  }
+
+  private styleConditionBar(bar: HTMLElement, condition: number): void {
+    const color = condition < 0.2 ? '#ef4444' : condition < 0.5 ? '#eab308' : '#22c55e';
+    bar.style.width = `${Math.min(1, Math.max(0, condition)) * 100}%`;
+    bar.style.background = color;
+  }
+
+  /**
+   * Update the visible bars of an item that has worn out or was repaired
+   */
+  updateItemCondition(itemId: string, condition: number): void {
+    this.shortcutContainer?.querySelectorAll<HTMLElement>('[data-condition-item-id]').forEach(bar => {
+      if (bar.dataset.conditionItemId === itemId) {
+        this.styleConditionBar(bar, condition);
+      }
+    });
   }
 
   /**
@@ -1278,6 +1307,8 @@ export class NotificationService {
               img.onerror = () => { img.style.display = 'none'; };
               slot.appendChild(img);
             }
+
+            this.addConditionBar(slot, itemId, item.condition);
 
             // Tooltip
             this.addShortcutTooltip(slot, {

@@ -127,20 +127,22 @@
           </div>
         </section>
 
-        <!-- Constitution -->
-        <section v-if="constitution.length > 0">
-          <h2 class="text-lg font-bold text-emerald-400 mb-3">Zustand</h2>
+        <!-- Condition of the worn items -->
+        <section v-if="wornItems.length > 0">
+          <h2 class="text-lg font-bold text-emerald-400 mb-3">Ausrüstung</h2>
           <div class="bg-gray-800 rounded-lg shadow-md border border-gray-700 divide-y divide-gray-700">
-            <div v-for="con in constitution" :key="con.category" class="p-4">
+            <div v-for="item in wornItems" :key="item.itemId" class="p-4">
               <div class="flex items-center justify-between mb-1">
-                <span class="font-semibold text-gray-200 capitalize">{{ con.category }}</span>
-                <span class="text-sm" :class="conColor(con.value)">{{ con.percent }}%</span>
+                <span class="font-semibold text-gray-200">{{ item.title }}</span>
+                <span class="text-sm" :class="conditionTextClass(item.condition)">
+                  {{ item.condition > 0 ? conditionPercent(item.condition) + '%' : 'Kaputt' }}
+                </span>
               </div>
               <div class="w-full bg-gray-700 rounded-full h-2 overflow-hidden">
                 <div
                   class="h-2 rounded-full transition-all duration-300"
-                  :class="conBarColor(con.value)"
-                  :style="{ width: con.percent + '%' }"
+                  :class="conditionBarClass(item.condition)"
+                  :style="{ width: conditionPercent(item.condition) + '%' }"
                 ></div>
               </div>
             </div>
@@ -243,6 +245,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import { apiService } from '@/services/ApiService';
+import { conditionBarClass, conditionPercent, conditionTextClass } from '@/types/PlayerItem';
 
 interface SkillDef {
   name: string;
@@ -296,17 +299,18 @@ interface CombatStatInfo {
   buffPercent: number;
 }
 
-interface ConstitutionInfo {
-  category: string;
-  value: number;
-  percent: number;
+/** Worn item that wears out */
+interface WornItemInfo {
+  itemId: string;
+  title: string;
+  condition: number;
 }
 
 interface StatusResponse {
   skills: SkillDef[];
   skillPoints: number;
   skillExperience: number;
-  constitution: ConstitutionInfo[];
+  wornItems: WornItemInfo[];
   reputations: ReputationDef[];
   vitals: VitalInfo[];
   combatStats: CombatStatInfo[];
@@ -339,7 +343,7 @@ const loading = ref(true);
 const error = ref<string | null>(null);
 const skills = ref<SkillDef[]>([]);
 const reputations = ref<ReputationDef[]>([]);
-const constitution = ref<ConstitutionInfo[]>([]);
+const wornItems = ref<WornItemInfo[]>([]);
 const vitals = ref<VitalInfo[]>([]);
 const combatStats = ref<CombatStatInfo[]>([]);
 const gold = ref(0);
@@ -414,18 +418,6 @@ const vitalPercent = (vital: VitalInfo): number => {
   return Math.min(100, (vital.current / vital.effectiveMax) * 100);
 };
 
-const conColor = (value: number): string => {
-  if (value >= 0.7) return 'text-green-400';
-  if (value >= 0.3) return 'text-yellow-400';
-  return 'text-red-400';
-};
-
-const conBarColor = (value: number): string => {
-  if (value >= 0.7) return 'bg-green-500';
-  if (value >= 0.3) return 'bg-yellow-500';
-  return 'bg-red-500';
-};
-
 const repPercent = (rep: ReputationDef): number => {
   const range = rep.max - rep.min;
   if (range <= 0) return 0;
@@ -454,7 +446,7 @@ const loadData = async () => {
     ]);
     skills.value = response.skills || [];
     reputations.value = response.reputations || [];
-    constitution.value = response.constitution || [];
+    wornItems.value = response.wornItems || [];
     vitals.value = response.vitals || [];
     combatStats.value = response.combatStats || [];
     gold.value = response.gold || 0;

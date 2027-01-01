@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.world;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -29,6 +30,7 @@ public class WChestService {
 
     private final WChestRepository repository;
     private final MongoTemplate mongoTemplate;
+    private final RItemService itemService;
 
     // ===== Read operations (COW-aware) =====
 
@@ -130,19 +132,6 @@ public class WChestService {
             return copy;
         }
 
-        // Create COW copy: deep copy items to avoid sharing mutable list
-        List<ItemRef> copiedItems = new ArrayList<>();
-        if (chest.getItems() != null) {
-            for (ItemRef item : chest.getItems()) {
-                copiedItems.add(ItemRef.builder()
-                        .itemId(item.getItemId())
-                        .name(item.getName())
-                        .texture(item.getTexture())
-                        .amount(item.getAmount())
-                        .build());
-            }
-        }
-
         WChest copy = WChest.builder()
                 .worldId(worldId)
                 .name(chest.getName())
@@ -154,7 +143,7 @@ public class WChestService {
                 .capacity(chest.getCapacity())
                 .keyId(chest.getKeyId())
                 .lockPickingDifficulty(chest.getLockPickingDifficulty())
-                .items(copiedItems)
+                .items(copyItems(parsedWorldId, chest.getItems()))
                 .enabled(true)
                 .build();
         copy.touchCreate();
@@ -632,7 +621,7 @@ public class WChestService {
                     .capacity(source.getCapacity())
                     .keyId(source.getKeyId())
                     .lockPickingDifficulty(source.getLockPickingDifficulty())
-                    .items(source.getItems() != null ? new ArrayList<>(source.getItems()) : new ArrayList<>())
+                    .items(copyItems(WorldId.unchecked(targetWorldId), source.getItems()))
                     .enabled(source.isEnabled())
                     .build();
             target.touchCreate();
@@ -642,5 +631,20 @@ public class WChestService {
 
         log.info("Duplicated {} chests from world {} to {}", duplicatedCount, sourceWorldId, targetWorldId);
         return duplicatedCount;
+    }
+
+    /** Independent copies, a unique item can not be in two chests */
+    private List<ItemRef> copyItems(WorldId worldId, List<ItemRef> items) {
+        List<ItemRef> copies = new ArrayList<>();
+        if (items == null) return copies;
+        for (ItemRef item : items) {
+            copies.add(ItemRef.builder()
+                    .itemId(itemService.copy(worldId, item.getItemId()))
+                    .name(item.getName())
+                    .texture(item.getTexture())
+                    .amount(item.getAmount())
+                    .build());
+        }
+        return copies;
     }
 }

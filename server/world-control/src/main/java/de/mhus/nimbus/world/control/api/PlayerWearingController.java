@@ -2,16 +2,15 @@ package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
-import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.session.WSessionService;
-import de.mhus.nimbus.world.shared.world.WItem;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
@@ -37,7 +36,7 @@ import org.springframework.web.bind.annotation.*;
 public class PlayerWearingController extends BaseEditorController {
 
     private final RCharacterService characterService;
-    private final WItemService wItemService;
+    private final PlayerItemDtoService itemDtoService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
 
@@ -74,28 +73,15 @@ public class PlayerWearingController extends BaseEditorController {
         Map<String, Integer> itemIds = backpack != null ? backpack.getItemIds() : null;
         Map<WEARABLE_SLOT, String> wearingItemIds = backpack != null ? backpack.getWearingItemIds() : null;
 
-        // Enrich backpack items
-        List<Map<String, Object>> backpackItems = new ArrayList<>();
-        if (itemIds != null) {
-            for (var entry : itemIds.entrySet()) {
-                backpackItems.add(enrichItem(parsedWorldId, entry.getKey(), entry.getValue()));
-            }
-        }
-
-        // Enrich wearing items
-        Map<String, Map<String, Object>> wearingItems = new LinkedHashMap<>();
+        Map<String, PlayerItemDto> wearingItems = new LinkedHashMap<>();
         for (WEARABLE_SLOT slot : WEARABLE_SLOT.values()) {
             String itemId = wearingItemIds != null ? wearingItemIds.get(slot) : null;
-            if (itemId != null) {
-                wearingItems.put(slot.name(), enrichItem(parsedWorldId, itemId, 1));
-            } else {
-                wearingItems.put(slot.name(), null);
-            }
+            wearingItems.put(slot.name(), itemId != null ? itemDtoService.of(parsedWorldId, itemId, 1) : null);
         }
 
         return ResponseEntity.ok(Map.of(
                 "worldId", worldId,
-                "backpackItems", backpackItems,
+                "backpackItems", itemDtoService.ofBackpack(parsedWorldId, itemIds),
                 "wearingItems", wearingItems));
     }
 
@@ -151,9 +137,8 @@ public class PlayerWearingController extends BaseEditorController {
         }
 
         // Validate that the item is allowed in this slot (wearableSlots contains group names)
-        Map<String, Object> enriched = enrichItem(parsedWorldId, body.itemId(), 1);
-        @SuppressWarnings("unchecked")
-        List<String> wearableSlots = (List<String>) enriched.get("wearableSlots");
+        List<String> wearableSlots =
+                itemDtoService.of(parsedWorldId, body.itemId(), 1).wearableSlots();
         if (wearableSlots != null && !wearableSlots.contains(slotToGroup(slot))) {
             return bad("Item cannot be equipped in slot " + slot.name());
         }
@@ -252,52 +237,6 @@ public class PlayerWearingController extends BaseEditorController {
         }
         worldClientService.sendPlayerCommand(
                 worldId, sessionId, wSession.get().getPlayerUrl(), "WearingModified", List.of(), null);
-    }
-
-    @SuppressWarnings("unchecked")
-    private Map<String, Object> enrichItem(WorldId parsedWorldId, String itemId, int count) {
-        String texture = null;
-        String name = itemId;
-        String itemType = null;
-        String description = null;
-        List<String> wearableSlots = null;
-
-        Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, itemId);
-        if (itemOpt.isPresent()) {
-            Item publicData = itemOpt.get().getPublicData();
-            if (publicData != null) {
-                itemType = publicData.getItemType();
-                texture = publicData.getTexture();
-                if (!Strings.isBlank(publicData.getName())) {
-                    name = publicData.getName();
-                }
-                if (!Strings.isBlank(publicData.getDescription())) {
-                    description = publicData.getDescription();
-                }
-                if (publicData.getParameters() != null) {
-                    // Support both "wearingSlot" (single string) and legacy "wearableSlots" (list)
-                    Object slotParam = publicData.getParameters().get("wearingSlot");
-                    if (slotParam != null && !slotParam.toString().isBlank()) {
-                        wearableSlots = List.of(slotParam.toString());
-                    } else {
-                        Object slots = publicData.getParameters().get("wearableSlots");
-                        if (slots instanceof List<?>) {
-                            wearableSlots = (List<String>) slots;
-                        }
-                    }
-                }
-            }
-        }
-
-        Map<String, Object> info = new LinkedHashMap<>();
-        info.put("itemId", itemId);
-        info.put("name", name);
-        info.put("itemType", itemType);
-        info.put("texture", texture);
-        info.put("description", description);
-        info.put("count", count);
-        info.put("wearableSlots", wearableSlots);
-        return info;
     }
 
     private RCharacter findCharacter(String worldId, String userId, String characterId) {

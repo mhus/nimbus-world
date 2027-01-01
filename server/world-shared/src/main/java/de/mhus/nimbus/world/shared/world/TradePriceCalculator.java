@@ -57,7 +57,7 @@ public class TradePriceCalculator {
 
     /**
      * Calculate the sell price (player sells to trader).
-     * Sell price is a fraction of the buy price (default 50%).
+     * Sell price is a fraction of the buy price (default 50%), a worn item is worth less.
      */
     public long calculateSellPrice(WItem item, WTrader trader, RCharacter character, String worldId) {
         double base = getBasePrice(item);
@@ -69,7 +69,8 @@ public class TradePriceCalculator {
                 + getIndividualModifier(trader, character, worldId);
 
         double balance = getBalanceModifier(worldId);
-        double price = base * modifier * balance * DEFAULT_SELL_FACTOR;
+        double condition = item.getCondition() != null ? item.getCondition() : 1.0;
+        double price = base * modifier * balance * DEFAULT_SELL_FACTOR * condition;
 
         return Math.max(1, Math.round(price));
     }

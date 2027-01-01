@@ -117,41 +117,48 @@ public class VitalDeltaPublisher {
             double critMult,
             String sourceSessionId,
             String weaponItemId) {
+        publishAttack(VitalDeltaBroadcastMessage.builder()
+                .targetEntityId(targetEntityId)
+                .sourceEntityId(sourceEntityId)
+                .worldId(worldId)
+                .physicalDamage(physDmg)
+                .physicalAccuracy(physAcc)
+                .magicalDamage(magDmg)
+                .magicalAccuracy(magAcc)
+                .critChance(critChance)
+                .critMultiplier(critMult)
+                .sourceSessionId(sourceSessionId)
+                .weaponItemId(weaponItemId)
+                .build());
+    }
+
+    /** Publish an attack on one target. */
+    public void publishAttack(VitalDeltaBroadcastMessage attack) {
+        String targetEntityId = attack.getTargetEntityId();
         if (targetEntityId == null) return;
 
         try {
-            VitalDeltaBroadcastMessage message = VitalDeltaBroadcastMessage.builder()
+            VitalDeltaBroadcastMessage message = attack.toBuilder()
                     .type(VitalDeltaBroadcastMessage.TYPE_ATTACK)
-                    .targetEntityId(targetEntityId)
-                    .sourceEntityId(sourceEntityId)
-                    .worldId(worldId)
-                    .physicalDamage(physDmg)
-                    .physicalAccuracy(physAcc)
-                    .magicalDamage(magDmg)
-                    .magicalAccuracy(magAcc)
-                    .critChance(critChance)
-                    .critMultiplier(critMult)
-                    .sourceSessionId(sourceSessionId)
-                    .weaponItemId(weaponItemId)
                     .build();
 
             String json = objectMapper.writeValueAsString(message);
             String channel = targetEntityId.startsWith("@") ? CHANNEL_PLAYER : CHANNEL_ENTITY;
-            redisMessaging.publish(worldId, channel, json);
+            redisMessaging.publish(attack.getWorldId(), channel, json);
 
             log.debug(
                     "Published attack: {} -> {} [phys={}/{}, mag={}/{}, crit={}/{}]",
-                    sourceEntityId,
+                    attack.getSourceEntityId(),
                     targetEntityId,
-                    physDmg,
-                    physAcc,
-                    magDmg,
-                    magAcc,
-                    critChance,
-                    critMult);
+                    attack.getPhysicalDamage(),
+                    attack.getPhysicalAccuracy(),
+                    attack.getMagicalDamage(),
+                    attack.getMagicalAccuracy(),
+                    attack.getCritChance(),
+                    attack.getCritMultiplier());
 
         } catch (Exception e) {
-            log.error("Failed to publish attack for {} in world {}", targetEntityId, worldId, e);
+            log.error("Failed to publish attack for {} in world {}", targetEntityId, attack.getWorldId(), e);
         }
     }
 
@@ -187,34 +194,27 @@ public class VitalDeltaPublisher {
         }
     }
 
-    /**
-     * Publish attack result back to the attacker (hit or miss).
-     * Sent to the player channel so world-player can show feedback.
-     *
-     * @param worldId        World ID
-     * @param attackerEntityId Player entity ID (@ prefix)
-     * @param targetEntityId  NPC entity ID that was attacked
-     * @param hit            True if attack hit, false if missed/blocked
-     * @param damage         Actual damage dealt (0 if missed)
-     */
-    public void publishAttackResult(
-            String worldId, String attackerEntityId, String targetEntityId, boolean hit, double damage) {
-        publishAttackResult(worldId, attackerEntityId, targetEntityId, hit, damage, null, 0, 0, 0);
+    /** Publish the result of an attack without a sound. */
+    public void publishAttackResult(VitalDeltaBroadcastMessage attack, double damage) {
+        publishAttackResult(attack, damage, null, 0, 0, 0);
     }
 
     /**
-     * Publish attack result with optional sound.
+     * Publish the result of an attack back to the attacker, with optional sound.
+     *
+     * @param damage Actual damage dealt, 0 if missed
      */
     public void publishAttackResult(
-            String worldId,
-            String attackerEntityId,
-            String targetEntityId,
-            boolean hit,
+            VitalDeltaBroadcastMessage attack,
             double damage,
             String soundUrl,
             double soundX,
             double soundY,
             double soundZ) {
+        String worldId = attack.getWorldId();
+        String attackerEntityId = attack.getSourceEntityId();
+        String targetEntityId = attack.getTargetEntityId();
+        boolean hit = damage != 0;
         if (attackerEntityId == null) return;
 
         try {
@@ -223,6 +223,8 @@ public class VitalDeltaPublisher {
                     .targetEntityId(attackerEntityId)
                     .sourceEntityId(targetEntityId)
                     .worldId(worldId)
+                    .weaponItemId(attack.getWeaponItemId())
+                    .attackId(attack.getAttackId())
                     .delta(damage);
 
             if (soundUrl != null && !soundUrl.isBlank()) {

@@ -1,13 +1,17 @@
 package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
-import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
+import de.mhus.nimbus.world.shared.region.InventoryService;
+import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.sector.RUserService;
 import de.mhus.nimbus.world.shared.session.WSessionService;
@@ -15,7 +19,6 @@ import de.mhus.nimbus.world.shared.world.TradePriceCalculator;
 import de.mhus.nimbus.world.shared.world.WChest;
 import de.mhus.nimbus.world.shared.world.WChestService;
 import de.mhus.nimbus.world.shared.world.WItem;
-import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WLease;
 import de.mhus.nimbus.world.shared.world.WLeaseService;
 import de.mhus.nimbus.world.shared.world.WTrader;
@@ -45,8 +48,10 @@ public class PlayerTradeWidgetController extends BaseEditorController {
     private final WChestService chestService;
     private final WLeaseService leaseService;
     private final RCharacterService characterService;
+    private final InventoryService inventoryService;
+    private final RItemService playerItemService;
+    private final PlayerItemDtoService itemDtoService;
     private final RUserService userService;
-    private final WItemService wItemService;
     private final TradePriceCalculator priceCalculator;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
@@ -85,18 +90,17 @@ public class PlayerTradeWidgetController extends BaseEditorController {
 
         // Load shop chest items
         var shopChest = chestService.getByWorldIdAndName(worldId, trader.getChestId());
-        List<Map<String, Object>> shopItems = new ArrayList<>();
+        List<PlayerItemDto> shopItems = List.of();
         if (shopChest.isPresent()) {
             List<ItemRef> allItems = shopChest.get().getItems();
             List<ItemRef> displayItems = selectDisplayItems(allItems, trader.getMaxDisplayItems());
-            shopItems = enrichTraderItems(parsedWorldId, displayItems, trader, character, worldId);
+            shopItems = toShopItems(parsedWorldId, displayItems, trader, character, worldId);
         }
 
         // Load backpack items with sell prices
         PlayerBackpack backpack = character.getBackpack();
         Map<String, Integer> itemIds = backpack != null ? backpack.getItemIds() : null;
-        List<Map<String, Object>> backpackItems =
-                enrichBackpackItemsWithSellPrice(parsedWorldId, itemIds, trader, character, worldId);
+        List<PlayerItemDto> backpackItems = toSellableItems(parsedWorldId, itemIds, trader, character, worldId);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("worldId", worldId);
@@ -159,7 +163,7 @@ public class PlayerTradeWidgetController extends BaseEditorController {
             if (chestItem == null || chestItem.getAmount() < buy.amount()) {
                 return bad("Not enough items in shop: " + buy.itemId());
             }
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, buy.itemId());
+            Optional<WItem> itemOpt = playerItemService.resolve(parsedWorldId, buy.itemId());
             if (itemOpt.isEmpty()) return bad("Item not found: " + buy.itemId());
             long price = priceCalculator.calculateBuyPrice(itemOpt.get(), trader, character, worldId);
             totalBuyCost += price * buy.amount();
@@ -175,7 +179,7 @@ public class PlayerTradeWidgetController extends BaseEditorController {
             if (available < sell.amount()) {
                 return bad("Not enough items in backpack: " + sell.itemId());
             }
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, sell.itemId());
+            Optional<WItem> itemOpt = playerItemService.resolve(parsedWorldId, sell.itemId());
             if (itemOpt.isEmpty()) return bad("Item not found: " + sell.itemId());
             long price = priceCalculator.calculateSellPrice(itemOpt.get(), trader, character, worldId);
             totalSellRevenue += price * sell.amount();
@@ -246,11 +250,11 @@ public class PlayerTradeWidgetController extends BaseEditorController {
         // silver (item duplication).
         List<TradeItem> removedSells = new ArrayList<>();
         for (TradeItem sell : sells) {
-            if (characterService.removeBackpackItem(character.getId(), sell.itemId(), sell.amount())) {
+            if (inventoryService.take(character.getId(), sell.itemId(), sell.amount())) {
                 removedSells.add(sell);
             } else {
                 for (TradeItem done : removedSells) {
-                    characterService.addBackpackItem(character.getId(), done.itemId(), done.amount());
+                    inventoryService.give(character.getId(), parsedWorldId, done.itemId(), done.amount());
                 }
                 if (totalSellRevenue > 0) traderService.changeSilverAmount(trader.getId(), totalSellRevenue);
                 if (totalBuyCost > 0) characterService.changeSilver(character.getId(), totalBuyCost);
@@ -284,24 +288,30 @@ public class PlayerTradeWidgetController extends BaseEditorController {
 
         // 2a. Give items to player backpack (buys)
         for (TradeItem buy : buys) {
-            characterService.addBackpackItem(character.getId(), buy.itemId(), buy.amount());
+            inventoryService.give(character.getId(), parsedWorldId, buy.itemId(), buy.amount());
         }
+
+        // The trader sells by template, the sold unique items are gone
+        sells.forEach(sell -> playerItemService.delete(parsedWorldId.getRegionId(), sell.itemId()));
 
         // 2b. Add sold items to pool chest (no COW — merchant pool belongs to base world)
         if (!sells.isEmpty() && !Strings.isBlank(trader.getPoolChestId())) {
             var poolChestOpt = chestService.getByWorldIdAndName(worldId, trader.getPoolChestId());
             if (poolChestOpt.isPresent()) {
                 WChest poolChest = poolChestOpt.get();
-                for (TradeItem sell : sells) {
-                    ItemRef existing = findItemInChest(poolChest, sell.itemId());
+                Map<String, Integer> soldByTemplate = new LinkedHashMap<>();
+                sells.forEach(
+                        sell -> soldByTemplate.merge(ItemIds.templateOf(sell.itemId()), sell.amount(), Integer::sum));
+                for (var sold : soldByTemplate.entrySet()) {
+                    ItemRef existing = findItemInChest(poolChest, sold.getKey());
                     if (existing != null) {
-                        chestService.incItemAmountAtomic(poolChest.getId(), sell.itemId(), sell.amount());
+                        chestService.incItemAmountAtomic(poolChest.getId(), sold.getKey(), sold.getValue());
                     } else {
                         chestService.addItemAtomic(
                                 poolChest.getId(),
                                 ItemRef.builder()
-                                        .itemId(sell.itemId())
-                                        .amount(sell.amount())
+                                        .itemId(sold.getKey())
+                                        .amount(sold.getValue())
                                         .build());
                     }
                 }
@@ -371,74 +381,35 @@ public class PlayerTradeWidgetController extends BaseEditorController {
     private ItemRef findItemInChest(WChest chest, String itemId) {
         if (chest.getItems() == null) return null;
         for (ItemRef item : chest.getItems()) {
-            if (item.getName().equals(itemId)) return item;
+            if (itemId.equals(item.getItemId())) return item;
         }
         return null;
     }
 
-    private List<Map<String, Object>> enrichTraderItems(
+    private List<PlayerItemDto> toShopItems(
             WorldId parsedWorldId, List<ItemRef> items, WTrader trader, RCharacter character, String worldId) {
-        List<Map<String, Object>> enriched = new ArrayList<>();
-        if (items == null) return enriched;
-
+        List<PlayerItemDto> result = new ArrayList<>();
         for (ItemRef ref : items) {
-            Map<String, Object> info = new LinkedHashMap<>();
-            info.put("itemId", ref.getItemId());
-            info.put("amount", ref.getAmount());
-
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, ref.getItemId());
-            if (itemOpt.isPresent()) {
-                WItem wItem = itemOpt.get();
-                Item publicData = wItem.getPublicData();
-                if (publicData != null) {
-                    info.put("name", publicData.getName());
-                    info.put("itemType", publicData.getItemType());
-                    info.put("texture", publicData.getTexture());
-                    info.put("description", publicData.getDescription());
-                }
-                info.put("buyPrice", priceCalculator.calculateBuyPrice(wItem, trader, character, worldId));
-            } else {
-                info.put("name", ref.getName() != null ? ref.getName() : ref.getItemId());
-                info.put("buyPrice", 0);
-            }
-
-            enriched.add(info);
+            WItem item =
+                    playerItemService.resolve(parsedWorldId, ref.getItemId()).orElse(null);
+            long price = item != null ? priceCalculator.calculateBuyPrice(item, trader, character, worldId) : 0;
+            result.add(itemDtoService.of(ref, item).toBuilder().buyPrice(price).build());
         }
-        return enriched;
+        return result;
     }
 
-    private List<Map<String, Object>> enrichBackpackItemsWithSellPrice(
+    private List<PlayerItemDto> toSellableItems(
             WorldId parsedWorldId, Map<String, Integer> itemIds, WTrader trader, RCharacter character, String worldId) {
-        List<Map<String, Object>> items = new ArrayList<>();
-        if (itemIds == null) return items;
-
-        for (var entry : itemIds.entrySet()) {
-            String itemId = entry.getKey();
-            int count = entry.getValue();
-
-            Map<String, Object> info = new LinkedHashMap<>();
-            info.put("itemId", itemId);
-            info.put("count", count);
-
-            Optional<WItem> itemOpt = wItemService.findByItemId(parsedWorldId, itemId);
-            if (itemOpt.isPresent()) {
-                WItem wItem = itemOpt.get();
-                Item publicData = wItem.getPublicData();
-                if (publicData != null) {
-                    info.put("name", publicData.getName());
-                    info.put("itemType", publicData.getItemType());
-                    info.put("texture", publicData.getTexture());
-                    info.put("description", publicData.getDescription());
-                }
-                info.put("sellPrice", priceCalculator.calculateSellPrice(wItem, trader, character, worldId));
-            } else {
-                info.put("name", itemId);
-                info.put("sellPrice", 0);
-            }
-
-            items.add(info);
-        }
-        return items;
+        List<PlayerItemDto> result = new ArrayList<>();
+        if (itemIds == null) return result;
+        itemIds.forEach((itemId, amount) -> {
+            WItem item = playerItemService.resolve(parsedWorldId, itemId).orElse(null);
+            long price = item != null ? priceCalculator.calculateSellPrice(item, trader, character, worldId) : 0;
+            result.add(itemDtoService.of(itemId, amount, item).toBuilder()
+                    .sellPrice(price)
+                    .build());
+        });
+        return result;
     }
 
     private RCharacter findCharacter(String worldId, String userId, String characterId) {

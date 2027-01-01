@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
 import de.mhus.nimbus.world.shared.gameplay.AdventureReputations;
@@ -27,17 +28,18 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/control/player/status")
 @RequiredArgsConstructor
 @Slf4j
-@Tag(name = "Player Status", description = "Player status overview (skills, constitution, vitals)")
+@Tag(name = "Player Status", description = "Player status overview (skills, worn items, vitals)")
 public class PlayerStatusController extends BaseEditorController {
 
     private final RCharacterService characterService;
+    private final PlayerItemDtoService itemDtoService;
     private final RUserService userService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
     private final ObjectMapper objectMapper;
 
     @GetMapping
-    @Operation(summary = "Get full player status: skills, constitution, and live vitals/combat stats")
+    @Operation(summary = "Get full player status: skills, worn items, and live vitals/combat stats")
     public ResponseEntity<?> getStatus(HttpServletRequest request) {
 
         String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
@@ -47,6 +49,11 @@ public class PlayerStatusController extends BaseEditorController {
 
         if (Strings.isBlank(worldId) || Strings.isBlank(userId) || Strings.isBlank(characterId)) {
             return bad("Not authenticated");
+        }
+
+        var parsedWorldId = WorldId.of(worldId).orElse(null);
+        if (parsedWorldId == null) {
+            return bad("Invalid worldId format");
         }
 
         var character = findCharacter(worldId, userId, characterId);
@@ -89,17 +96,18 @@ public class PlayerStatusController extends BaseEditorController {
         result.put("skillPoints", character.getSkillPoints());
         result.put("skillExperience", character.getSkillExperience());
 
-        // Constitution
-        Map<String, Double> constitution = character.getConstitution();
-        List<Map<String, Object>> conList = new ArrayList<>();
-        for (var entry : constitution.entrySet()) {
-            Map<String, Object> c = new LinkedHashMap<>();
-            c.put("category", entry.getKey());
-            c.put("value", Math.round(entry.getValue() * 1000.0) / 1000.0);
-            c.put("percent", Math.round(entry.getValue() * 100.0));
-            conList.add(c);
-        }
-        result.put("constitution", conList);
+        // Worn items that wear out
+        var backpack = character.getBackpack();
+        var wornItemIds = backpack != null ? backpack.getWearingItemIds() : null;
+        result.put(
+                "wornItems",
+                wornItemIds == null
+                        ? List.of()
+                        : wornItemIds.values().stream()
+                                .filter(Objects::nonNull)
+                                .map(itemId -> itemDtoService.of(parsedWorldId, itemId, 1))
+                                .filter(item -> item.condition() != null)
+                                .toList());
 
         // Reputation
         Map<String, Integer> reputations = character.getReputation();

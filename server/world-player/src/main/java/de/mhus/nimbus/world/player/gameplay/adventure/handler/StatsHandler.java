@@ -4,15 +4,15 @@ import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
-import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.PassiveStats;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashMap;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Handles skills, constitution, and passive stats calculation.
+ * Handles skills and passive stats calculation.
  */
 @Slf4j
 public class StatsHandler {
@@ -56,36 +56,6 @@ public class StatsHandler {
     }
 
     /**
-     * Reload constitution from RCharacter and cache in AdventureData.
-     */
-    public void refreshConstitutionCache(PlayerSession session, AdventureData data) {
-        try {
-            String entityId = session.getEntityId();
-            if (entityId == null || session.getWorldId() == null) return;
-
-            PlayerId playerId = PlayerId.of(entityId).orElse(null);
-            if (playerId == null) return;
-
-            String regionId = session.getWorldId().getRegionId();
-            var characterOpt = gameplay.getCharacterService()
-                    .getCharacter(playerId.getUserId(), regionId, playerId.getCharacterId());
-            if (characterOpt.isEmpty()) return;
-
-            var character = characterOpt.get();
-            data.setCachedCharacterDocId(character.getId());
-            data.setCachedConstitution(new HashMap<>(character.getConstitution()));
-
-            log.debug("Refreshed constitution cache for player {}: {}", entityId, data.getCachedConstitution());
-        } catch (Exception e) {
-            log.error(
-                    "Failed to refresh constitution cache for session {}: {}",
-                    session.getSessionId(),
-                    e.getMessage(),
-                    e);
-        }
-    }
-
-    /**
      * Recalculate passive stats from worn equipment and skills.
      * Called when inventory or skills change. Equipment effects are parsed from
      * item.server "effects" (format: "stat:value[:duration[:probability]]").
@@ -115,24 +85,11 @@ public class StatsHandler {
                 if (itemId == null) continue;
 
                 WItem item = items.get(itemId);
-                if (item == null || item.getServer() == null) continue;
-
-                String effectsDef = item.getServer().get("effects");
-                if (effectsDef == null || effectsDef.isBlank()) continue;
-
-                // Effects are comma-separated or a JSON array string; items store them as single strings
-                // Format in server map: "physical.defense:30,physical.evasion:-0.05"
-                for (String effectStr : effectsDef.split(",")) {
-                    String trimmed = effectStr.trim();
-                    if (trimmed.isEmpty()) continue;
-                    try {
-                        ActiveEffect effect = ActiveEffect.parse(trimmed, "item:" + itemId);
-                        // Only permanent effects (no duration) count as passive
-                        if (effect.isPermanent() && !effect.isInstant()) {
-                            stats.addEffect(effect.getStat(), effect.getValue());
-                        }
-                    } catch (Exception e) {
-                        log.trace("Skipping unparseable wearing effect '{}' on item {}", trimmed, itemId);
+                // What a weapon does for an attack counts only for the attacks made with it
+                boolean weapon = ItemValues.isWeapon(item);
+                for (var effect : ItemValues.effects(item).entrySet()) {
+                    if (!weapon || !ItemValues.isAttackStat(effect.getKey())) {
+                        stats.addEffect(effect.getKey(), effect.getValue());
                     }
                 }
             }
@@ -196,15 +153,6 @@ public class StatsHandler {
     public void onSkillsModified(PlayerSession session) {
         if (session.getGameplayData() instanceof AdventureData data) {
             refreshSkillsCache(session, data);
-        }
-    }
-
-    /**
-     * Refresh constitution cache when constitution is modified.
-     */
-    public void onConstitutionModified(PlayerSession session) {
-        if (session.getGameplayData() instanceof AdventureData data) {
-            refreshConstitutionCache(session, data);
         }
     }
 

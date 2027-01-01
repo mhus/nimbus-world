@@ -57,23 +57,24 @@
                 :key="item.itemId"
                 class="relative w-14 h-14 rounded border-2 cursor-pointer transition-all hover:border-gray-500 flex items-center justify-center bg-gray-700"
                 :class="selectedItem?.itemId === item.itemId ? 'border-emerald-400 shadow-lg shadow-emerald-400/20' : 'border-gray-600'"
-                :title="item.name"
+                :title="item.title"
                 @click="selectItem(item)"
               >
                 <img
                   v-if="item.texture"
                   :src="getAssetUrl(item.texture)"
-                  :alt="item.name"
+                  :alt="item.title"
                   class="w-10 h-10 object-contain"
                   style="image-rendering: pixelated;"
                   @error="onImageError($event)"
                 />
-                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.name?.substring(0, 6) }}</span>
+                <span v-else class="text-xs text-gray-400 text-center leading-tight px-1">{{ item.title?.substring(0, 6) }}</span>
+                <ItemConditionBar :condition="item.condition" />
                 <!-- Count badge -->
                 <span
-                  v-if="item.count > 1"
+                  v-if="item.amount > 1"
                   class="absolute -bottom-1 -right-1 bg-emerald-500 text-gray-900 text-xs font-bold rounded-full w-5 h-5 flex items-center justify-center"
-                >{{ item.count > 99 ? '99+' : item.count }}</span>
+                >{{ item.amount > 99 ? '99+' : item.amount }}</span>
               </div>
             </div>
 
@@ -84,7 +85,7 @@
                   <img
                     v-if="selectedItem.texture"
                     :src="getAssetUrl(selectedItem.texture)"
-                    :alt="selectedItem.name"
+                    :alt="selectedItem.title"
                     class="w-12 h-12 object-contain"
                     style="image-rendering: pixelated;"
                     @error="onImageError($event)"
@@ -92,10 +93,11 @@
                   <span v-else class="text-gray-500 text-xs">No icon</span>
                 </div>
                 <div class="min-w-0">
-                  <h3 class="font-semibold text-emerald-300 truncate">{{ selectedItem.name }}</h3>
+                  <h3 class="font-semibold text-emerald-300 truncate">{{ selectedItem.title }}</h3>
                   <p class="text-xs text-gray-400">{{ selectedItem.itemType || 'Unknown type' }}</p>
                   <p v-if="selectedItem.description" class="text-xs text-gray-500 mt-1">{{ selectedItem.description }}</p>
-                  <p class="text-xs text-gray-500 mt-1">Count: {{ selectedItem.count }}</p>
+                  <ItemValues :item="selectedItem" :compare-with="wornCounterpart" />
+                  <p class="text-xs text-gray-500 mt-1">Amount: {{ selectedItem.amount }}</p>
                 </div>
               </div>
               <p v-if="selectedItem.wearableSlots?.length" class="text-xs text-gray-500 mt-1">Groups: {{ selectedItem.wearableSlots.join(', ') }}</p>
@@ -120,7 +122,9 @@
                   class="slot-box"
                   :class="slotClass(def.slot)"
                   @click="onSlotClick(def.slot)"
-                  :title="def.label"
+                  @mouseenter="hoveredSlot = def.slot"
+                  @mouseleave="hoveredSlot = null"
+                  :title="wearingItems[def.slot]?.title ?? def.label"
                 >
                   <span class="slot-label">{{ def.label }}</span>
                   <img
@@ -130,9 +134,19 @@
                     class="slot-icon"
                     @error="onImageError($event)"
                   />
-                  <span v-else-if="wearingItems[def.slot]" class="text-xs text-gray-400 text-center leading-tight px-1">{{ wearingItems[def.slot]!.name?.substring(0, 6) }}</span>
+                  <span v-else-if="wearingItems[def.slot]" class="text-xs text-gray-400 text-center leading-tight px-1">{{ wearingItems[def.slot]!.title?.substring(0, 6) }}</span>
                   <span v-else class="text-gray-600 text-lg">-</span>
+                  <ItemConditionBar :condition="wearingItems[def.slot]?.condition" />
                 </div>
+              </div>
+            </div>
+
+            <!-- Worn item under the mouse, the space is kept -->
+            <div class="mx-auto mt-4 min-h-44" style="max-width: 450px;">
+              <div v-if="hoveredItem" class="pt-4 border-t border-gray-700">
+                <h3 class="font-semibold text-emerald-300 truncate">{{ hoveredItem.title }}</h3>
+                <p v-if="hoveredItem.description" class="text-xs text-gray-500 mt-1">{{ hoveredItem.description }}</p>
+                <ItemValues :item="hoveredItem" />
               </div>
             </div>
           </div>
@@ -145,26 +159,10 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, reactive } from 'vue';
 import { apiService } from '@/services/ApiService';
-
-interface BackpackItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  count: number;
-  wearableSlots: string[] | null; // contains WEARABLE_GROUP names
-}
-
-interface WearingItemInfo {
-  itemId: string;
-  name: string;
-  itemType: string | null;
-  texture: string | null;
-  description: string | null;
-  count: number;
-  wearableSlots: string[] | null;
-}
+import ItemConditionBar from '@/components/ItemConditionBar.vue';
+import ItemValues from '@/components/ItemValues.vue';
+import { findWornCounterpart } from '@/types/PlayerItem';
+import type { PlayerItem } from '@/types/PlayerItem';
 
 type WearableSlot = 'HEAD' | 'BODY' | 'ARMS' | 'LEGS' | 'FEET' | 'NECK'
   | 'LEFT_RING' | 'RIGHT_RING'
@@ -211,13 +209,23 @@ const error = ref<string | null>(null);
 const actionMessage = ref<{ text: string; type: 'success' | 'error' } | null>(null);
 
 const worldId = ref('');
-const backpackItems = ref<BackpackItemInfo[]>([]);
+const backpackItems = ref<PlayerItem[]>([]);
 
-const initialWearing: Record<WearableSlot, WearingItemInfo | null> = {} as any;
+const initialWearing: Record<WearableSlot, PlayerItem | null> = {} as any;
 for (const s of ALL_SLOTS) initialWearing[s] = null;
-const wearingItems = reactive<Record<WearableSlot, WearingItemInfo | null>>(initialWearing);
+const wearingItems = reactive<Record<WearableSlot, PlayerItem | null>>(initialWearing);
 
-const selectedItem = ref<BackpackItemInfo | null>(null);
+const selectedItem = ref<PlayerItem | null>(null);
+
+/** Worn item that would be replaced by the selected one */
+const wornCounterpart = computed(() =>
+  selectedItem.value
+    ? findWornCounterpart(selectedItem.value, Object.values(wearingItems).filter(item => item !== null))
+    : undefined
+);
+
+const hoveredSlot = ref<WearableSlot | null>(null);
+const hoveredItem = computed(() => (hoveredSlot.value ? wearingItems[hoveredSlot.value] : null));
 
 /** Only show items that have a wearingSlot in parameters (i.e. wearableSlots is set) */
 const wearableBackpackItems = computed(() =>
@@ -234,7 +242,7 @@ const onImageError = (event: Event) => {
   img.style.display = 'none';
 };
 
-const selectItem = (item: BackpackItemInfo) => {
+const selectItem = (item: PlayerItem) => {
   if (selectedItem.value?.itemId === item.itemId) {
     selectedItem.value = null;
   } else {
@@ -295,8 +303,8 @@ const loadData = async () => {
   try {
     const response = await apiService.get<{
       worldId: string;
-      backpackItems: BackpackItemInfo[];
-      wearingItems: Record<WearableSlot, WearingItemInfo | null>;
+      backpackItems: PlayerItem[];
+      wearingItems: Record<WearableSlot, PlayerItem | null>;
     }>('/control/player/wearing');
 
     worldId.value = response.worldId || '';

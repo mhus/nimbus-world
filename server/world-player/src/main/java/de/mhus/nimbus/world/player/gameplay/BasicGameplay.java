@@ -12,6 +12,7 @@ import de.mhus.nimbus.world.shared.gameplay.CombatConstants;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.ItemPlacementService;
@@ -60,6 +61,10 @@ public class BasicGameplay implements Gameplay {
     @Autowired
     @Getter
     protected WItemService itemService;
+
+    @Autowired
+    @Getter
+    protected RItemService playerItemService;
 
     @Autowired
     @Getter
@@ -511,7 +516,7 @@ public class BasicGameplay implements Gameplay {
         }
 
         String itemId = shortcutDef.getItemId();
-        WItem item = itemService.findByItemId(session.getWorldId(), itemId).orElse(null);
+        WItem item = playerItemService.resolve(session.getWorldId(), itemId).orElse(null);
         if (item == null || item.getServer() == null) return null;
         return item.getServer().get("action");
     }
@@ -533,7 +538,7 @@ public class BasicGameplay implements Gameplay {
         if (params == null || !params.has("itemId")) return null;
         String itemId = params.get("itemId").asText();
         if (Strings.isBlank(itemId)) return null;
-        WItem item = itemService.findByItemId(session.getWorldId(), itemId).orElse(null);
+        WItem item = playerItemService.resolve(session.getWorldId(), itemId).orElse(null);
         if (item == null || item.getServer() == null) return null;
         return item.getServer().get("action");
     }
@@ -544,7 +549,7 @@ public class BasicGameplay implements Gameplay {
         if ("backpack".equals(itemId) && params != null && params.has("itemId")) {
             itemId = params.get("itemId").asText();
         }
-        WItem item = itemService.findByItemId(session.getWorldId(), itemId).orElse(null);
+        WItem item = playerItemService.resolve(session.getWorldId(), itemId).orElse(null);
         if (item == null) {
             log.warn("Item with ID {} not found in world {}", itemId, session.getWorldId());
             return;

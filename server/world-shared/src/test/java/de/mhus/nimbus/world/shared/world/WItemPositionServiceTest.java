@@ -12,6 +12,7 @@ import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.region.RItemService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +34,9 @@ class WItemPositionServiceTest {
     private WItemPositionRepository repository;
 
     @Mock
+    private RItemService itemService;
+
+    @Mock
     private WWorldService worldService;
 
     @Mock
@@ -43,7 +47,7 @@ class WItemPositionServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new WItemPositionService(repository, worldService, mongoTemplate);
+        service = new WItemPositionService(repository, itemService, worldService, mongoTemplate);
         WorldInfo info = new WorldInfo();
         info.setChunkSize(16);
         WWorld world = new WWorld();

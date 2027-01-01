@@ -121,6 +121,12 @@ export interface Item {
   generic?: boolean;
 
   /**
+   * Condition of a unique item, 1 = new, 0 = broken.
+   * Not set if the item does not wear out.
+   */
+  condition?: number; // javaType: Double
+
+  /**
    * Optional parameters
    * Custom key-value pairs for item-specific data.
    */

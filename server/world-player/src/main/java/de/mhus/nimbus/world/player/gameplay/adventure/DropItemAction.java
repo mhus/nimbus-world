@@ -86,7 +86,7 @@ public class DropItemAction implements GameplayAction {
         }
 
         // Load WItem from DB for category check and display data
-        var wItemOpt = adventure.getItemService().findByItemId(session.getWorldId(), itemId);
+        var wItemOpt = adventure.getPlayerItemService().resolve(session.getWorldId(), itemId);
         if (wItemOpt.isEmpty()) {
             log.warn("Item {} not found in DB", itemId);
             adventure.getClientService().sendNotification(session, 0, "", "Item not found", null);
@@ -132,7 +132,7 @@ public class DropItemAction implements GameplayAction {
         }
 
         // Remove item from backpack (also cleans up shortcuts if quantity reaches 0)
-        boolean reduced = adventure.getGameplayService().reduceItem(session, itemId, 1);
+        boolean reduced = adventure.getGameplayService().takeItem(session, itemId);
         if (!reduced) {
             log.debug("Could not reduce item {} from backpack", itemId);
             adventure.getClientService().sendNotification(session, 0, "", "Item not available", null);
@@ -164,7 +164,7 @@ public class DropItemAction implements GameplayAction {
                 target.getY(),
                 target.getZ());
 
-        adventure.fireLogicEffect(session, serverInfo, Map.of(LOGIC_ITEM, itemId));
+        adventure.fireLogicEffect(session, serverInfo, Map.of(LOGIC_ITEM, wItem.templateName()));
         return true;
     }
 

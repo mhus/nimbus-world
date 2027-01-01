@@ -18,7 +18,6 @@ export interface RCharacter {
   skillPoints: number;
   skillExperience: number;
   silver: number;
-  constitution: Record<string, number>;
   reputation: Record<string, number>;
   spellWords: Record<string, number>;
   attributes: Record<string, string>;

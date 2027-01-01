@@ -39,11 +39,11 @@ class DropItemActionTest {
     @Test
     void firesTheNameOfTheDroppedItem() {
         when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn("moon");
-        when(gameplay.getItemService().findByItemId(WORLD, "moon"))
+        when(gameplay.getPlayerItemService().resolve(WORLD, "moon"))
                 .thenReturn(Optional.of(WItem.builder().name("moon").build()));
         when(gameplay.getItemPositionService().getItemAt(any(), anyInt(), anyInt(), anyInt(), anyInt()))
                 .thenReturn(Optional.empty());
-        when(gameplay.getGameplayService().reduceItem(session, "moon", 1)).thenReturn(true);
+        when(gameplay.getGameplayService().takeItem(session, "moon")).thenReturn(true);
 
         assertThat(drop()).isTrue();
 
@@ -53,7 +53,7 @@ class DropItemActionTest {
     @Test
     void firesNothingIfThePlaceIsOccupied() {
         when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn("moon");
-        when(gameplay.getItemService().findByItemId(WORLD, "moon"))
+        when(gameplay.getPlayerItemService().resolve(WORLD, "moon"))
                 .thenReturn(Optional.of(WItem.builder().name("moon").build()));
 
         assertThat(drop()).isFalse();

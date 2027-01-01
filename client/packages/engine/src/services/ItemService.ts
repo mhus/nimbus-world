@@ -91,6 +91,16 @@ export class ItemService {
   }
 
   /**
+   * Update the condition of a cached item, one that is loaded later brings its own
+   */
+  setCondition(itemId: string, condition: number): void {
+    const item = this.itemCache.get(itemId);
+    if (item) {
+      item.condition = condition;
+    }
+  }
+
+  /**
    * Fetch item from server REST API
    *
    * @param itemId Item ID

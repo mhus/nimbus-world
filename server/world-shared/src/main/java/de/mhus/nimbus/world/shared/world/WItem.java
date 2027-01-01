@@ -12,6 +12,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 import org.springframework.data.annotation.Id;
+import org.springframework.data.annotation.Transient;
 import org.springframework.data.mongodb.core.index.CompoundIndex;
 import org.springframework.data.mongodb.core.index.CompoundIndexes;
 import org.springframework.data.mongodb.core.index.Indexed;
@@ -93,6 +94,16 @@ public class WItem implements Identifiable {
     @Builder.Default
     private boolean enabled = true;
 
+    /** Template of a unique item, null for a template. Filled by RItemService, not stored here. */
+    @Transient
+    @TypeScript(ignore = true)
+    private String templateId;
+
+    /** Condition of a unique item (1.0 = new, 0.0 = broken), null for a template. Filled by RItemService. */
+    @Transient
+    @TypeScript(ignore = true)
+    private Double condition;
+
     /**
      * Initialize timestamps for new item.
      */
@@ -107,6 +118,16 @@ public class WItem implements Identifiable {
      */
     public void touchUpdate() {
         updatedAt = Instant.now();
+    }
+
+    /** The id recipes, quests and logic know the item by */
+    public String templateName() {
+        return templateId != null ? templateId : name;
+    }
+
+    /** Only a unique item can be broken, it has to be repaired before it can be used again */
+    public boolean broken() {
+        return condition != null && condition <= 0;
     }
 
     public WItem appendWorldPrefix() {

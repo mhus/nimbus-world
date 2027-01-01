@@ -1,0 +1,46 @@
+package de.mhus.nimbus.world.control.dto;
+
+import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.List;
+import lombok.Builder;
+
+/**
+ * An item as its player sees it, a stack or a unique one. Shows only what the player may know, never the server
+ * properties.
+ *
+ * @param wearableSlots groups of slots where it can be worn
+ * @param shortcut whether it can be assigned to a shortcut
+ * @param condition 1 = new, 0 = broken, null if it does not wear out
+ * @param values what it does in its current condition
+ * @param buyPrice what a trader wants for one, only in a trade
+ * @param sellPrice what a trader pays for one, only in a trade
+ */
+@Builder(toBuilder = true)
+@JsonInclude(JsonInclude.Include.NON_NULL)
+public record PlayerItemDto(
+        String itemId,
+        String title,
+        String itemType,
+        String texture,
+        String description,
+        int amount,
+        List<String> wearableSlots,
+        boolean shortcut,
+        Double condition,
+        Values values,
+        Long buyPrice,
+        Long sellPrice) {
+
+    /** Values that the item does not have are null. */
+    @Builder
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Values(
+            Double physicalDamage,
+            Double magicalDamage,
+            Double accuracy,
+            Double critChance,
+            Double range,
+            Double physicalDefense,
+            Double magicalDefense,
+            Double evasion) {}
+}

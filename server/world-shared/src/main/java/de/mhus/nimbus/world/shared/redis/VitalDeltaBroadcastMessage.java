@@ -80,6 +80,9 @@ public class VitalDeltaBroadcastMessage {
     /** Weapon item ID used for the attack (for special weapon checks, e.g. silver, boss-only) */
     private String weaponItemId;
 
+    /** Identifies the attack, an area attack has a result for each target */
+    private String attackId;
+
     // --- AREA_ATTACK fields, there is no targetEntityId ---
 
     /** Center of the attacked area */
