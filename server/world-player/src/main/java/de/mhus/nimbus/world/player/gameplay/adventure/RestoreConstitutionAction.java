@@ -14,6 +14,11 @@ import tools.jackson.databind.JsonNode;
 @Slf4j
 public class RestoreConstitutionAction implements GameplayAction {
 
+    /** Followed by the category to repair. No dots, they are not possible in the keys of server properties. */
+    private static final String RESTORE_PREFIX = "restore_";
+
+    private static final String RESTORE_ALL = RESTORE_PREFIX + "all";
+
     private final AdventureGameplay adventure;
 
     public RestoreConstitutionAction(AdventureGameplay adventure) {
@@ -94,8 +99,8 @@ public class RestoreConstitutionAction implements GameplayAction {
 
         boolean restored = false;
 
-        // Check for restore.all
-        String restoreAllStr = serverInfo.get("restore.all");
+        // Check for restore_all
+        String restoreAllStr = serverInfo.get(RESTORE_ALL);
         if (restoreAllStr != null && !restoreAllStr.isBlank()) {
             double targetPercent = parsePercent(restoreAllStr);
             if (targetPercent > 0) {
@@ -104,12 +109,12 @@ public class RestoreConstitutionAction implements GameplayAction {
             }
         }
 
-        // Check for individual restore.<category> entries
+        // Check for individual restore_<category> entries
         for (var entry : serverInfo.entrySet()) {
             String key = entry.getKey();
-            if (!key.startsWith("restore.") || "restore.all".equals(key)) continue;
+            if (!key.startsWith(RESTORE_PREFIX) || RESTORE_ALL.equals(key)) continue;
 
-            String category = key.substring("restore.".length());
+            String category = key.substring(RESTORE_PREFIX.length());
             double targetPercent = parsePercent(entry.getValue());
             if (targetPercent <= 0) continue;
 
