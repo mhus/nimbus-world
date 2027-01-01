@@ -8,4 +8,8 @@ public class DialogEffectRefusedException extends RuntimeException {
     public DialogEffectRefusedException(String message) {
         super(message);
     }
+
+    public DialogEffectRefusedException(String message, Throwable cause) {
+        super(message, cause);
+    }
 }

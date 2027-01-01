@@ -828,7 +828,7 @@ public class FlatExportService {
                 waterSlope.keepBedCovered(block.getOffsets(), localX, localZ, level);
             }
             if (smoothCorners && FlatWater.isFreshWater(block.getBlockTypeId())) {
-                block.setOffsets(waterSlope.findOffsets(localX, y, localZ));
+                block.setOffsets(waterSlope.findOffsets(localX, y, localZ).orElse(null));
             }
 
             // Determine groupId based on position and block type

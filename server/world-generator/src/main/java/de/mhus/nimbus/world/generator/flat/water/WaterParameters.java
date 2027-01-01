@@ -58,7 +58,7 @@ class WaterParameters {
         for (String text : StringUtils.split(StringUtils.defaultString(values.get(name)))) {
             String[] parts = text.split(";");
             if (parts.length < 2 || parts.length > 3) {
-                throw invalidPoint(name, text);
+                throw invalidPoint(name, text, null);
             }
             try {
                 points.add(new Point(
@@ -66,7 +66,7 @@ class WaterParameters {
                         Integer.parseInt(parts[1]),
                         parts.length == 3 ? Integer.valueOf(parts[2]) : null));
             } catch (NumberFormatException e) {
-                throw invalidPoint(name, text);
+                throw invalidPoint(name, text, e);
             }
         }
         return points;
@@ -90,9 +90,9 @@ class WaterParameters {
         return block == null ? null : flat.resolveMaterial(block.trim());
     }
 
-    private static IllegalArgumentException invalidPoint(String name, String text) {
+    private static IllegalArgumentException invalidPoint(String name, String text, NumberFormatException cause) {
         return new IllegalArgumentException(
-                name + " has to contain places in the world like \"10;20\" or \"10;20;65\": " + text);
+                name + " has to contain places in the world like \"10;20\" or \"10;20;65\": " + text, cause);
     }
 
     private static String format(double value) {

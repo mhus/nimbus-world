@@ -10,9 +10,11 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.List;
 import java.util.function.IntPredicate;
 import java.util.stream.IntStream;
@@ -280,14 +282,16 @@ class HexMapPainter {
         List<List<Integer>> components = new ArrayList<>();
         BitSet visited = new BitSet(sizeX * sizeZ);
         members.stream().filter(index -> !visited.get(index)).forEach(start -> {
-            List<Integer> columns = new ArrayList<>(List.of(start));
+            List<Integer> columns = new ArrayList<>();
+            Deque<Integer> open = new ArrayDeque<>(List.of(start));
             visited.set(start);
-            for (int next = 0; next < columns.size(); next++) {
-                int index = columns.get(next);
+            while (!open.isEmpty()) {
+                int index = open.remove();
+                columns.add(index);
                 for (int near : new int[] {index - 1, index + 1, index - sizeX, index + sizeX}) {
                     if (near >= 0 && members.get(near) && !visited.get(near)) {
                         visited.set(near);
-                        columns.add(near);
+                        open.add(near);
                     }
                 }
             }

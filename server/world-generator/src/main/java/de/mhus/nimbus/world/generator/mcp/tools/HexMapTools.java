@@ -118,7 +118,7 @@ public class HexMapTools implements McpToolBean {
         try {
             return action.get();
         } catch (IllegalArgumentException e) {
-            throw new McpToolException(e.getMessage());
+            throw new McpToolException(e.getMessage(), e);
         }
     }
 

@@ -46,7 +46,7 @@ public class SetLogicEffectHandler implements DialogEffectHandler {
                     ctx.getWorldId(), List.of(assignment), "dialog:" + ctx.getPlaybookName());
         } catch (Exception e) {
             log.error("Could not set logic flag {} in world {}", key, ctx.getWorldId(), e);
-            throw new DialogEffectRefusedException("Logic Machine did not answer: " + e.getMessage());
+            throw new DialogEffectRefusedException("Logic Machine did not answer: " + e.getMessage(), e);
         }
         if (effect.from() != null && changed.isEmpty()) {
             throw new DialogEffectRefusedException(key + " is not " + effect.from());

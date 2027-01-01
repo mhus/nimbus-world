@@ -55,22 +55,22 @@ class WaterSlopeTest {
     void aStepBecomesASlope() {
         WaterSlope slope = river(50, 70, 70, 69, 69);
 
-        List<Float> above = slope.findOffsets(1, 70, 1);
-        List<Float> below = slope.findOffsets(2, 69, 1);
+        List<Float> above = slope.findOffsets(1, 70, 1).orElseThrow();
+        List<Float> below = slope.findOffsets(2, 69, 1).orElseThrow();
 
         assertThat(west(above)).isEqualTo(-LOWERED, EXACT);
         assertThat(70 + east(above)).isEqualTo(69.5 - LOWERED, EXACT);
         assertThat(69 + west(below)).isEqualTo(69.5 - LOWERED, EXACT);
         assertThat(east(below)).isEqualTo(-LOWERED, EXACT);
-        assertThat(slope.findOffsets(1, 69, 1)).isNull();
+        assertThat(slope.findOffsets(1, 69, 1)).isEmpty();
     }
 
     @Test
     void aWaterfallIsRoundedAndDoesNotRaiseTheWaterBelow() {
         WaterSlope slope = river(50, 80, 80, 60, 60);
 
-        assertThat(east(slope.findOffsets(1, 80, 1))).isEqualTo(-0.5 - LOWERED, EXACT);
-        assertThat(west(slope.findOffsets(2, 60, 1))).isEqualTo(-LOWERED, EXACT);
+        assertThat(east(slope.findOffsets(1, 80, 1).orElseThrow())).isEqualTo(-0.5 - LOWERED, EXACT);
+        assertThat(west(slope.findOffsets(2, 60, 1).orElseThrow())).isEqualTo(-LOWERED, EXACT);
     }
 
     @Test
@@ -92,7 +92,7 @@ class WaterSlopeTest {
     void aRiverGoesDownToTheSea() {
         WaterSlope slope = river(50, 51, 51, 50, 50);
 
-        assertThat(east(slope.findOffsets(1, 51, 1))).isEqualTo(-1, EXACT);
-        assertThat(slope.findOffsets(2, 50, 1)).isNull();
+        assertThat(east(slope.findOffsets(1, 51, 1).orElseThrow())).isEqualTo(-1, EXACT);
+        assertThat(slope.findOffsets(2, 50, 1)).isEmpty();
     }
 }

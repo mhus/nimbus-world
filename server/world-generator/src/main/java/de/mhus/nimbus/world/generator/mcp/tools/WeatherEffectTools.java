@@ -64,7 +64,7 @@ public class WeatherEffectTools implements McpToolBean {
         try {
             return effectService.change(world, enabled, changes);
         } catch (IllegalArgumentException e) {
-            throw new McpToolException(e.getMessage());
+            throw new McpToolException(e.getMessage(), e);
         }
     }
 

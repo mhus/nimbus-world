@@ -4,6 +4,7 @@ import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 
 /**
@@ -30,18 +31,18 @@ public class WaterSlope {
     /**
      * Offsets of the block at the surface of the water.
      *
-     * @return x, y and z of all corners, null if the block is not the surface
+     * @return x, y and z of all corners, empty if the block is not the surface
      */
-    public List<Float> findOffsets(int x, int y, int z) {
+    public Optional<List<Float>> findOffsets(int x, int y, int z) {
         if (water.surfaceAt(x, z) != y || y <= flat.getSeaLevel()) {
-            return null;
+            return Optional.empty();
         }
         List<Float> offsets = new ArrayList<>(Collections.nCopies(OFFSET_COUNT, 0f));
         for (int corner = 0; corner < CORNERS.length; corner++) {
             offsets.set(
                     (UPPER_CORNERS + corner) * 3 + 1, findOffset(x + CORNERS[corner][0], z + CORNERS[corner][1], y));
         }
-        return offsets;
+        return Optional.of(offsets);
     }
 
     /**
