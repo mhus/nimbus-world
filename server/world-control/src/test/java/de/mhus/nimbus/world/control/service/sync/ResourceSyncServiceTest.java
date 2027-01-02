@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,9 +52,9 @@ class ResourceSyncServiceTest {
 
         when(syncType.name()).thenReturn("asset");
         when(syncType.export(any(), any(), anyBoolean(), anyBoolean()))
-                .thenReturn(new ResourceSyncType.ExportResult(3, 1));
+                .thenReturn(new ResourceSyncType.ExportResult(3, 1, List.of()));
         when(syncType.importData(any(), any(), any(), anyBoolean(), anyBoolean()))
-                .thenReturn(new ResourceSyncType.ImportResult(3, 1));
+                .thenReturn(new ResourceSyncType.ImportResult(3, 1, List.of()));
         when(repositoryControl.isGitRepository(any())).thenReturn(true);
     }
 
@@ -96,6 +97,42 @@ class ResourceSyncServiceTest {
 
         assertThat(result.success()).isFalse();
         assertThat(result.errorMessage()).contains("Not a git repository");
+    }
+
+    @Test
+    void failedPullStopsTheImportButNotTheExport() throws Exception {
+        doThrow(new IOException("conflict")).when(repositoryControl).pull(any(), any(), any());
+
+        assertThat(service.export(worldId, definition, false, false).success()).isTrue();
+        var result = service.importData(worldId, definition, false, false);
+
+        assertThat(result.success()).isFalse();
+        assertThat(result.errorMessage()).contains("conflict");
+        verify(syncType, never()).importData(any(), any(), any(), anyBoolean(), anyBoolean());
+    }
+
+    @Test
+    void failedFilesAreReported() throws Exception {
+        when(syncType.export(any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(new ResourceSyncType.ExportResult(3, 0, List.of("asset a: broken")));
+        when(syncType.importData(any(), any(), any(), anyBoolean(), anyBoolean()))
+                .thenReturn(new ResourceSyncType.ImportResult(3, 0, List.of("assets/a: broken")));
+
+        var exported = service.export(worldId, definition, false, false);
+        var imported = service.importData(worldId, definition, false, false);
+
+        assertThat(exported.success()).isFalse();
+        assertThat(exported.errorMessage()).contains("3 entities exported").contains("asset a: broken");
+        assertThat(imported.success()).isFalse();
+        assertThat(imported.errorMessage()).contains("3 entities imported").contains("assets/a: broken");
+    }
+
+    @Test
+    void unknownTypesAreAnError() {
+        definition.setTypes(List.of("asset", "assets"));
+
+        assertThat(service.importData(worldId, definition, false, false).errorMessage())
+                .contains("Unknown type: assets");
     }
 
     @Test

@@ -4,6 +4,8 @@ import de.mhus.nimbus.generated.types.HexGrid;
 import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,7 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class WHexGridService {
+public class WHexGridService implements SyncDocumentStore {
 
     private final WHexGridRepository repository;
     private final MongoTemplate mongoTemplate;
@@ -729,60 +730,28 @@ public class WHexGridService {
     }
 
     // ==================== SYNC DOCUMENT FACADE ====================
-    // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
-    // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _class fields stay untouched and schema
-    // migration is applied externally on the raw JSON. worldId and the raw
-    // position String are matched exactly as stored.
 
-    /**
-     * Export all hex grid documents of a world as raw MongoDB Documents.
-     */
+    @Override
     @Transactional(readOnly = true)
     public List<Document> exportDocuments(String worldId) {
-        String collectionName = mongoTemplate.getCollectionName(WHexGrid.class);
-        return mongoTemplate.find(new Query(Criteria.where("worldId").is(worldId)), Document.class, collectionName);
+        return SyncDocumentHelper.export(mongoTemplate, WHexGrid.class, worldId);
     }
 
-    /**
-     * Find a single hex grid document by worldId + position (unique key).
-     * The position is the raw stored {@code position} String used by sync.
-     */
+    @Override
     @Transactional(readOnly = true)
-    public Optional<Document> findDocumentByWorldIdAndPosition(String worldId, String position) {
-        String collectionName = mongoTemplate.getCollectionName(WHexGrid.class);
-        Query query =
-                new Query(Criteria.where("worldId").is(worldId).and("position").is(position));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
+    public Optional<Document> findStoredDocument(Document doc) {
+        return SyncDocumentHelper.findInEpochs(mongoTemplate, WHexGrid.class, doc, "worldId", "position");
     }
 
-    /**
-     * Upsert a raw hex grid document, reconciling the {@code _id} by the unique
-     * key (worldId + position): reuse the existing document's {@code _id} when
-     * present, otherwise let MongoDB assign a new one.
-     */
+    @Override
     @Transactional
     public Document upsertDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WHexGrid.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("position")
-                .is(doc.getString("position")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
+        return SyncDocumentHelper.upsertInEpochs(mongoTemplate, WHexGrid.class, doc, "worldId", "position");
     }
 
-    /**
-     * Delete a hex grid document by worldId + raw position String.
-     */
+    @Override
     @Transactional
-    public void deleteByWorldIdAndPosition(String worldId, String position) {
-        String collectionName = mongoTemplate.getCollectionName(WHexGrid.class);
-        mongoTemplate.remove(
-                new Query(Criteria.where("worldId").is(worldId).and("position").is(position)), collectionName);
+    public void deleteDocumentById(Object id) {
+        SyncDocumentHelper.deleteById(mongoTemplate, WHexGrid.class, id);
     }
 }

@@ -6,6 +6,8 @@ import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.region.RItemService;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,7 +36,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class WItemPositionService {
+public class WItemPositionService implements SyncDocumentStore {
 
     private final WItemPositionRepository repository;
     private final RItemService itemService;
@@ -357,72 +359,48 @@ public class WItemPositionService {
                 });
     }
 
-    // ==================== SYNC DOCUMENT FACADE ====================
-    // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
-    // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _class fields stay untouched and schema
-    // migration is applied externally on the raw JSON. worldId is matched
-    // exactly as stored.
-
-    /**
-     * Export all item position documents of a world as raw MongoDB Documents.
-     */
-    @Transactional(readOnly = true)
-    public List<Document> exportDocuments(String worldId) {
-        String collectionName = mongoTemplate.getCollectionName(WItemPosition.class);
-        return mongoTemplate.find(new Query(Criteria.where("worldId").is(worldId)), Document.class, collectionName);
-    }
-
-    /**
-     * Find the stored item position document with the same place (world, position and epoch) as this one.
-     */
-    @Transactional(readOnly = true)
-    public Optional<Document> findDocumentAtSamePlace(Document doc) {
-        Document position = positionOf(doc);
-        if (position == null) {
-            return Optional.empty();
-        }
-        // Items without an epoch were stored before there were epochs
-        List<Object> epoches = new ArrayList<>(doc.getList("epoches", Object.class, List.of()));
-        epoches.add(null);
-        epoches.add(List.of());
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("publicData.position.x")
-                .is(position.get("x"))
-                .and("publicData.position.y")
-                .is(position.get("y"))
-                .and("publicData.position.z")
-                .is(position.get("z"))
-                .and("epoches")
-                .in(epoches));
-        String collectionName = mongoTemplate.getCollectionName(WItemPosition.class);
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
-    }
-
-    /**
-     * Upsert a raw item position document: reuse the {@code _id} of the document at the same place when there is
-     * one, otherwise let MongoDB assign a new one.
-     */
-    @Transactional
-    public Document upsertDocument(Document doc) {
-        Optional<Document> existing = findDocumentAtSamePlace(doc);
-        doc.remove("_id");
-        existing.ifPresent(found -> doc.put("_id", found.get("_id")));
-        return mongoTemplate.save(doc, mongoTemplate.getCollectionName(WItemPosition.class));
-    }
-
     private static Document positionOf(Document doc) {
         Document publicData = doc.get("publicData", Document.class);
         return publicData == null ? null : publicData.get("position", Document.class);
     }
 
-    /**
-     * Delete an item position document by its raw MongoDB {@code _id}.
-     */
+    // ==================== SYNC DOCUMENT FACADE ====================
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Document> exportDocuments(String worldId) {
+        return SyncDocumentHelper.export(mongoTemplate, WItemPosition.class, worldId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Document> findStoredDocument(Document doc) {
+        return SyncDocumentHelper.findInEpochs(
+                mongoTemplate,
+                WItemPosition.class,
+                doc,
+                "worldId",
+                "publicData.position.x",
+                "publicData.position.y",
+                "publicData.position.z");
+    }
+
+    @Override
+    @Transactional
+    public Document upsertDocument(Document doc) {
+        return SyncDocumentHelper.upsertInEpochs(
+                mongoTemplate,
+                WItemPosition.class,
+                doc,
+                "worldId",
+                "publicData.position.x",
+                "publicData.position.y",
+                "publicData.position.z");
+    }
+
+    @Override
     @Transactional
     public void deleteDocumentById(Object id) {
-        String collectionName = mongoTemplate.getCollectionName(WItemPosition.class);
-        mongoTemplate.remove(new Query(Criteria.where("_id").is(id)), collectionName);
+        SyncDocumentHelper.deleteById(mongoTemplate, WItemPosition.class, id);
     }
 }

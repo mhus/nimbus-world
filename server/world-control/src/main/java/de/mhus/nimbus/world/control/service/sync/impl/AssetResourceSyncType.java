@@ -1,44 +1,45 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
 import de.mhus.nimbus.shared.types.WorldId;
-import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
 import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
+import de.mhus.nimbus.world.control.service.sync.SyncDirectory;
+import de.mhus.nimbus.world.control.service.sync.SyncDocuments;
+import de.mhus.nimbus.world.control.service.sync.SyncTally;
 import de.mhus.nimbus.world.shared.dto.ExternalResourceDTO;
-import de.mhus.nimbus.world.shared.world.SAsset;
 import de.mhus.nimbus.world.shared.world.SAssetService;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.bson.Document;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
 /**
- * Import/export implementation for assets.
- * Exports MongoDB documents directly as .info.yaml + binary files.
- * Binary data comes from StorageService, metadata from MongoDB documents.
+ * Import/export of assets, unique by path. Each asset has a file with its content and next to it
+ * the metadata document with the suffix {@value #INFO_SUFFIX}.
  */
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class AssetResourceSyncType implements ResourceSyncType {
 
-    private final SAssetService assetService;
-    private final DocumentTransformer documentTransformer;
-    private final ObjectMapper objectMapper;
+    private static final String DIRECTORY = "assets";
+    private static final String INFO_SUFFIX = ".info.yaml";
+    private static final String ID = "_id";
+    private static final String PATH = "path";
 
-    @Qualifier("syncYamlMapper")
-    private final YAMLMapper yamlMapper;
+    private final SAssetService assetService;
+    private final SyncDocuments documents;
 
     @Override
     public String name() {
@@ -46,211 +47,115 @@ public class AssetResourceSyncType implements ResourceSyncType {
     }
 
     @Override
-    public ResourceSyncType.ExportResult export(Path dataPath, WorldId worldId, boolean force, boolean removeOvertaken)
+    public ExportResult export(Path dataPath, WorldId worldId, boolean force, boolean removeOvertaken)
             throws IOException {
-        Path assetsDir = dataPath.resolve("assets");
-        Files.createDirectories(assetsDir);
+        SyncDirectory directory = new SyncDirectory(dataPath.resolve(DIRECTORY));
+        Files.createDirectories(directory.root());
+        SyncTally tally = new SyncTally();
+        Set<String> exported = new HashSet<>();
+        List<Document> assets = assetService.exportDocuments(worldId.getId()).stream()
+                .sorted(Comparator.comparing(doc -> String.valueOf(doc.get(PATH))))
+                .toList();
 
-        // Get asset metadata as raw Documents through the owner service
-        List<Document> documents = assetService.exportDocuments(worldId.getId());
-
-        Set<String> dbAssetPaths = new HashSet<>();
-        int exported = 0;
-
-        // Load all assets once and index by id (findByWorldId loads ALL assets;
-        // calling it per document was O(n^2) in DB load and memory).
-        Map<String, SAsset> assetsById = assetService.findByWorldId(worldId).stream()
-                .collect(java.util.stream.Collectors.toMap(SAsset::getId, a -> a, (a, b) -> a));
-
-        for (Document doc : documents) {
+        for (Document asset : assets) {
             try {
-                String path = doc.getString("path");
-                Object assetIdObj = doc.get("_id");
-                if (path == null || assetIdObj == null) {
-                    log.warn("Asset without path or _id, skipping");
-                    continue;
+                String path = pathOf(asset);
+                Path info = directory.claim(List.of(path.split("/", -1)), INFO_SUFFIX);
+                try (InputStream content = assetService.openDocumentContent(asset)) {
+                    Files.copy(content, contentFile(info), StandardCopyOption.REPLACE_EXISTING);
                 }
-
-                String assetId = assetIdObj.toString(); // ObjectId to String
-                dbAssetPaths.add(path);
-                Path targetBinary = assetsDir.resolve(path);
-                Path targetInfo = assetsDir.resolve(path + ".info.yaml");
-
-                // Create parent directories
-                Files.createDirectories(targetBinary.getParent());
-
-                // Find SAsset entity for binary data (map lookup, not a full reload)
-                SAsset asset = assetsById.get(assetId);
-
-                if (asset == null) {
-                    log.warn("Asset entity not found for document: {}", assetId);
-                    continue;
-                }
-
-                // Export binary data
-                try (InputStream stream = assetService.loadContent(asset)) {
-                    Files.copy(stream, targetBinary, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                }
-
-                // Export metadata as MongoDB Document (preserves all fields)
-                yamlMapper.writeValue(targetInfo.toFile(), doc);
-                log.debug("Exported asset: {}", path);
-                exported++;
-
+                documents.write(info, asset);
+                exported.add(path);
+                tally.written();
             } catch (Exception e) {
-                log.warn("Failed to export asset document", e);
+                tally.failed("asset " + asset.get(PATH), e);
             }
         }
 
-        // Remove files not in DB if requested
-        int deleted = 0;
-        if (removeOvertaken && Files.exists(assetsDir)) {
-            try (Stream<Path> paths = Files.walk(assetsDir)) {
-                List<Path> infoFiles =
-                        paths.filter(p -> p.toString().endsWith(".info.yaml")).toList();
-
-                for (Path infoFile : infoFiles) {
-                    try {
-                        Document doc = yamlMapper.readValue(infoFile.toFile(), Document.class);
-                        String path = doc.getString("path");
-
-                        if (!dbAssetPaths.contains(path)) {
-                            // Delete both info and binary file
-                            Files.delete(infoFile);
-                            String relativePath = assetsDir.relativize(infoFile).toString();
-                            relativePath = relativePath.substring(0, relativePath.length() - ".info.yaml".length());
-                            Path binaryFile = assetsDir.resolve(relativePath);
-                            if (Files.exists(binaryFile)) {
-                                Files.delete(binaryFile);
-                            }
-                            log.info("Deleted files not in database: {}", path);
-                            deleted++;
-                        }
-                    } catch (IOException e) {
-                        log.warn("Failed to check file for deletion: " + infoFile, e);
-                    }
-                }
+        boolean removeAll = removeOvertaken && !tally.hasFailures();
+        for (Path info : directory.files(INFO_SUFFIX)) {
+            if (!directory.isClaimed(info) && (removeAll || isSecondFile(info, exported))) {
+                Files.delete(info);
+                Files.deleteIfExists(contentFile(info));
+                directory.deleteEmptyParents(info);
+                tally.deleted(info);
             }
         }
+        return tally.toExportResult();
+    }
 
-        return ResourceSyncType.ExportResult.of(exported, deleted);
+    private boolean isSecondFile(Path info, Set<String> exported) {
+        try {
+            return exported.contains(pathOf(documents.read(info)));
+        } catch (Exception e) {
+            log.warn("File is not readable, it is kept: {}", info, e);
+            return false;
+        }
     }
 
     @Override
-    public ResourceSyncType.ImportResult importData(
+    public ImportResult importData(
             Path dataPath, WorldId worldId, ExternalResourceDTO definition, boolean force, boolean removeOvertaken)
             throws IOException {
-        Path assetsDir = dataPath.resolve("assets");
-        if (!Files.exists(assetsDir)) {
-            log.info("No assets directory found");
-            return ResourceSyncType.ImportResult.of(0, 0);
+        SyncTally tally = new SyncTally();
+        List<Path> infos = new SyncDirectory(dataPath.resolve(DIRECTORY)).files(INFO_SUFFIX);
+        if (infos.isEmpty()) {
+            log.info("No files for asset found");
+            return tally.toImportResult();
         }
 
-        // Collect filesystem assets
-        Set<String> filesystemAssetPaths = new HashSet<>();
-        int imported = 0;
+        String targetWorldId = SyncDocuments.targetWorldId(worldId, definition);
+        Set<String> paths = new HashSet<>();
+        Set<Object> present = new HashSet<>();
 
-        // Find all .info.yaml files recursively
-        try (Stream<Path> paths = Files.walk(assetsDir)) {
-            List<Path> infoFiles =
-                    paths.filter(p -> p.toString().endsWith(".info.yaml")).toList();
-
-            for (Path infoFile : infoFiles) {
-                try {
-                    // Read YAML as Document
-                    Document doc = yamlMapper.readValue(infoFile.toFile(), Document.class);
-                    String path = doc.getString("path");
-                    filesystemAssetPaths.add(path);
-
-                    // Get binary file path
-                    String relativePath = assetsDir.relativize(infoFile).toString();
-                    relativePath = relativePath.substring(0, relativePath.length() - ".info.yaml".length());
-                    Path binaryFile = assetsDir.resolve(relativePath);
-
-                    if (!Files.exists(binaryFile)) {
-                        log.warn("Binary file not found for asset: {}", relativePath);
-                        continue;
-                    }
-
-                    String json = objectMapper.writeValueAsString(doc);
-
-                    Document importDoc = Document.parse(json);
-
-                    // Transform document (worldId replacement + prefix mapping)
-                    importDoc = documentTransformer.transformForImport(importDoc, definition);
-
-                    // Find existing asset by worldId + path (unique constraint)
-                    String targetWorldId = importDoc.getString("worldId");
-                    String targetPath = importDoc.getString("path");
-
-                    Document existing = assetService
-                            .findDocumentByWorldIdAndPath(targetWorldId, targetPath)
-                            .orElse(null);
-
-                    // Check if should import metadata
-                    if (!force && existing != null) {
-                        Object fileCreatedAt = importDoc.get("createdAt");
-                        Object dbCreatedAt = existing.get("createdAt");
-                        if (fileCreatedAt != null && dbCreatedAt != null) {
-                            if (dbCreatedAt.toString().compareTo(fileCreatedAt.toString()) > 0) {
-                                log.debug("Skipping asset {} (DB is newer)", path);
-                                continue;
-                            }
-                        }
-                    }
-
-                    if (existing != null) {
-                        // Asset exists - preserve existing storageId (updated later by updateContent)
-                        String existingStorageId = existing.getString("storageId");
-                        if (existingStorageId != null) {
-                            importDoc.put("storageId", existingStorageId);
-                        }
-                    } else {
-                        // New asset - remove storageId so updateContent creates a new storage
-                        importDoc.remove("storageId");
-                    }
-
-                    // Upsert metadata through the owner (reconciles _id by worldId + path)
-                    assetService.upsertDocument(importDoc);
-
-                    // Update binary content using transformed worldId and path
-                    SAsset asset = assetService
-                            .findByPath(WorldId.of(targetWorldId).get(), targetPath)
-                            .orElse(null);
-                    if (asset != null) {
-                        try (InputStream stream = Files.newInputStream(binaryFile)) {
-                            assetService.updateContent(asset, stream);
-                        }
-                    } else {
-                        log.warn(
-                                "Asset not found after save for binary content update: worldId={}, path={}",
-                                targetWorldId,
-                                targetPath);
-                    }
-
-                    log.debug("Imported asset: {}", path);
-                    imported++;
-
-                } catch (Exception e) {
-                    log.warn("Failed to import asset from file: " + infoFile, e);
+        for (Path info : infos) {
+            try {
+                Document fileDoc = documents.read(info);
+                if (!paths.add(pathOf(fileDoc))) {
+                    throw new IOException("There is another file for the same asset");
                 }
+                Path content = contentFile(info);
+                if (!Files.isRegularFile(content, LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IOException("File with the content is missing");
+                }
+
+                Document asset = documents.toImport(fileDoc, definition, targetWorldId);
+                Optional<Document> stored = assetService.findStoredDocument(asset);
+                if (!force && stored.isPresent() && SyncDocuments.isNewer(stored.get(), asset)) {
+                    log.debug("Skipping asset {} (DB is newer)", info);
+                    present.add(stored.get().get(ID));
+                    continue;
+                }
+                present.add(assetService
+                        .importDocument(asset, new FileSystemResource(content))
+                        .get(ID));
+                tally.written();
+            } catch (Exception e) {
+                tally.failed(dataPath.relativize(info), e);
             }
         }
 
-        // Remove overtaken if requested
-        int deleted = 0;
-        if (removeOvertaken) {
-            List<SAsset> dbAssets = assetService.findByWorldId(worldId);
-
-            for (SAsset asset : dbAssets) {
-                if (!filesystemAssetPaths.contains(asset.getPath())) {
-                    assetService.delete(asset);
-                    log.info("Deleted asset not in filesystem: {}", asset.getPath());
-                    deleted++;
+        if (removeOvertaken && !tally.hasFailures()) {
+            for (Document asset : assetService.exportDocuments(targetWorldId)) {
+                if (!present.contains(asset.get(ID))) {
+                    assetService.deleteDocumentById(asset.get(ID));
+                    tally.deleted("asset " + asset.get(PATH));
                 }
             }
         }
+        return tally.toImportResult();
+    }
 
-        return ResourceSyncType.ImportResult.of(imported, deleted);
+    private static String pathOf(Document asset) {
+        if (asset.get(PATH) instanceof String path && !path.isBlank() && !path.endsWith(INFO_SUFFIX)) {
+            return path;
+        }
+        throw new IllegalArgumentException("Asset without usable path");
+    }
+
+    /** The file with the content next to the one with the metadata. */
+    private static Path contentFile(Path info) {
+        String fileName = info.getFileName().toString();
+        return info.resolveSibling(fileName.substring(0, fileName.length() - INFO_SUFFIX.length()));
     }
 }

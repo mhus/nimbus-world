@@ -114,7 +114,7 @@ public class ExternalResourceSyncJobExecutor implements JobExecutor {
 
             // Update ExternalResourceDTO with sync result (use job worldId for lookup)
             updateSyncStatus(
-                    jobWorldIdStr, name, dto, result.timestamp(), result.success() ? "Success" : result.errorMessage());
+                    jobWorldIdStr, name, result.timestamp(), result.success() ? "Success" : result.errorMessage());
 
             // Return result
             if (result.success()) {
@@ -189,7 +189,7 @@ public class ExternalResourceSyncJobExecutor implements JobExecutor {
 
             // Update ExternalResourceDTO with sync result (use job worldId for lookup)
             updateSyncStatus(
-                    jobWorldIdStr, name, dto, result.timestamp(), result.success() ? "Success" : result.errorMessage());
+                    jobWorldIdStr, name, result.timestamp(), result.success() ? "Success" : result.errorMessage());
 
             // Return result
             if (result.success()) {
@@ -292,16 +292,17 @@ public class ExternalResourceSyncJobExecutor implements JobExecutor {
     }
 
     /**
-     * Update sync status in WAnything.
+     * Update the sync status in WAnything. The definition is loaded again, it may have been changed while the
+     * sync was running.
      */
-    private void updateSyncStatus(
-            String worldIdStr, String name, ExternalResourceDTO dto, java.time.Instant timestamp, String result) {
+    private void updateSyncStatus(String worldIdStr, String name, java.time.Instant timestamp, String result) {
         try {
             Optional<WAnything> entityOpt =
                     anythingService.findByWorldIdAndCollectionAndName(worldIdStr, COLLECTION_NAME, name);
 
             if (entityOpt.isPresent()) {
                 WAnything entity = entityOpt.get();
+                ExternalResourceDTO dto = objectMapper.convertValue(entity.getData(), ExternalResourceDTO.class);
                 dto.setLastSync(timestamp);
                 dto.setLastSyncResult(result);
                 entity.setData(objectMapper.convertValue(dto, Map.class));

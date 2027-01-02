@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.control.service.sync;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
@@ -104,6 +105,37 @@ class RepositoryControlWithJGitTest {
         control.commitAndPush(alone, "export", null, null);
 
         assertThat(head(alone)).isNotNull();
+    }
+
+    @Test
+    void repositoryWithoutRemoteHasNothingToPull() throws Exception {
+        Path alone = temp.resolve("alone");
+        Files.createDirectories(alone);
+        control.initOrClone(alone, null, null, null, null);
+        Files.writeString(alone.resolve("a.txt"), "a");
+        control.commitAndPush(alone, "export", null, null);
+
+        assertThatCode(() -> control.pull(alone, null, null)).doesNotThrowAnyException();
+    }
+
+    @Test
+    void conflictIsAnErrorAndLeavesTheBranchCheckedOut() throws Exception {
+        Path other = temp.resolve("other");
+        control.initOrClone(other, remote.toUri().toString(), "main", null, null);
+        Files.writeString(other.resolve("seed.txt"), "other");
+        control.commitAndPush(other, "other", null, null);
+        Files.writeString(local.resolve("seed.txt"), "local");
+        assertThatThrownBy(() -> control.commitAndPush(local, "export", null, null))
+                .isInstanceOf(IOException.class);
+        ObjectId before = head(local);
+
+        assertThatThrownBy(() -> control.pull(local, null, null)).isInstanceOf(IOException.class);
+
+        try (Git git = Git.open(local.toFile())) {
+            assertThat(git.getRepository().getFullBranch()).isEqualTo("refs/heads/main");
+        }
+        assertThat(head(local)).isEqualTo(before);
+        assertThat(local.resolve("seed.txt")).hasContent("local");
     }
 
     private static ObjectId head(Path repository) throws IOException {

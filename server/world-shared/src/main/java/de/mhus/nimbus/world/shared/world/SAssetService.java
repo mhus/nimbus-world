@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.world;
 import de.mhus.nimbus.shared.storage.StorageService;
 import de.mhus.nimbus.shared.types.SchemaVersion;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
 import io.micrometer.common.util.StringUtils;
 import java.io.*;
 import java.time.Instant;
@@ -18,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.bson.Document;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.InputStreamSource;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -338,135 +340,7 @@ public class SAssetService implements StorageProvider {
                 .findById(asset.getId())
                 .map(a -> {
                     if (!a.isEnabled()) throw new IllegalStateException("Asset disabled: " + a.getId());
-
-                    // Read first threshold bytes to determine if we should compress
-                    byte[] initialBuffer = new byte[compressionThreshold + 1];
-                    int bytesRead;
-                    try {
-                        bytesRead = stream.readNBytes(initialBuffer, 0, initialBuffer.length);
-                    } catch (Exception e) {
-                        log.error("Failed to read asset content: path={}", a.getPath(), e);
-                        throw new IllegalStateException("Failed to read asset content", e);
-                    }
-
-                    InputStream finalStream;
-                    final AtomicLong totalBytesCounter = new AtomicLong(0);
-
-                    if (bytesRead > compressionThreshold && compressionEnabled) {
-                        // Large file with compression enabled - stream compression without loading all into memory
-                        // Use PipedInputStream/PipedOutputStream to compress in background thread
-                        try {
-                            PipedInputStream pipedInput = new PipedInputStream(64 * 1024); // 64KB buffer
-                            PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
-
-                            // Capture bytesRead for lambda
-                            final int initialBytesRead = bytesRead;
-
-                            // Compress in background thread using executor
-                            compressionExecutor.submit(() -> {
-                                try (GZIPOutputStream gzip = new GZIPOutputStream(pipedOutput)) {
-                                    gzip.write(initialBuffer, 0, initialBytesRead);
-                                    totalBytesCounter.addAndGet(initialBytesRead);
-
-                                    // Copy remaining stream in chunks
-                                    byte[] chunk = new byte[8192];
-                                    int n;
-                                    while ((n = stream.read(chunk)) > 0) {
-                                        gzip.write(chunk, 0, n);
-                                        totalBytesCounter.addAndGet(n);
-                                    }
-                                    gzip.finish();
-                                    log.debug(
-                                            "Asset compression completed: path={} original={}",
-                                            a.getPath(),
-                                            totalBytesCounter.get());
-                                } catch (Exception e) {
-                                    log.error("Failed to compress asset in background thread: path={}", a.getPath(), e);
-                                    try {
-                                        pipedOutput.close();
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                            });
-
-                            finalStream = pipedInput;
-                            a.setCompressed(true);
-                            log.debug("Large asset compression started (streaming): path={}", a.getPath());
-                        } catch (IOException e) {
-                            log.error("Failed to create piped streams for compression: path={}", a.getPath(), e);
-                            throw new IllegalStateException("Failed to create piped streams", e);
-                        }
-                    } else {
-                        // All other cases: store uncompressed (streaming without full memory load)
-                        if (bytesRead > compressionThreshold) {
-                            // Large file uncompressed: combine initialBuffer + remaining stream
-                            // Use SequenceInputStream to avoid loading everything into memory
-                            // Wrap in CountingInputStream to track size
-                            ByteArrayInputStream initialStream = new ByteArrayInputStream(initialBuffer, 0, bytesRead);
-                            InputStream sequenceStream = new java.io.SequenceInputStream(initialStream, stream);
-
-                            // Wrap with CountingInputStream to track bytes
-                            totalBytesCounter.set(0);
-                            finalStream = new FilterInputStream(sequenceStream) {
-                                @Override
-                                public int read() throws IOException {
-                                    int b = super.read();
-                                    if (b != -1) totalBytesCounter.incrementAndGet();
-                                    return b;
-                                }
-
-                                @Override
-                                public int read(byte[] b, int off, int len) throws IOException {
-                                    int n = super.read(b, off, len);
-                                    if (n > 0) totalBytesCounter.addAndGet(n);
-                                    return n;
-                                }
-                            };
-                            a.setCompressed(false);
-                            log.debug("Large asset stored uncompressed (streaming): path={}", a.getPath());
-                        } else {
-                            // Small file: all data in initialBuffer
-                            finalStream = new ByteArrayInputStream(initialBuffer, 0, bytesRead);
-                            a.setCompressed(false);
-                            totalBytesCounter.set(bytesRead);
-                            if (compressionEnabled && bytesRead > 0) {
-                                log.debug(
-                                        "Asset below compression threshold: path={} threshold={}",
-                                        a.getPath(),
-                                        compressionThreshold);
-                            }
-                        }
-                    }
-
-                    if (StringUtils.isNotEmpty(a.getStorageId()) && storageService.exists(a.getStorageId())) {
-                        var storageId = storageService.update(
-                                STORAGE_SCHEMA, STORAGE_SCHEMA_VERSION, a.getStorageId(), finalStream);
-                        // Always store original uncompressed size
-                        a.setSize(totalBytesCounter.get());
-                        a.setStorageId(storageId.id());
-                        log.debug(
-                                "Updated external content id={} originalSize={} storageSize={} compressed={}",
-                                storageId.id(),
-                                a.getSize(),
-                                storageId.size(),
-                                a.isCompressed());
-                    } else {
-                        var worldId = a.getWorldId();
-                        var path = a.getPath();
-                        var storageId = storageService.store(
-                                STORAGE_SCHEMA, STORAGE_SCHEMA_VERSION, worldId, "assets/" + path, finalStream);
-                        // Always store original uncompressed size
-                        a.setSize(totalBytesCounter.get());
-                        a.setStorageId(storageId.id());
-                        log.debug(
-                                "Updated/Created external content id={} originalSize={} storageSize={} compressed={}",
-                                storageId.id(),
-                                a.getSize(),
-                                storageId.size(),
-                                a.isCompressed());
-                    }
-                    a.setUpdatedAt(Instant.now());
-                    return repository.save(a);
+                    return storeContent(a, stream, Instant.now());
                 })
                 .orElse(null);
     }
@@ -1150,49 +1024,214 @@ public class SAssetService implements StorageProvider {
                 orphanedStorageRemoved);
     }
 
-    // ==================== SYNC DOCUMENT FACADE ====================
-    // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
-    // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _class fields stay untouched and schema
-    // migration is applied externally on the raw JSON. Only the asset METADATA
-    // document read/upsert moves here; binary content still goes through
-    // loadContent/updateContent. worldId is matched exactly as stored.
-
-    /**
-     * Export all asset metadata documents of a world as raw MongoDB Documents.
-     */
-    public List<Document> exportDocuments(String worldId) {
-        String collectionName = mongoTemplate.getCollectionName(SAsset.class);
-        return mongoTemplate.find(new Query(Criteria.where("worldId").is(worldId)), Document.class, collectionName);
-    }
-
-    /**
-     * Find a single asset metadata document by worldId + path (unique key).
-     */
-    public Optional<Document> findDocumentByWorldIdAndPath(String worldId, String path) {
-        String collectionName = mongoTemplate.getCollectionName(SAsset.class);
-        Query query =
-                new Query(Criteria.where("worldId").is(worldId).and("path").is(path));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
-    }
-
-    /**
-     * Upsert a raw asset metadata document, reconciling the {@code _id} by the
-     * unique key (worldId + path): reuse the existing document's {@code _id}
-     * when present, otherwise let MongoDB assign a new one.
-     */
-    @Transactional
-    public Document upsertDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(SAsset.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("path")
-                .is(doc.getString("path")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
+    /** Stores the content, compressed above the threshold, and saves the asset. */
+    private SAsset storeContent(SAsset a, InputStream stream, Instant updatedAt) {
+        AtomicLong totalBytesCounter = new AtomicLong(0);
+        try (InputStream finalStream = openForStorage(a, stream, totalBytesCounter)) {
+            if (StringUtils.isNotEmpty(a.getStorageId()) && storageService.exists(a.getStorageId())) {
+                var storageId =
+                        storageService.update(STORAGE_SCHEMA, STORAGE_SCHEMA_VERSION, a.getStorageId(), finalStream);
+                // Always store original uncompressed size
+                a.setSize(totalBytesCounter.get());
+                a.setStorageId(storageId.id());
+                log.debug(
+                        "Updated external content id={} originalSize={} storageSize={} compressed={}",
+                        storageId.id(),
+                        a.getSize(),
+                        storageId.size(),
+                        a.isCompressed());
+            } else {
+                var worldId = a.getWorldId();
+                var path = a.getPath();
+                var storageId = storageService.store(
+                        STORAGE_SCHEMA, STORAGE_SCHEMA_VERSION, worldId, "assets/" + path, finalStream);
+                // Always store original uncompressed size
+                a.setSize(totalBytesCounter.get());
+                a.setStorageId(storageId.id());
+                log.debug(
+                        "Updated/Created external content id={} originalSize={} storageSize={} compressed={}",
+                        storageId.id(),
+                        a.getSize(),
+                        storageId.size(),
+                        a.isCompressed());
+            }
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to store asset content: " + a.getPath(), e);
         }
-        return mongoTemplate.save(doc, collectionName);
+        a.setUpdatedAt(updatedAt);
+        return repository.save(a);
+    }
+
+    /**
+     * The content as it has to be stored, compressed above the threshold.
+     *
+     * @param totalBytesCounter counts the original bytes while the stream is read
+     */
+    private InputStream openForStorage(SAsset a, InputStream stream, AtomicLong totalBytesCounter) {
+        // Read first threshold bytes to determine if we should compress
+        byte[] initialBuffer = new byte[compressionThreshold + 1];
+        int bytesRead;
+        try {
+            bytesRead = stream.readNBytes(initialBuffer, 0, initialBuffer.length);
+        } catch (Exception e) {
+            log.error("Failed to read asset content: path={}", a.getPath(), e);
+            throw new IllegalStateException("Failed to read asset content", e);
+        }
+
+        if (bytesRead > compressionThreshold && compressionEnabled) {
+            // Large file with compression enabled - stream compression without loading all into memory
+            // Use PipedInputStream/PipedOutputStream to compress in background thread
+            try {
+                PipedInputStream pipedInput = new PipedInputStream(64 * 1024); // 64KB buffer
+                PipedOutputStream pipedOutput = new PipedOutputStream(pipedInput);
+
+                // Capture bytesRead for lambda
+                final int initialBytesRead = bytesRead;
+
+                // Compress in background thread using executor
+                compressionExecutor.submit(() -> {
+                    try (GZIPOutputStream gzip = new GZIPOutputStream(pipedOutput)) {
+                        gzip.write(initialBuffer, 0, initialBytesRead);
+                        totalBytesCounter.addAndGet(initialBytesRead);
+
+                        // Copy remaining stream in chunks
+                        byte[] chunk = new byte[8192];
+                        int n;
+                        while ((n = stream.read(chunk)) > 0) {
+                            gzip.write(chunk, 0, n);
+                            totalBytesCounter.addAndGet(n);
+                        }
+                        gzip.finish();
+                        log.debug(
+                                "Asset compression completed: path={} original={}",
+                                a.getPath(),
+                                totalBytesCounter.get());
+                    } catch (Exception e) {
+                        log.error("Failed to compress asset in background thread: path={}", a.getPath(), e);
+                        try {
+                            pipedOutput.close();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
+
+                a.setCompressed(true);
+                log.debug("Large asset compression started (streaming): path={}", a.getPath());
+                return pipedInput;
+            } catch (IOException e) {
+                log.error("Failed to create piped streams for compression: path={}", a.getPath(), e);
+                throw new IllegalStateException("Failed to create piped streams", e);
+            }
+        } else {
+            // All other cases: store uncompressed (streaming without full memory load)
+            if (bytesRead > compressionThreshold) {
+                // Large file uncompressed: combine initialBuffer + remaining stream
+                // Use SequenceInputStream to avoid loading everything into memory
+                // Wrap in CountingInputStream to track size
+                ByteArrayInputStream initialStream = new ByteArrayInputStream(initialBuffer, 0, bytesRead);
+                InputStream sequenceStream = new java.io.SequenceInputStream(initialStream, stream);
+
+                // Wrap with CountingInputStream to track bytes
+                totalBytesCounter.set(0);
+                a.setCompressed(false);
+                log.debug("Large asset stored uncompressed (streaming): path={}", a.getPath());
+                return new FilterInputStream(sequenceStream) {
+                    @Override
+                    public int read() throws IOException {
+                        int b = super.read();
+                        if (b != -1) totalBytesCounter.incrementAndGet();
+                        return b;
+                    }
+
+                    @Override
+                    public int read(byte[] b, int off, int len) throws IOException {
+                        int n = super.read(b, off, len);
+                        if (n > 0) totalBytesCounter.addAndGet(n);
+                        return n;
+                    }
+                };
+            } else {
+                // Small file: all data in initialBuffer
+                a.setCompressed(false);
+                totalBytesCounter.set(bytesRead);
+                if (compressionEnabled && bytesRead > 0) {
+                    log.debug(
+                            "Asset below compression threshold: path={} threshold={}",
+                            a.getPath(),
+                            compressionThreshold);
+                }
+                return new ByteArrayInputStream(initialBuffer, 0, bytesRead);
+            }
+        }
+    }
+
+    // ==================== SYNC DOCUMENT FACADE ====================
+
+    /** All asset metadata documents of a world, for the export. */
+    public List<Document> exportDocuments(String worldId) {
+        return SyncDocumentHelper.export(mongoTemplate, SAsset.class, worldId);
+    }
+
+    /** The stored metadata document with the same world and path. */
+    public Optional<Document> findStoredDocument(Document doc) {
+        return SyncDocumentHelper.find(mongoTemplate, SAsset.class, doc, "worldId", "path");
+    }
+
+    /**
+     * Opens the uncompressed content of an asset by its metadata document.
+     *
+     * @throws IOException if there is no readable content
+     */
+    public InputStream openDocumentContent(Document doc) throws IOException {
+        String storageId = doc.getString("storageId");
+        InputStream stream = storageId == null ? null : storageService.load(storageId);
+        if (stream == null) {
+            throw new IOException("No content for asset " + doc.getString("path"));
+        }
+        return Boolean.TRUE.equals(doc.getBoolean("compressed")) ? new GZIPInputStream(stream) : stream;
+    }
+
+    /**
+     * Saves the metadata document in place of the one with the same world and path or as a new one and stores the
+     * content if it is different.
+     *
+     * @return the saved metadata document
+     */
+    public Document importDocument(Document doc, InputStreamSource content) throws IOException {
+        Document stored = findStoredDocument(doc).orElse(null);
+        // The storage belongs to this database, not to the source of the document.
+        for (String field : List.of("storageId", "compressed", "size")) {
+            doc.remove(field);
+            if (stored != null && stored.get(field) != null) {
+                doc.put(field, stored.get(field));
+            }
+        }
+        Document saved = SyncDocumentHelper.upsert(mongoTemplate, SAsset.class, doc, "worldId", "path");
+        if (stored != null && hasContent(stored, content)) {
+            return saved;
+        }
+        SAsset asset = repository
+                .findById(saved.get("_id").toString())
+                .orElseThrow(() -> new IllegalStateException("Asset not found: " + doc.getString("path")));
+        try (InputStream stream = content.getInputStream()) {
+            storeContent(asset, stream, stored == null ? asset.getUpdatedAt() : Instant.now());
+        }
+        return saved;
+    }
+
+    private boolean hasContent(Document stored, InputStreamSource content) {
+        try (InputStream current = openDocumentContent(stored);
+                InputStream expected = content.getInputStream()) {
+            return Arrays.equals(current.readAllBytes(), expected.readAllBytes());
+        } catch (IOException | RuntimeException e) {
+            log.warn("Stored content of asset {} is not readable, it is replaced", stored.getString("path"), e);
+            return false;
+        }
+    }
+
+    /** Deletes an asset and its content by the raw {@code _id}. */
+    @Transactional
+    public void deleteDocumentById(Object id) {
+        repository.findById(id.toString()).ifPresent(this::delete);
     }
 }

@@ -1,396 +1,172 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.types.WorldId;
-import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
-import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
+import de.mhus.nimbus.world.control.service.sync.SyncDirectory;
+import de.mhus.nimbus.world.control.service.sync.SyncDocuments;
+import de.mhus.nimbus.world.control.service.sync.SyncTally;
 import de.mhus.nimbus.world.shared.dto.ExternalResourceDTO;
-import de.mhus.nimbus.world.shared.layer.*;
+import de.mhus.nimbus.world.shared.layer.LayerChunkData;
+import de.mhus.nimbus.world.shared.layer.LayerType;
+import de.mhus.nimbus.world.shared.layer.WLayerService;
+import de.mhus.nimbus.world.shared.layer.WLayerTerrain;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
-import java.util.stream.Stream;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.bson.Document;
-import org.springframework.beans.factory.annotation.Qualifier;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
-/**
- * Import/export implementation for ground layers.
- * WLayer exported as YAML from MongoDB documents, WLayerTerrain as JSON chunks (StorageService).
- * Chunks are organized in subfolders (cx/100)_(cz/100).
- */
+/** Import/export of GROUND layers with their terrain chunks as JSON files. */
 @Service
-@RequiredArgsConstructor
-@Slf4j
-public class GroundLayerResourceSyncType implements ResourceSyncType {
+public class GroundLayerResourceSyncType extends LayerSyncType {
 
-    private final WLayerService layerService;
-    private final DocumentTransformer documentTransformer;
+    static final String DIRECTORY = "ground";
+
+    private static final String CHUNK_SUFFIX = ".json";
+    private static final Pattern CHUNK_KEY = Pattern.compile("(-?\\d+):(-?\\d+)");
+    /** Chunks per axis in one subdirectory. */
+    private static final int CHUNKS_PER_DIRECTORY = 100;
+
     private final ObjectMapper objectMapper;
 
-    @Qualifier("syncYamlMapper")
-    private final YAMLMapper yamlMapper;
-
-    @Override
-    public String name() {
-        return "ground";
+    public GroundLayerResourceSyncType(WLayerService layerService, SyncDocuments documents, ObjectMapper objectMapper) {
+        super("ground", DIRECTORY, LayerType.GROUND, layerService, documents);
+        this.objectMapper = objectMapper;
     }
 
     @Override
-    public ResourceSyncType.ExportResult export(Path dataPath, WorldId worldId, boolean force, boolean removeOvertaken)
-            throws IOException {
-        Path groundDir = dataPath.resolve("ground");
-        Files.createDirectories(groundDir);
-
-        // Get GROUND layer documents through the owner service
-        List<Document> layerDocs = layerService.exportLayerDocuments(worldId.getId(), LayerType.GROUND);
-
-        Set<String> dbLayerNames = new HashSet<>();
-        int exported = 0;
-
-        for (Document layerDoc : layerDocs) {
+    void exportContent(String worldId, String layerDataId, SyncDirectory directory, SyncTally tally) {
+        exportSchemaInfo(worldId, layerDataId, directory, tally);
+        for (WLayerTerrain terrain : layerService.findTerrainsByWorldIdAndLayerDataId(worldId, layerDataId)) {
             try {
-                String layerName = layerDoc.getString("title");
-                String layerDataId = layerDoc.getString("layerDataId");
-                if (layerName == null || layerDataId == null) {
-                    log.warn("Layer without title or layerDataId, skipping");
-                    continue;
+                if (terrain.getStorageId() == null) {
+                    throw new IOException("Chunk without storage");
                 }
-
-                dbLayerNames.add(layerName);
-                Path layerDir = groundDir.resolve(layerName);
-                Files.createDirectories(layerDir);
-
-                // Export layer as _info.yaml (MongoDB Document)
-                Path infoFile = layerDir.resolve("_info.yaml");
-                yamlMapper.writeValue(infoFile.toFile(), layerDoc);
-                exported++;
-
-                // Export schema info from first chunk's StorageData
-                Path schemaFile = layerDir.resolve("_schema.yaml");
-                exportSchemaInfo(worldId.getId(), layerDataId, schemaFile);
-
-                // Export terrain chunks (raw JSON through the owner service)
-                List<WLayerTerrain> terrains =
-                        layerService.findTerrainsByWorldIdAndLayerDataId(worldId.getId(), layerDataId);
-                for (WLayerTerrain terrain : terrains) {
-                    try {
-                        String[] parts = terrain.getChunkKey().split(":");
-                        if (parts.length != 2) {
-                            log.warn("Invalid chunkKey format: {}", terrain.getChunkKey());
-                            continue;
-                        }
-                        int cx = Integer.parseInt(parts[0]);
-                        int cz = Integer.parseInt(parts[1]);
-
-                        // Calculate subfolder (cx/100)_(cz/100)
-                        int folderX = cx / 100;
-                        int folderZ = cz / 100;
-                        String subfolderName = folderX + "_" + folderZ;
-                        Path subfolder = layerDir.resolve(subfolderName);
-                        Files.createDirectories(subfolder);
-
-                        Path chunkFile = subfolder.resolve("chunk_" + cx + "_" + cz + ".json");
-
-                        // Load chunk data through the owner as JSON (decompressed if needed)
-                        if (terrain.getStorageId() == null) {
-                            log.warn("Terrain chunk has no storageId: {}", terrain.getChunkKey());
-                            continue;
-                        }
-
-                        String json = layerService.loadTerrainChunkRawJson(terrain);
-
-                        // Format JSON for better git diff (newlines, no spaces)
-                        String formattedJson = formatJsonForGit(json);
-
-                        // Write formatted JSON to file
-                        Files.writeString(chunkFile, formattedJson);
-                        exported++;
-
-                    } catch (Exception e) {
-                        log.warn("Failed to export terrain chunk: " + terrain.getChunkKey(), e);
-                    }
-                }
-
-                log.debug("Exported ground layer: {} with {} chunks", layerName, terrains.size());
-
+                Files.writeString(
+                        directory.claim(fileNames(terrain.getChunkKey()), CHUNK_SUFFIX),
+                        formatJsonForGit(layerService.loadTerrainChunkRawJson(terrain)));
+                tally.written();
             } catch (Exception e) {
-                log.warn("Failed to export ground layer document", e);
+                tally.failed(
+                        "chunk " + terrain.getChunkKey() + " of "
+                                + directory.root().getFileName(),
+                        e);
             }
         }
+    }
 
-        // Remove layer folders not in DB if requested
-        int deleted = 0;
-        if (removeOvertaken && Files.exists(groundDir)) {
-            try (Stream<Path> dirs = Files.list(groundDir)) {
-                for (Path dir : dirs.filter(Files::isDirectory).toList()) {
-                    String dirName = dir.getFileName().toString();
-                    if (!dbLayerNames.contains(dirName)) {
-                        deleteRecursively(dir);
-                        log.info("Deleted layer folder not in database: {}", dirName);
-                        deleted++;
-                    }
-                }
-            }
+    private static List<String> fileNames(String chunkKey) {
+        Matcher matcher = CHUNK_KEY.matcher(chunkKey);
+        if (!matcher.matches()) {
+            throw new IllegalArgumentException("Invalid chunk key " + chunkKey);
         }
+        int cx = Integer.parseInt(matcher.group(1));
+        int cz = Integer.parseInt(matcher.group(2));
+        return List.of(cx / CHUNKS_PER_DIRECTORY + "_" + cz / CHUNKS_PER_DIRECTORY, "chunk_" + cx + "_" + cz);
+    }
 
-        return ResourceSyncType.ExportResult.of(exported, deleted);
+    /** Writes the schema of the stored chunks as information for the reader of the files. */
+    private void exportSchemaInfo(String worldId, String layerDataId, SyncDirectory directory, SyncTally tally) {
+        try {
+            var schema = layerService.readFirstTerrainChunkSchema(worldId, layerDataId);
+            if (schema.isPresent()) {
+                documents.write(
+                        directory.claim(List.of("_schema"), SyncDocuments.SUFFIX),
+                        Map.of(
+                                "schema", String.valueOf(schema.get().schema()),
+                                "schemaVersion", String.valueOf(schema.get().schemaVersion())));
+            }
+        } catch (Exception e) {
+            tally.failed("schema of " + directory.root().getFileName(), e);
+        }
     }
 
     @Override
-    public ResourceSyncType.ImportResult importData(
-            Path dataPath, WorldId worldId, ExternalResourceDTO definition, boolean force, boolean removeOvertaken)
+    List<Path> contentFiles(SyncDirectory directory) throws IOException {
+        return directory.files(CHUNK_SUFFIX);
+    }
+
+    @Override
+    ImportedContent importContent(ImportedLayer layer, ExternalResourceDTO definition, boolean force, SyncTally tally)
             throws IOException {
-        Path groundDir = dataPath.resolve("ground");
-        if (!Files.exists(groundDir)) {
-            log.info("No ground directory found");
-            return ResourceSyncType.ImportResult.of(0, 0);
-        }
-
-        Set<String> filesystemLayerNames = new HashSet<>();
-        Map<String, Set<String>> filesystemChunks = new HashMap<>();
-        int imported = 0;
-
-        try (Stream<Path> layerDirs = Files.list(groundDir)) {
-            for (Path layerDir : layerDirs.filter(Files::isDirectory).toList()) {
-                String layerName = layerDir.getFileName().toString();
-                filesystemLayerNames.add(layerName);
-                Set<String> chunkKeys = new HashSet<>();
-                filesystemChunks.put(layerName, chunkKeys);
-
-                Path infoFile = layerDir.resolve("_info.yaml");
-                if (!Files.exists(infoFile)) {
-                    log.warn("No _info.yaml found in: {}", layerDir);
-                    continue;
+        Set<String> chunkKeys = new HashSet<>();
+        for (Path file : layer.directory().files(CHUNK_SUFFIX)) {
+            try {
+                String json = Files.readString(file);
+                var coordinates = objectMapper.readTree(json);
+                if (!coordinates.path("cx").isIntegralNumber()
+                        || !coordinates.path("cz").isIntegralNumber()) {
+                    throw new IOException("Chunk without cx and cz");
                 }
-
-                try {
-                    // Import layer from _info.yaml (MongoDB Document)
-                    Document layerDoc = yamlMapper.readValue(infoFile.toFile(), Document.class);
-
-                    String json = objectMapper.writeValueAsString(layerDoc);
-                    Document importLayerDoc = Document.parse(json);
-
-                    // Transform document (worldId replacement + prefix mapping)
-                    importLayerDoc = documentTransformer.transformForImport(importLayerDoc, definition);
-                    documentTransformer.ensureEpoches(importLayerDoc);
-
-                    // Find existing layer by unique constraint (worldId + title)
-                    String targetWorldId = importLayerDoc.getString("worldId");
-                    String targetName = importLayerDoc.getString("title");
-
-                    Document existingLayer = layerService
-                            .findLayerDocumentByWorldIdAndName(targetWorldId, targetName)
-                            .orElse(null);
-
-                    // Check if should import
-                    if (!force && existingLayer != null) {
-                        Object fileUpdatedAt = importLayerDoc.get("updatedAt");
-                        Object dbUpdatedAt = existingLayer.get("updatedAt");
-                        if (fileUpdatedAt != null && dbUpdatedAt != null) {
-                            if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
-                                log.debug("Skipping layer {} (DB is newer)", layerName);
-                                continue;
-                            }
-                        }
-                    }
-
-                    // Upsert the layer through the owner (reconciles _id by worldId + title)
-                    layerService.upsertLayerDocument(importLayerDoc);
-                    imported++;
-
-                    // Get layerDataId for chunk import
-                    String layerDataId = importLayerDoc.getString("layerDataId");
-
-                    // Import chunks recursively
-                    try (Stream<Path> paths = Files.walk(layerDir)) {
-                        List<Path> chunkFiles = paths.filter(p -> p.toString().endsWith(".json"))
-                                .toList();
-
-                        for (Path chunkFile : chunkFiles) {
-                            try {
-                                // Read JSON directly
-                                String chunkJson = Files.readString(chunkFile);
-
-                                // Parse to get chunk coordinates
-                                Document chunkDoc = Document.parse(chunkJson);
-                                Integer cx = chunkDoc.getInteger("cx");
-                                Integer cz = chunkDoc.getInteger("cz");
-
-                                if (cx == null || cz == null) {
-                                    log.warn("Chunk file missing cx/cz coordinates: {}", chunkFile);
-                                    continue;
-                                }
-
-                                String chunkKey = cx + ":" + cz;
-                                chunkKeys.add(chunkKey);
-
-                                // Parse to LayerChunkData
-                                LayerChunkData chunkData = objectMapper.readValue(chunkJson, LayerChunkData.class);
-
-                                layerService.saveTerrainChunk(worldId.getId(), layerDataId, chunkKey, chunkData);
-
-                                imported++;
-
-                            } catch (Exception e) {
-                                log.warn("Failed to import chunk from file: " + chunkFile, e);
-                            }
-                        }
-                    }
-
-                    log.debug("Imported ground layer: {}", layerName);
-
-                } catch (Exception e) {
-                    log.warn("Failed to import ground layer from: " + layerDir, e);
+                String chunkKey = coordinates.path("cx").intValue() + ":"
+                        + coordinates.path("cz").intValue();
+                if (!chunkKeys.add(chunkKey)) {
+                    throw new IOException("There is another file for chunk " + chunkKey);
                 }
+                layerService.saveTerrainChunk(
+                        layer.worldId(),
+                        layer.layerDataId(),
+                        chunkKey,
+                        objectMapper.treeToValue(coordinates, LayerChunkData.class));
+                tally.written();
+            } catch (Exception e) {
+                tally.failed(layer.directory().root().getParent().relativize(file), e);
             }
         }
-
-        // Remove overtaken if requested
-        int deleted = 0;
-        if (removeOvertaken) {
-            List<WLayer> dbLayers = layerService.findLayersByWorld(worldId.getId()).stream()
-                    .filter(l -> l.getLayerType() == LayerType.GROUND)
-                    .toList();
-
-            for (WLayer layer : dbLayers) {
-                if (!filesystemLayerNames.contains(layer.getName())) {
-                    layerService.deleteLayer(worldId.getId(), layer.getName());
-                    log.info("Deleted ground layer not in filesystem: {}", layer.getName());
-                    deleted++;
-                } else if (filesystemChunks.containsKey(layer.getName())) {
-                    // Remove chunks
-                    Set<String> fsChunks = filesystemChunks.get(layer.getName());
-                    List<WLayerTerrain> dbChunks = layerService.findTerrainsByWorldIdAndLayerDataId(
-                            layer.getWorldId(), layer.getLayerDataId());
-
-                    for (WLayerTerrain chunk : dbChunks) {
-                        if (!fsChunks.contains(chunk.getChunkKey())) {
-                            layerService.deleteTerrain(chunk);
-                            log.info("Deleted chunk not in filesystem: {}/{}", layer.getName(), chunk.getChunkKey());
-                            deleted++;
-                        }
-                    }
-                }
-            }
-        }
-
-        return ResourceSyncType.ImportResult.of(imported, deleted);
+        return new ImportedChunks(layer, chunkKeys);
     }
 
-    /**
-     * Export schema information from StorageData to _schema.yaml.
-     * Reads schema and version from first chunk's StorageData.
-     */
-    private void exportSchemaInfo(String worldId, String layerDataId, Path schemaFile) {
-        try {
-            // Read schema info of the first terrain chunk through the owner service
-            Optional<WLayerService.TerrainChunkSchema> schemaOpt =
-                    layerService.readFirstTerrainChunkSchema(worldId, layerDataId);
-            if (schemaOpt.isEmpty()) {
-                log.debug("No terrain schema info available for layer, skipping schema export");
-                return;
+    private final class ImportedChunks implements ImportedContent {
+
+        private final ImportedLayer layer;
+        private final Set<String> chunkKeys;
+
+        private ImportedChunks(ImportedLayer layer, Set<String> chunkKeys) {
+            this.layer = layer;
+            this.chunkKeys = chunkKeys;
+        }
+
+        @Override
+        public void removeOthers(SyncTally tally) {
+            for (String chunkKey : layerService.findTerrainChunkKeys(layer.worldId(), layer.layerDataId())) {
+                if (!chunkKeys.contains(chunkKey)) {
+                    layerService.deleteTerrainChunk(layer.worldId(), layer.layerDataId(), chunkKey);
+                    tally.deleted("chunk " + chunkKey + " of "
+                            + layer.directory().root().getFileName());
+                }
             }
+        }
 
-            WLayerService.TerrainChunkSchema schema = schemaOpt.get();
-
-            // Create schema document
-            Map<String, String> schemaInfo = new HashMap<>();
-            schemaInfo.put("schema", schema.schema());
-            schemaInfo.put("schemaVersion", schema.schemaVersion());
-
-            // Write to _schema.yaml
-            yamlMapper.writeValue(schemaFile.toFile(), schemaInfo);
-            log.debug("Exported schema info: schema={} version={}", schema.schema(), schema.schemaVersion());
-
-        } catch (Exception e) {
-            log.warn("Failed to export schema info", e);
+        @Override
+        public void finish(SyncTally tally) {
+            // The chunks are marked as dirty one by one
         }
     }
 
     /**
-     * Format JSON for better git diff.
-     * Adds newlines after {, }, [, ], and , but no indentation/spaces.
-     * Preserves content within string values (between quotes).
-     *
-     * Example:
-     * Input:  {"cx":5,"cz":-3,"blocks":[{"block":{"position":{"x":160.0}}}]}
-     * Output: {
-     *         "cx":5,
-     *         "cz":-3,
-     *         "blocks":[
-     *         {
-     *         "block":{
-     *         "position":{
-     *         "x":160.0
-     *         }
-     *         }
-     *         }
-     *         ]
-     *         }
+     * Format JSON for better git diff: a new line after each bracket and comma outside of texts, no indentation.
      */
-    private String formatJsonForGit(String json) {
-        StringBuilder formatted = new StringBuilder();
+    private static String formatJsonForGit(String json) {
+        StringBuilder formatted = new StringBuilder(json.length() * 2);
         boolean inString = false;
-        boolean escapeNext = false;
-
+        boolean escaped = false;
         for (int i = 0; i < json.length(); i++) {
             char c = json.charAt(i);
-
-            // Handle escape sequences
-            if (escapeNext) {
-                formatted.append(c);
-                escapeNext = false;
-                continue;
-            }
-
-            if (c == '\\') {
-                formatted.append(c);
-                escapeNext = true;
-                continue;
-            }
-
-            // Track if we're inside a string value
-            if (c == '"') {
-                inString = !inString;
-                formatted.append(c);
-                continue;
-            }
-
-            // If inside string, just append
-            if (inString) {
-                formatted.append(c);
-                continue;
-            }
-
-            // Outside of strings: add newlines after special chars
             formatted.append(c);
-
-            if (c == '{' || c == '[' || c == ',') {
-                formatted.append('\n');
-            } else if (c == '}' || c == ']') {
+            if (escaped) {
+                escaped = false;
+            } else if (c == '\\') {
+                escaped = true;
+            } else if (c == '"') {
+                inString = !inString;
+            } else if (!inString && "{}[],".indexOf(c) >= 0) {
                 formatted.append('\n');
             }
         }
-
         return formatted.toString();
-    }
-
-    /**
-     * Delete directory recursively.
-     */
-    private void deleteRecursively(Path path) throws IOException {
-        if (Files.isDirectory(path)) {
-            try (Stream<Path> entries = Files.list(path)) {
-                for (Path entry : entries.toList()) {
-                    deleteRecursively(entry);
-                }
-            }
-        }
-        Files.delete(path);
     }
 }

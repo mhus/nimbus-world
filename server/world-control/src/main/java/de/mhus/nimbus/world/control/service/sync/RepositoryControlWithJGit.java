@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jgit.api.Git;
+import org.eclipse.jgit.api.RebaseCommand;
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
 import org.eclipse.jgit.lib.Constants;
@@ -80,8 +81,16 @@ public class RepositoryControlWithJGit implements RepositoryControl {
         log.info("Pulling from remote: {}", localPath);
 
         try (Git git = openRepository(localPath)) {
-            // First: reset hard to clean state
+            // A rebase which was interrupted or left behind by a conflict leaves no branch checked out
+            abortRebase(git);
+
+            // Reset hard to clean state
             resetHard(localPath);
+
+            if (git.remoteList().call().isEmpty()) {
+                log.info("No remote configured, nothing to pull from: {}", localPath);
+                return;
+            }
 
             // Then: pull with rebase
             var pullCommand = git.pull().setRebase(true);
@@ -92,13 +101,22 @@ public class RepositoryControlWithJGit implements RepositoryControl {
 
             var result = pullCommand.call();
 
-            if (result.isSuccessful()) {
-                log.info("Pull successful: {}", localPath);
-            } else {
-                log.warn("Pull completed with issues: {}", result);
+            if (!result.isSuccessful()) {
+                abortRebase(git);
+                throw new IOException(
+                        "Failed to pull, the local and the remote changes do not fit together: " + result);
             }
+            log.info("Pull successful: {}", localPath);
         } catch (GitAPIException e) {
             throw new IOException("Failed to pull: " + e.getMessage(), e);
+        }
+    }
+
+    /** Returns to the branch and its commits before the rebase. */
+    private void abortRebase(Git git) throws GitAPIException {
+        if (git.getRepository().getRepositoryState().isRebasing()) {
+            log.warn("Aborting rebase: {}", git.getRepository().getDirectory());
+            git.rebase().setOperation(RebaseCommand.Operation.ABORT).call();
         }
     }
 

@@ -4,6 +4,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.dto.ExternalResourceDTO;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -40,6 +41,8 @@ public class ResourceSyncService {
             "hexgrid",
             "document",
             "flat");
+
+    private static final int MAX_SHOWN_FAILURES = 10;
 
     private final List<ResourceSyncType> syncTypes;
     private final GitHelper gitHelper;
@@ -91,13 +94,9 @@ public class ResourceSyncService {
                 }
             }
 
-            manifestService.requireExportable(dataPath, definition, force, removeOvertaken);
+            boolean sameVersion = manifestService.requireExportable(dataPath, definition, force, removeOvertaken);
 
-            // Resolve types (empty list = all types)
-            List<String> types =
-                    definition.getTypes() == null || definition.getTypes().isEmpty()
-                            ? ALL_TYPES
-                            : definition.getTypes();
+            List<ResourceSyncType> types = resolveTypes(definition);
 
             // Export each type
             int totalExported = 0;
@@ -105,13 +104,10 @@ public class ResourceSyncService {
             Map<String, Integer> exportedByType = new HashMap<>();
             Map<String, Integer> deletedByType = new HashMap<>();
 
-            for (String typeName : types) {
-                ResourceSyncType syncType = findSyncType(typeName);
-                if (syncType == null) {
-                    log.warn("No sync type found for: {}", typeName);
-                    continue;
-                }
+            List<String> failures = new ArrayList<>();
 
+            for (ResourceSyncType syncType : types) {
+                String typeName = syncType.name();
                 try {
                     log.info("Exporting type: {}", typeName);
                     ResourceSyncType.ExportResult typeResult =
@@ -120,6 +116,7 @@ public class ResourceSyncService {
                     deletedByType.put(typeName, typeResult.deleted());
                     totalExported += typeResult.exported();
                     totalDeleted += typeResult.deleted();
+                    failures.addAll(typeResult.failures());
                     log.info(
                             "Exported {} {} entities, deleted {} files",
                             typeResult.exported(),
@@ -131,6 +128,11 @@ public class ResourceSyncService {
                 }
             }
 
+            if (!failures.isEmpty() && !sameVersion) {
+                // The directory keeps its version and must not be used until a complete export succeeded
+                return ExportResult.incomplete(
+                        totalExported, totalDeleted, exportedByType, deletedByType, describe(failures));
+            }
             manifestService.write(dataPath);
 
             // Git commit and push if enabled
@@ -141,9 +143,14 @@ public class ResourceSyncService {
                     gitHelper.commitAndPush(definition, message);
                 } catch (Exception e) {
                     log.error("Git commit/push failed: {}", dataPath, e);
-                    return ExportResult.notPushed(
-                            totalExported, totalDeleted, exportedByType, deletedByType, e.getMessage());
+                    String reason = failures.isEmpty() ? e.getMessage() : e.getMessage() + "; " + describe(failures);
+                    return ExportResult.notPushed(totalExported, totalDeleted, exportedByType, deletedByType, reason);
                 }
+            }
+
+            if (!failures.isEmpty()) {
+                return ExportResult.incomplete(
+                        totalExported, totalDeleted, exportedByType, deletedByType, describe(failures));
             }
 
             log.info("Export completed successfully: {} exported, {} deleted", totalExported, totalDeleted);
@@ -179,31 +186,15 @@ public class ResourceSyncService {
             // callers store it again, and it has to stay valid when the base directory moves.
             Path dataPath = pathValidator.confine(definition.getLocalPath());
 
-            // Initialize or clone repository if needed
+            // Without the current files of the repository the import would bring back old data
             if (definition.isAutoGit()) {
-                try {
-                    gitHelper.initOrClone(definition);
-                } catch (Exception e) {
-                    log.warn("Git init/clone failed: {}", e.getMessage());
-                }
-            }
-
-            // Git pull if enabled
-            if (definition.isAutoGit()) {
-                try {
-                    gitHelper.pull(definition);
-                } catch (Exception e) {
-                    log.warn("Git pull failed, continuing with import: {}", e.getMessage());
-                }
+                gitHelper.initOrClone(definition);
+                gitHelper.pull(definition);
             }
 
             manifestService.requireImportable(dataPath);
 
-            // Resolve types (empty list = all types)
-            List<String> types =
-                    definition.getTypes() == null || definition.getTypes().isEmpty()
-                            ? ALL_TYPES
-                            : definition.getTypes();
+            List<ResourceSyncType> types = resolveTypes(definition);
 
             // Import each type
             int totalImported = 0;
@@ -211,13 +202,10 @@ public class ResourceSyncService {
             Map<String, Integer> importedByType = new HashMap<>();
             Map<String, Integer> deletedByType = new HashMap<>();
 
-            for (String typeName : types) {
-                ResourceSyncType syncType = findSyncType(typeName);
-                if (syncType == null) {
-                    log.warn("No sync type found for: {}", typeName);
-                    continue;
-                }
+            List<String> failures = new ArrayList<>();
 
+            for (ResourceSyncType syncType : types) {
+                String typeName = syncType.name();
                 try {
                     log.info("Importing type: {}", typeName);
                     ResourceSyncType.ImportResult typeResult =
@@ -226,6 +214,7 @@ public class ResourceSyncService {
                     deletedByType.put(typeName, typeResult.deleted());
                     totalImported += typeResult.imported();
                     totalDeleted += typeResult.deleted();
+                    failures.addAll(typeResult.failures());
                     log.info(
                             "Imported {} {} entities, deleted {} entities",
                             typeResult.imported(),
@@ -238,6 +227,11 @@ public class ResourceSyncService {
                 }
             }
 
+            if (!failures.isEmpty()) {
+                return ImportResult.incomplete(
+                        totalImported, totalDeleted, importedByType, deletedByType, describe(failures));
+            }
+
             log.info("Import completed successfully: {} imported, {} deleted", totalImported, totalDeleted);
             return ImportResult.success(totalImported, totalDeleted, importedByType, deletedByType);
 
@@ -248,13 +242,25 @@ public class ResourceSyncService {
     }
 
     /**
-     * Find sync type implementation by title.
+     * The sync types of a definition, all if it has none.
+     *
+     * @throws IllegalArgumentException if a type is not known
      */
-    private ResourceSyncType findSyncType(String name) {
-        return syncTypes.stream()
-                .filter(type -> type.name().equals(name))
-                .findFirst()
-                .orElse(null);
+    private List<ResourceSyncType> resolveTypes(ExternalResourceDTO definition) {
+        List<String> names =
+                definition.getTypes() == null || definition.getTypes().isEmpty() ? ALL_TYPES : definition.getTypes();
+        return names.stream()
+                .map(name -> syncTypes.stream()
+                        .filter(type -> type.name().equals(name))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalArgumentException("Unknown type: " + name)))
+                .toList();
+    }
+
+    private static String describe(List<String> failures) {
+        String text = failures.size() + " failed, nothing was removed for their types: "
+                + String.join("; ", failures.subList(0, Math.min(failures.size(), MAX_SHOWN_FAILURES)));
+        return failures.size() > MAX_SHOWN_FAILURES ? text + "; ..." : text;
     }
 
     /**
@@ -296,6 +302,23 @@ public class ResourceSyncService {
                     Instant.now());
         }
 
+        /** Some documents are not exported. */
+        public static ExportResult incomplete(
+                int entityCount,
+                int deletedCount,
+                Map<String, Integer> exportedByType,
+                Map<String, Integer> deletedByType,
+                String reason) {
+            return new ExportResult(
+                    false,
+                    entityCount,
+                    deletedCount,
+                    exportedByType,
+                    deletedByType,
+                    String.format("%d entities exported, but %s", entityCount, reason),
+                    Instant.now());
+        }
+
         public static ExportResult failure(String errorMessage) {
             return new ExportResult(false, 0, 0, Map.of(), Map.of(), errorMessage, Instant.now());
         }
@@ -315,6 +338,23 @@ public class ResourceSyncService {
         public static ImportResult success(
                 int imported, int deleted, Map<String, Integer> importedByType, Map<String, Integer> deletedByType) {
             return new ImportResult(true, imported, deleted, importedByType, deletedByType, null, Instant.now());
+        }
+
+        /** Some files are not imported. */
+        public static ImportResult incomplete(
+                int imported,
+                int deleted,
+                Map<String, Integer> importedByType,
+                Map<String, Integer> deletedByType,
+                String reason) {
+            return new ImportResult(
+                    false,
+                    imported,
+                    deleted,
+                    importedByType,
+                    deletedByType,
+                    String.format("%d entities imported, but %s", imported, reason),
+                    Instant.now());
         }
 
         public static ImportResult failure(String errorMessage) {

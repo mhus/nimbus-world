@@ -1,6 +1,8 @@
 package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class WAnythingService {
+public class WAnythingService implements SyncDocumentStore {
 
     private final WAnythingRepository repository;
     private final MongoTemplate mongoTemplate;
@@ -318,58 +320,28 @@ public class WAnythingService {
     }
 
     // ==================== SYNC DOCUMENT FACADE ====================
-    // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
-    // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _class fields stay untouched and schema
-    // migration is applied externally on the raw JSON. worldId is matched
-    // exactly as stored (no base-world normalization).
 
-    /**
-     * Export all WAnything documents of a world as raw MongoDB Documents.
-     */
+    @Override
     @Transactional(readOnly = true)
     public List<Document> exportDocuments(String worldId) {
-        String collectionName = mongoTemplate.getCollectionName(WAnything.class);
-        return mongoTemplate.find(new Query(Criteria.where("worldId").is(worldId)), Document.class, collectionName);
+        return SyncDocumentHelper.export(mongoTemplate, WAnything.class, worldId);
     }
 
-    /**
-     * Find a single WAnything document by its sync identity.
-     * The sync keys WAnything on the stored {@code title} field, so the natural
-     * key value is matched against {@code title} to preserve existing behavior.
-     */
+    @Override
     @Transactional(readOnly = true)
-    public Optional<Document> findDocumentByWorldIdAndCollectionAndName(
-            String worldId, String collection, String name) {
-        String collectionName = mongoTemplate.getCollectionName(WAnything.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(worldId)
-                .and("collection")
-                .is(collection)
-                .and("title")
-                .is(name));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
+    public Optional<Document> findStoredDocument(Document doc) {
+        return SyncDocumentHelper.find(mongoTemplate, WAnything.class, doc, "worldId", "collection", "name");
     }
 
-    /**
-     * Upsert a raw WAnything document, reconciling the {@code _id} by the sync
-     * unique key (worldId + collection + title): reuse the existing document's
-     * {@code _id} when present, otherwise let MongoDB assign a new one.
-     */
+    @Override
     @Transactional
     public Document upsertDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WAnything.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("collection")
-                .is(doc.getString("collection"))
-                .and("title")
-                .is(doc.getString("title")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
+        return SyncDocumentHelper.upsert(mongoTemplate, WAnything.class, doc, "worldId", "collection", "name");
+    }
+
+    @Override
+    @Transactional
+    public void deleteDocumentById(Object id) {
+        SyncDocumentHelper.deleteById(mongoTemplate, WAnything.class, id);
     }
 }

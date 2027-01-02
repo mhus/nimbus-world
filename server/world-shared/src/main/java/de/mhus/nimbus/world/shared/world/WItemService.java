@@ -2,6 +2,8 @@ package de.mhus.nimbus.world.shared.world;
 
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
@@ -15,7 +17,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.logging.log4j.util.Strings;
 import org.bson.Document;
 import org.springframework.data.mongodb.core.MongoTemplate;
-import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -29,7 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @RequiredArgsConstructor
 @Slf4j
-public class WItemService {
+public class WItemService implements SyncDocumentStore {
 
     private final WItemRepository repository;
     private final MongoTemplate mongoTemplate;
@@ -455,52 +456,28 @@ public class WItemService {
     }
 
     // ==================== SYNC DOCUMENT FACADE ====================
-    // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
-    // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _class fields stay untouched and schema
-    // migration is applied externally on the raw JSON. worldId is matched
-    // exactly as stored.
 
-    /**
-     * Export all item documents of a world as raw MongoDB Documents.
-     */
+    @Override
     @Transactional(readOnly = true)
     public List<Document> exportDocuments(String worldId) {
-        String collectionName = mongoTemplate.getCollectionName(WItem.class);
-        return mongoTemplate.find(new Query(Criteria.where("worldId").is(worldId)), Document.class, collectionName);
+        return SyncDocumentHelper.export(mongoTemplate, WItem.class, worldId);
     }
 
-    /**
-     * Find a single item document by worldId + name (unique key).
-     * BUG FIX: the previous sync type queried the non-existent {@code itemId}
-     * field with the name value; the natural key is {@code name}.
-     */
+    @Override
     @Transactional(readOnly = true)
-    public Optional<Document> findDocumentByWorldIdAndName(String worldId, String name) {
-        String collectionName = mongoTemplate.getCollectionName(WItem.class);
-        Query query =
-                new Query(Criteria.where("worldId").is(worldId).and("name").is(name));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
+    public Optional<Document> findStoredDocument(Document doc) {
+        return SyncDocumentHelper.find(mongoTemplate, WItem.class, doc, "worldId", "name");
     }
 
-    /**
-     * Upsert a raw item document, reconciling the {@code _id} by the unique key
-     * (worldId + name): reuse the existing document's {@code _id} when present,
-     * otherwise let MongoDB assign a new one.
-     * BUG FIX: reconciles on {@code name}, the actual natural key.
-     */
+    @Override
     @Transactional
     public Document upsertDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WItem.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("name")
-                .is(doc.getString("name")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
+        return SyncDocumentHelper.upsert(mongoTemplate, WItem.class, doc, "worldId", "name");
+    }
+
+    @Override
+    @Transactional
+    public void deleteDocumentById(Object id) {
+        SyncDocumentHelper.deleteById(mongoTemplate, WItem.class, id);
     }
 }

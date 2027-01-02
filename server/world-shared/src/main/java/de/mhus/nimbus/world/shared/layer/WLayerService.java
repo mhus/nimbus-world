@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.shared.storage.StorageService;
 import de.mhus.nimbus.shared.types.SchemaVersion;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
 import de.mhus.nimbus.world.shared.world.EpochArrayHelper;
 import de.mhus.nimbus.world.shared.world.EpochProcessResult;
@@ -2795,35 +2796,33 @@ public class WLayerService implements StorageProvider {
         return mongoTemplate.find(query, Document.class, collectionName);
     }
 
-    /**
-     * Find a single layer document by worldId + title (the sync layer identity).
-     */
+    /** The stored layer document with the same world and name. */
     @Transactional(readOnly = true)
-    public Optional<Document> findLayerDocumentByWorldIdAndName(String worldId, String title) {
-        String collectionName = mongoTemplate.getCollectionName(WLayer.class);
-        Query query =
-                new Query(Criteria.where("worldId").is(worldId).and("title").is(title));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
+    public Optional<Document> findStoredLayerDocument(Document doc) {
+        return SyncDocumentHelper.find(mongoTemplate, WLayer.class, doc, "worldId", "name");
     }
 
     /**
-     * Upsert a raw layer document, reconciling the {@code _id} by the sync
-     * unique key (worldId + title): reuse the existing document's {@code _id}
-     * when present, otherwise let MongoDB assign a new one.
+     * The layerDataId for a layer document of a file. A stored layer keeps its own, so that its terrain and models
+     * stay connected. A new one takes over the id of the file unless another layer, e.g. the one it was exported
+     * from, already uses it.
      */
+    @Transactional(readOnly = true)
+    public String resolveLayerDataId(Document doc) {
+        Optional<String> stored = findStoredLayerDocument(doc).map(layer -> layer.getString("layerDataId"));
+        if (stored.isPresent()) {
+            return stored.get();
+        }
+        String layerDataId = doc.getString("layerDataId");
+        boolean free = Strings.isNotBlank(layerDataId)
+                && !mongoTemplate.exists(new Query(Criteria.where("layerDataId").is(layerDataId)), WLayer.class);
+        return free ? layerDataId : UUID.randomUUID().toString();
+    }
+
+    /** Saves the layer document in place of the one with the same world and name or as a new one. */
     @Transactional
     public Document upsertLayerDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WLayer.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("title")
-                .is(doc.getString("title")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
+        return SyncDocumentHelper.upsert(mongoTemplate, WLayer.class, doc, "worldId", "name");
     }
 
     /**
@@ -2884,76 +2883,34 @@ public class WLayerService implements StorageProvider {
     }
 
     /**
-     * Delete a single terrain chunk entity (document only, matching the
-     * previous sync removeOvertaken behavior which did not touch storage).
-     */
-    @Transactional
-    public void deleteTerrain(WLayerTerrain terrain) {
-        terrainRepository.delete(terrain);
-    }
-
-    /**
-     * Export all model documents of a layer (by layerDataId) as raw Documents.
+     * The document of a model for the export. Models are large, they have to be loaded one by one, see
+     * {@link #listModelSummaries}.
      */
     @Transactional(readOnly = true)
-    public List<Document> exportModelDocumentsByLayerDataId(String layerDataId) {
-        String collectionName = mongoTemplate.getCollectionName(WLayerModel.class);
-        Query query = new Query(Criteria.where("layerDataId").is(layerDataId));
-        return mongoTemplate.find(query, Document.class, collectionName);
+    public Optional<Document> findModelDocument(String modelId) {
+        return Optional.ofNullable(mongoTemplate.findById(
+                new org.bson.types.ObjectId(modelId),
+                Document.class,
+                mongoTemplate.getCollectionName(WLayerModel.class)));
     }
 
-    /**
-     * Find a single model document by worldId + layerDataId + title (the sync
-     * model identity).
-     */
+    /** The stored model document with the same layer and name. */
     @Transactional(readOnly = true)
-    public Optional<Document> findModelDocumentByWorldIdAndLayerDataIdAndName(
-            String worldId, String layerDataId, String name) {
-        String collectionName = mongoTemplate.getCollectionName(WLayerModel.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(worldId)
-                .and("layerDataId")
-                .is(layerDataId)
-                .and("title")
-                .is(name));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
+    public Optional<Document> findStoredModelDocument(Document doc) {
+        return SyncDocumentHelper.find(mongoTemplate, WLayerModel.class, doc, "layerDataId", "name");
     }
 
     /**
-     * Upsert a raw model document, reconciling the {@code _id} by the sync
-     * unique key (worldId + layerDataId + title): reuse the existing document's
-     * {@code _id} when present, otherwise let MongoDB assign a new one.
+     * Saves the model document in place of the one with the same layer and name or as a new one. The terrain of the
+     * layer is not changed, see {@link #recreateModelBasedLayer}.
      */
     @Transactional
     public Document upsertModelDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WLayerModel.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("layerDataId")
-                .is(doc.getString("layerDataId"))
-                .and("title")
-                .is(doc.getString("title")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
         // The terrain belongs to this database, not to the source of the document.
-        doc.remove("terrainChunks");
-        if (existing == null) {
-            doc.put("terrainChunks", new ArrayList<>());
-        } else if (existing.get("terrainChunks") != null) {
-            doc.put("terrainChunks", existing.get("terrainChunks"));
-        }
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
-    }
-
-    /**
-     * Delete a single model entity (matching the previous sync removeOvertaken
-     * behavior which deleted the model document directly).
-     */
-    @Transactional
-    public void deleteModel(WLayerModel model) {
-        modelRepository.delete(model);
+        Object terrainChunks = findStoredModelDocument(doc)
+                .map(stored -> stored.get("terrainChunks"))
+                .orElseGet(ArrayList::new);
+        doc.put("terrainChunks", terrainChunks);
+        return SyncDocumentHelper.upsert(mongoTemplate, WLayerModel.class, doc, "layerDataId", "name");
     }
 }

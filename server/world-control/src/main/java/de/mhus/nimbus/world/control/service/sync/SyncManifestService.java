@@ -42,21 +42,25 @@ public class SyncManifestService {
     /**
      * Fails if an export would mix versions. A directory of another version is only
      * accepted for a forced export of all types which also removes overtaken files.
+     *
+     * @return true if the directory is empty or of the version of the database
      */
-    public void requireExportable(Path dataPath, ExternalResourceDTO definition, boolean force, boolean removeOvertaken)
-            throws IOException {
+    public boolean requireExportable(
+            Path dataPath, ExternalResourceDTO definition, boolean force, boolean removeOvertaken) throws IOException {
         if (!hasContent(dataPath)) {
-            return;
+            return true;
         }
         boolean complete = force
                 && removeOvertaken
                 && (definition.getTypes() == null || definition.getTypes().isEmpty());
         String files = version(dataPath);
         String database = migrationService.databaseVersion();
-        if (!complete && !Strings.CS.equals(files, database)) {
+        boolean sameVersion = Strings.CS.equals(files, database);
+        if (!complete && !sameVersion) {
             throw new IllegalStateException("Directory has schema version " + files + " but the database has "
                     + database + ". Export all types with force and remove, or use an empty directory.");
         }
+        return sameVersion;
     }
 
     /** Records the database version in the directory. */

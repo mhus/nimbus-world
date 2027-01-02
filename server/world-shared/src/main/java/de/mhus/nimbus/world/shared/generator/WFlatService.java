@@ -1,5 +1,7 @@
 package de.mhus.nimbus.world.shared.generator;
 
+import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
+import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
 import de.mhus.nimbus.world.shared.world.DuplicateRepairHelper;
 import de.mhus.nimbus.world.shared.world.DuplicateRepairResult;
 import java.time.Instant;
@@ -21,7 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Slf4j
 @RequiredArgsConstructor
-public class WFlatService {
+public class WFlatService implements SyncDocumentStore {
 
     private static final String COLLECTION_NAME = "w_flats";
 
@@ -280,65 +282,29 @@ public class WFlatService {
     }
 
     // ==================== SYNC DOCUMENT FACADE ====================
-    // Raw org.bson.Document access for the SYNC cluster (world-control). Keeps
-    // data ownership with this service while preserving the raw-document
-    // behavior sync requires: _class fields stay untouched and schema
-    // migration is applied externally on the raw JSON. worldId is matched
-    // exactly as stored.
 
-    /**
-     * Export all WFlat documents of a world as raw MongoDB Documents.
-     */
+    @Override
     @Transactional(readOnly = true)
     public List<Document> exportDocuments(String worldId) {
-        String collectionName = mongoTemplate.getCollectionName(WFlat.class);
-        return mongoTemplate.find(new Query(Criteria.where("worldId").is(worldId)), Document.class, collectionName);
+        return SyncDocumentHelper.export(mongoTemplate, WFlat.class, worldId);
     }
 
-    /**
-     * Find a single WFlat document by worldId + layerDataId + flatId (unique key).
-     */
+    @Override
     @Transactional(readOnly = true)
-    public Optional<Document> findDocumentByWorldIdAndLayerDataIdAndFlatId(
-            String worldId, String layerDataId, String flatId) {
-        String collectionName = mongoTemplate.getCollectionName(WFlat.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(worldId)
-                .and("layerDataId")
-                .is(layerDataId)
-                .and("flatId")
-                .is(flatId));
-        return Optional.ofNullable(mongoTemplate.findOne(query, Document.class, collectionName));
+    public Optional<Document> findStoredDocument(Document doc) {
+        return SyncDocumentHelper.find(mongoTemplate, WFlat.class, doc, "worldId", "layerDataId", "flatId");
     }
 
-    /**
-     * Upsert a raw WFlat document, reconciling the {@code _id} by the unique key
-     * (worldId + layerDataId + flatId): reuse the existing document's {@code _id}
-     * when present, otherwise let MongoDB assign a new one.
-     */
+    @Override
     @Transactional
     public Document upsertDocument(Document doc) {
-        String collectionName = mongoTemplate.getCollectionName(WFlat.class);
-        Query query = new Query(Criteria.where("worldId")
-                .is(doc.getString("worldId"))
-                .and("layerDataId")
-                .is(doc.getString("layerDataId"))
-                .and("flatId")
-                .is(doc.getString("flatId")));
-        Document existing = mongoTemplate.findOne(query, Document.class, collectionName);
-        doc.remove("_id");
-        if (existing != null) {
-            doc.put("_id", existing.get("_id"));
-        }
-        return mongoTemplate.save(doc, collectionName);
+        return SyncDocumentHelper.upsert(mongoTemplate, WFlat.class, doc, "worldId", "layerDataId", "flatId");
     }
 
-    /**
-     * Delete a WFlat document by its raw MongoDB {@code _id}.
-     */
+    @Override
     @Transactional
     public void deleteDocumentById(Object id) {
-        String collectionName = mongoTemplate.getCollectionName(WFlat.class);
-        mongoTemplate.remove(new Query(Criteria.where("_id").is(id)), collectionName);
+        SyncDocumentHelper.deleteById(mongoTemplate, WFlat.class, id);
+        stepService.deleteByFlat(id.toString());
     }
 }

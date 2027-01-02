@@ -48,10 +48,10 @@ public class DocumentTransformer {
     /**
      * Ensure the document has an 'epoches' field.
      * If missing or null, sets it to [0] as default.
-     * Call this after transformForImport for epoch-aware entities
+     * Call this for epoch-aware entities
      * (WHexGrid, WEntity, WItemPosition, WLayer).
      */
-    public void ensureEpoches(Document doc) {
+    public static void ensureEpoches(Document doc) {
         Object epoches = doc.get("epoches");
         if (epoches == null || (epoches instanceof List<?> list && list.isEmpty())) {
             doc.put("epoches", List.of(0));
@@ -83,7 +83,8 @@ public class DocumentTransformer {
                 Object value = doc.get(key);
 
                 // Apply to specific known fields
-                if (shouldMapField(key, parentKey, entityType) && value instanceof String) {
+                if (value instanceof String
+                        && (shouldMapField(key, parentKey, entityType) || shouldMapMapEntry(key, parentKey))) {
                     String mappedValue = applyPrefixToPath((String) value, prefixMapping);
                     if (!mappedValue.equals(value)) {
                         doc.put(key, mappedValue);

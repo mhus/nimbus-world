@@ -1,210 +1,57 @@
 package de.mhus.nimbus.world.control.service.sync.impl;
 
-import de.mhus.nimbus.shared.types.WorldId;
-import de.mhus.nimbus.world.control.service.sync.DocumentTransformer;
-import de.mhus.nimbus.world.control.service.sync.ResourceSyncType;
-import de.mhus.nimbus.world.shared.dto.ExternalResourceDTO;
+import de.mhus.nimbus.world.control.service.sync.DocumentSyncType;
+import de.mhus.nimbus.world.control.service.sync.SyncDocuments;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Stream;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import java.util.function.UnaryOperator;
 import org.bson.Document;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.bson.types.Binary;
 import org.springframework.stereotype.Service;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.dataformat.yaml.YAMLMapper;
 
-/**
- * Import/export implementation for WFlat entities.
- * Flats are organized by layerDataId subdirectory.
- * Unique constraint: worldId + layerDataId + flatId.
- * File structure: flats/{layerDataId}/{flatId}.yaml
- */
+/** Import/export of flats, unique by layerDataId and flatId. */
 @Service
-@RequiredArgsConstructor
-@Slf4j
-public class FlatResourceSyncType implements ResourceSyncType {
+public class FlatResourceSyncType extends DocumentSyncType {
 
-    private final WFlatService flatService;
-    private final DocumentTransformer documentTransformer;
-    private final ObjectMapper objectMapper;
+    private static final List<String> BINARY_FIELDS = List.of("levels", "columns");
 
-    @Qualifier("syncYamlMapper")
-    private final YAMLMapper yamlMapper;
+    private final LayerIdMapper layerIds;
 
-    @Override
-    public String name() {
-        return "flat";
+    public FlatResourceSyncType(WFlatService flatService, LayerIdMapper layerIds, SyncDocuments documents) {
+        super("flat", "flats", "flatId", flatService, documents);
+        this.layerIds = layerIds;
     }
 
     @Override
-    public ExportResult export(Path dataPath, WorldId worldId, boolean force, boolean removeOvertaken)
-            throws IOException {
-        Path flatsDir = dataPath.resolve("flats");
-        Files.createDirectories(flatsDir);
-
-        List<Document> documents = flatService.exportDocuments(worldId.getId());
-
-        // Track exported IDs per layerDataId for removeOvertaken
-        Map<String, Set<String>> dbFlatIds = new HashMap<>();
-        int exported = 0;
-
-        for (Document doc : documents) {
-            try {
-                String layerDataId = doc.getString("layerDataId");
-                String flatId = doc.getString("flatId");
-
-                if (flatId == null) {
-                    log.warn("WFlat without flatId, skipping");
-                    continue;
-                }
-
-                String subDir = layerDataId != null ? layerDataId : "_default";
-                dbFlatIds.computeIfAbsent(subDir, k -> new HashSet<>()).add(flatId);
-
-                Path layerDir = flatsDir.resolve(subDir);
-                Files.createDirectories(layerDir);
-
-                Path targetFile = layerDir.resolve(flatId + ".yaml");
-                yamlMapper.writeValue(targetFile.toFile(), doc);
-                log.debug("Exported WFlat: layerDataId={}, flatId={}", layerDataId, flatId);
-                exported++;
-
-            } catch (Exception e) {
-                log.warn("Failed to export WFlat", e);
-            }
-        }
-
-        int deleted = 0;
-        if (removeOvertaken && Files.exists(flatsDir)) {
-            try (Stream<Path> layerDirs = Files.list(flatsDir)) {
-                for (Path layerDir : layerDirs.filter(Files::isDirectory).toList()) {
-                    String subDir = layerDir.getFileName().toString();
-                    Set<String> dbIds = dbFlatIds.getOrDefault(subDir, Set.of());
-
-                    try (Stream<Path> files = Files.list(layerDir)) {
-                        for (Path file : files.filter(f -> f.toString().endsWith(".yaml"))
-                                .toList()) {
-                            String filename = file.getFileName().toString();
-                            String flatId = filename.substring(0, filename.length() - 5);
-
-                            if (!dbIds.contains(flatId)) {
-                                Files.delete(file);
-                                log.info("Deleted file not in database: {}", file);
-                                deleted++;
-                            }
-                        }
-                    }
-
-                    // Clean up empty directories
-                    try (Stream<Path> files = Files.list(layerDir)) {
-                        if (files.findAny().isEmpty()) {
-                            Files.delete(layerDir);
-                            log.debug("Deleted empty layer directory: {}", layerDir);
-                        }
-                    }
-                }
-            }
-        }
-
-        return ExportResult.of(exported, deleted);
+    protected List<String> fileNames(Document doc) {
+        return List.of(requireText(doc, "layerDataId"), requireText(doc, "flatId"));
     }
 
     @Override
-    public ImportResult importData(
-            Path dataPath, WorldId worldId, ExternalResourceDTO definition, boolean force, boolean removeOvertaken)
-            throws IOException {
-        Path flatsDir = dataPath.resolve("flats");
-        if (!Files.exists(flatsDir)) {
-            log.info("No flats directory found");
-            return ImportResult.of(0, 0);
-        }
-
-        // Track composite keys: "layerDataId:flatId"
-        Set<String> filesystemKeys = new HashSet<>();
-        int imported = 0;
-
-        try (Stream<Path> layerDirs = Files.list(flatsDir)) {
-            for (Path layerDir : layerDirs.filter(Files::isDirectory).toList()) {
-                try (Stream<Path> files = Files.list(layerDir)) {
-                    for (Path file :
-                            files.filter(f -> f.toString().endsWith(".yaml")).toList()) {
-                        try {
-                            Document doc = yamlMapper.readValue(file.toFile(), Document.class);
-                            String flatId = doc.getString("flatId");
-                            String layerDataId = doc.getString("layerDataId");
-
-                            if (flatId == null) {
-                                log.warn("WFlat missing flatId in file: {}", file);
-                                continue;
-                            }
-
-                            filesystemKeys.add((layerDataId != null ? layerDataId : "_default") + ":" + flatId);
-
-                            String json = objectMapper.writeValueAsString(doc);
-
-                            Document importDoc = Document.parse(json);
-
-                            importDoc = documentTransformer.transformForImport(importDoc, definition);
-
-                            // Find existing by unique constraint (worldId + layerDataId + flatId)
-                            Document existing = flatService
-                                    .findDocumentByWorldIdAndLayerDataIdAndFlatId(
-                                            importDoc.getString("worldId"),
-                                            importDoc.getString("layerDataId"),
-                                            importDoc.getString("flatId"))
-                                    .orElse(null);
-
-                            if (!force && existing != null) {
-                                Object fileUpdatedAt = importDoc.get("updatedAt");
-                                Object dbUpdatedAt = existing.get("updatedAt");
-                                if (fileUpdatedAt != null && dbUpdatedAt != null) {
-                                    if (dbUpdatedAt.toString().compareTo(fileUpdatedAt.toString()) > 0) {
-                                        log.debug("Skipping WFlat {} (DB is newer)", flatId);
-                                        continue;
-                                    }
-                                }
-                            }
-
-                            // Upsert through the owner (reconciles _id by the unique key)
-                            flatService.upsertDocument(importDoc);
-                            log.debug("Imported WFlat: layerDataId={}, flatId={}", layerDataId, flatId);
-                            imported++;
-
-                        } catch (Exception e) {
-                            log.warn("Failed to import WFlat from file: " + file, e);
-                        }
-                    }
-                }
+    protected void upgrade(Document doc) {
+        for (String field : BINARY_FIELDS) {
+            Object value = doc.get(field) instanceof Document binary ? binary.get("data") : doc.get(field);
+            if (value instanceof String text) {
+                value = Base64.getMimeDecoder().decode(text);
+            }
+            if (value instanceof byte[] bytes) {
+                doc.put(field, new Binary(bytes));
             }
         }
+    }
 
-        int deleted = 0;
-        if (removeOvertaken) {
-            List<Document> dbFlats = flatService.exportDocuments(worldId.getId());
-
-            for (Document doc : dbFlats) {
-                String flatId = doc.getString("flatId");
-                String layerDataId = doc.getString("layerDataId");
-                if (flatId == null) continue;
-
-                String key = (layerDataId != null ? layerDataId : "_default") + ":" + flatId;
-                if (!filesystemKeys.contains(key)) {
-                    flatService.deleteDocumentById(doc.get("_id"));
-                    log.info("Deleted WFlat not in filesystem: layerDataId={}, flatId={}", layerDataId, flatId);
-                    deleted++;
-                }
-            }
-        }
-
-        return ImportResult.of(imported, deleted);
+    /** Connects the flats with the layers of the target world, these may have another layerDataId than in the files. */
+    @Override
+    protected UnaryOperator<Document> importMapping(Path dataPath, String targetWorldId) throws IOException {
+        Map<String, String> layerDataIds = layerIds.mapToWorld(dataPath, targetWorldId);
+        return doc -> {
+            String layerDataId = doc.getString("layerDataId");
+            doc.put("layerDataId", layerDataIds.getOrDefault(layerDataId, layerDataId));
+            return doc;
+        };
     }
 }
