@@ -19,6 +19,7 @@ import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
+import de.mhus.nimbus.world.player.gameplay.EffectProcessor;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
@@ -63,6 +64,18 @@ class CombatHandlerTest {
         when(gameplay.getPlayerItemService()).thenReturn(items);
         when(gameplay.resolveGameMode(session)).thenReturn("PE");
         when(items.wear(anyString(), anyString(), anyDouble())).thenReturn(Optional.of(0.9));
+    }
+
+    @Test
+    void aHitOnSeveralTargetsGivesAdrenalineOnce() {
+        when(gameplay.getEffectProcessor()).thenReturn(new EffectProcessor());
+
+        combat.gainAdrenaline(data, "attack1", CombatHandler.HIT_ADRENALINE);
+        combat.gainAdrenaline(data, "attack1", CombatHandler.HIT_ADRENALINE);
+        assertThat(data.getAdrenaline()).isEqualTo(5);
+
+        combat.gainAdrenaline(data, "attack2", CombatHandler.HIT_ADRENALINE);
+        assertThat(data.getAdrenaline()).isEqualTo(10);
     }
 
     @Test

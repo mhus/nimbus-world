@@ -75,6 +75,10 @@ export class VitalsCommand extends CommandHandler {
       return 'Error: PlayerService not available';
     }
 
+    // The server leaves out what does not matter at the moment
+    const types = new Set(vitals.map(v => v.type));
+    playerService.getVitals().filter(vital => !types.has(vital.type)).forEach(vital => playerService.removeVital(vital.type));
+
     for (const v of vitals) {
       const vital: VitalsData = {
         type: v.type,
@@ -86,6 +90,7 @@ export class VitalsCommand extends CommandHandler {
         color: v.color || '#ffffff',
         name: v.name || v.type,
         order: v.order || 0,
+        options: v.options,
       };
       playerService.setVital(vital);
     }

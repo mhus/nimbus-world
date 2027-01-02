@@ -22,6 +22,9 @@ public class ItemValues {
     private static final String ACTION_ATTACK = "attack";
     private static final String ACTION_EFFECT = "effect";
 
+    /** What every use costs, for weapons and effects */
+    public static final String PROPERTY_COST = "cost";
+
     private static final String PROPERTY_DAMAGE_TYPE = "damageType";
 
     private static final String SOURCE_ITEM = "item:";
@@ -54,6 +57,13 @@ public class ItemValues {
                 .toList();
         effects.forEach(effect -> effect.setValue(effect.getValue() * factorOf(item, effect.getStat())));
         return effects;
+    }
+
+    /** What every use of the item costs, e.g. adrenaline or mana */
+    public static List<VitalCost> costs(WItem item) {
+        return item == null || item.getServer() == null
+                ? List.of()
+                : VitalCost.parseAll(item.getServer().get(PROPERTY_COST));
     }
 
     /** Source of the effects of an item, see {@link ActiveEffect#getSource()} */

@@ -10,6 +10,7 @@ import de.mhus.nimbus.world.shared.world.ItemPlacementService;
 import de.mhus.nimbus.world.shared.world.WEntityModelService;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
@@ -18,15 +19,18 @@ import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
 /**
- * Service for managing player overlay models (occupation and mounts).
+ * Service for managing player overlay models (occupation, mounts and other shapes).
  *
- * Handles two scenarios:
+ * Handles three scenarios:
  * 1. Occupation: Player interacts with a placed WItemPosition that has an overlayModelId.
  *    The item disappears from the world, and the player's entity renders the overlay model.
  *    On release, a new WItemPosition is created at the player's current position.
  *
  * 2. Backpack mount: Player activates an item from backpack that has an overlayModelId.
  *    No world item involved — just overlay model on the player entity.
+ *
+ * 3. Shape: An effect lets the player look like another entity for a while. It does not end a mount and is not ended by
+ *    it, as long as both are active the mount is shown.
  */
 @Service
 @Slf4j
@@ -163,8 +167,8 @@ public class OccupationService implements SessionClosedConsumer {
         session.setOccupiedItemRef(null);
         session.setOccupiedModelId(null);
 
-        // Broadcast: player no longer has overlay
-        broadcastPlayerOverlayUpdate(session, null);
+        // Broadcast: player has the own model again or the shape that an effect gives
+        broadcastPlayerOverlayUpdate(session, session.getOverlayModelId());
 
         log.info(
                 "Player {} released occupation (model={}, item={})",
@@ -172,6 +176,21 @@ public class OccupationService implements SessionClosedConsumer {
                 occupiedModelId,
                 occupiedItemId);
         return true;
+    }
+
+    /**
+     * Change what the player looks like because of an effect. Nothing happens if it is the same as before.
+     *
+     * @param modelId EntityModel ID, null for the own model
+     */
+    public void setShape(PlayerSession session, String modelId) {
+        if (Objects.equals(modelId, session.getShapeModelId())) return;
+        String formerModelId = session.getOverlayModelId();
+        session.setShapeModelId(modelId);
+        if (!Objects.equals(formerModelId, session.getOverlayModelId())) {
+            broadcastPlayerOverlayUpdate(session, session.getOverlayModelId());
+        }
+        log.info("Player {} has the shape of {}", session.getEntityId(), modelId);
     }
 
     /**

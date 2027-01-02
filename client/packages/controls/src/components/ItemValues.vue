@@ -6,7 +6,7 @@
         {{ item.condition > 0 ? conditionPercent(item.condition) + '%' : 'Broken' }}
       </span>
     </div>
-    <div v-for="row in rows" :key="row.label" class="flex justify-between gap-2">
+    <div v-for="row in rows" :key="row.label + row.text" class="flex justify-between gap-2">
       <span class="text-gray-400">{{ row.label }}</span>
       <span class="text-gray-200">
         {{ row.text }}
@@ -52,6 +52,7 @@ const DAMAGE_TYPES: Array<{ type: DamageType; damage: string; defense: string }>
 
 const DEFINITIONS: ValueDefinition[] = [
   ...DAMAGE_TYPES.map(({ type, damage }) => ({ key: `damage.${type}`, read: (v: PlayerItemValues) => v.damage?.[type], label: damage })),
+  ...DAMAGE_TYPES.map(({ type, damage }) => ({ key: `damagePercent.${type}`, read: (v: PlayerItemValues) => v.damagePercent?.[type], label: damage, percent: true })),
   { key: 'accuracy', read: v => v.accuracy, label: 'Accuracy', percent: true },
   { key: 'critChance', read: v => v.critChance, label: 'Critical hit', percent: true },
   { key: 'rangeMin', read: v => v.rangeMin, label: 'Minimum range', unsigned: true, lowerIsBetter: true },
@@ -115,6 +116,11 @@ const rows = computed(() => {
     difference: '',
     better: false,
   }));
-  return [...values, ...hitEffects, ...resistances];
+  const row = (label: string, text: string) => ({ label, text, difference: '', better: false });
+  const maxVitals = Object.entries(props.item.values.maxVitals ?? {})
+    .map(([vital, value]) => row(`Maximum ${vital}`, `${value > 0 ? '+' : ''}${value}`));
+  const shape = props.item.values.shape ? [row('Changes', 'your shape')] : [];
+  const costs = Object.entries(props.item.values.costs ?? {}).map(([vital, value]) => row('Costs', `${value} ${vital}`));
+  return [...values, ...maxVitals, ...shape, ...hitEffects, ...resistances, ...costs];
 });
 </script>

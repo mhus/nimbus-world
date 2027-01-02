@@ -38,6 +38,7 @@ public class EffectHandler {
             String texture,
             String title) {
         data.renewEffects(key, effects);
+        syncShape(session, data);
         double duration = effects.stream()
                 .filter(effect -> !effect.isRemote())
                 .mapToDouble(ActiveEffect::getMaxDuration)
@@ -71,6 +72,7 @@ public class EffectHandler {
                     data.renewEffects(key, List.of());
                     gameplay.getClientService().sendCommand(session, "effect", List.of("remove", key));
                 });
+        syncShape(session, data);
     }
 
     /** End everything that has a duration. */
@@ -78,6 +80,12 @@ public class EffectHandler {
         data.getActiveEffects().removeIf(effect -> !effect.isPermanent());
         gameplay.getClientService().sendCommand(session, "effect", List.of("clear"));
         syncParalysis(session, data);
+        syncShape(session, data);
+    }
+
+    /** Let the player look like the effects want it, the own model is back as soon as there is none. */
+    public void syncShape(PlayerSession session, AdventureData data) {
+        gameplay.getOccupationService().setShape(session, data.getShapeModelId());
     }
 
     /** Tell the client what the player cannot do, but only if it has changed. */

@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.player.ws.redis;
 
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
+import de.mhus.nimbus.world.player.gameplay.adventure.handler.CombatHandler;
 import de.mhus.nimbus.world.player.service.ClientService;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.SessionManager;
@@ -142,6 +143,7 @@ public class VitalDeltaBroadcastListener {
         if (hit) {
             adventureGameplay.addSkillExperienceForSession(session);
             adventureGameplay.wearWeapon(session, data, msg.getWeaponItemId(), msg.getAttackId());
+            adventureGameplay.getCombatHandler().gainAdrenaline(data, msg.getAttackId(), CombatHandler.HIT_ADRENALINE);
         }
 
         log.debug(

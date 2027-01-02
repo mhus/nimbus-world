@@ -49,6 +49,10 @@ public record PlayerItemDto(
      * @param areaInterval seconds between two hits of such an area
      * @param resistances share of the damage over time that is taken away, by its type, e.g. poison
      * @param hitEffects effects on the one who is hit
+     * @param damagePercent share that is added to the whole damage, by its type
+     * @param maxVitals     added to the maximum of a vital value, by its type, e.g. health
+     * @param shape         whether the user looks like somebody else as long as it works
+     * @param costs         what every use takes from the vital values, by their type, e.g. adrenaline
      * @param seconds how long it works after it has been used, e.g. a raised shield, null if it works while it is worn
      */
     @Builder
@@ -68,6 +72,10 @@ public record PlayerItemDto(
             Double evasion,
             Map<String, Double> resistances,
             List<HitEffect> hitEffects,
+            Map<String, Double> damagePercent,
+            Map<String, Double> maxVitals,
+            Boolean shape,
+            Map<String, Double> costs,
             Double seconds) {}
 
     /**

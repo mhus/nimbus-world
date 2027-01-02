@@ -47,6 +47,8 @@ class AttackActionTest {
         when(session.getGameplayData()).thenReturn(unarmed);
         when(gameplay.isAttackAllowed(session, "fox")).thenReturn(true);
         when(gameplay.getInventoryHandler().hasItem(any(), any())).thenReturn(true);
+        when(gameplay.getCombatHandler().canPay(any(), any(), any()))
+                .thenAnswer(call -> ((AdventureData) call.getArgument(1)).findUnpayable(call.getArgument(2)) == null);
     }
 
     @Test
@@ -124,6 +126,20 @@ class AttackActionTest {
 
         verify(gameplay.getVitalDeltaPublisher(), never()).publishAttack(any(VitalDeltaBroadcastMessage.class));
         verify(gameplay.getCombatHandler(), times(1)).notifyBroken(eq(session), any());
+    }
+
+    @Test
+    void aWeaponCanCostManaToo() {
+        weapon(Map.of("cost", "mana:30", "effects", "physical.damage:12"), 1);
+        AdventureData data = (AdventureData) session.getGameplayData();
+        data.getVital("mana").setCurrent(40);
+
+        assertThat(attack()).isTrue();
+        assertThat(data.getVitalCurrent("mana")).isEqualTo(10);
+
+        data.setNextAttackAllowed(0);
+        assertThat(attack()).isFalse();
+        assertThat(data.getVitalCurrent("mana")).isEqualTo(10);
     }
 
     @Test

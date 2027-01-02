@@ -117,10 +117,8 @@ public class PlayerService implements SessionPingConsumer {
         //                .healthMax(500)
         //                .health(400)
 
-        // Apply overlay model if occupation is active
-        if (session != null && session.getOccupiedModelId() != null) {
-            builder.overlayModel(session.getOccupiedModelId());
-        }
+        // Somebody who comes later sees the mount or the other shape too
+        if (session != null) builder.overlayModel(session.getOverlayModelId());
 
         return Optional.of(builder.build());
     }

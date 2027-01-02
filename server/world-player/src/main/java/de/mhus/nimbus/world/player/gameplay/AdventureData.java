@@ -113,7 +113,11 @@ public class AdventureData extends EntityCombatData {
         thirst.setOptions("p");
         getVitals().put("thirst", thirst);
 
-        getVitals().put("adrenaline", VitalValue.of("adrenaline", 100, 0, "#FF8800", "Adrenaline", 5, 0.1));
+        // Comes from fighting, a full bar stays visible because it can be used
+        var adrenaline = VitalValue.of("adrenaline", 100, 0, "#FF8800", "Adrenaline", 5, 0.1);
+        adrenaline.setCurrent(0);
+        adrenaline.setOptions("p");
+        getVitals().put("adrenaline", adrenaline);
         getVitals().put("air", VitalValue.of("air", 100, 0, "#88CCFF", "Air", 6));
     }
 
@@ -177,11 +181,6 @@ public class AdventureData extends EntityCombatData {
 
     public double getMaxMana() {
         return getVitalEffectiveMax("mana");
-    }
-
-    private double getVitalCurrent(String type) {
-        var v = getVitals().get(type);
-        return v != null ? v.getCurrent() : 0;
     }
 
     private double getVitalEffectiveMax(String type) {

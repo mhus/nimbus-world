@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.gameplay.VitalCost;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.List;
@@ -16,12 +17,14 @@ import tools.jackson.databind.JsonNode;
 
 /**
  * Starts the effects of an item, a block or an entity. What happens is only a matter of the server parameters, it may be
- * a shield that is raised, a potion against poison or a spell for a skin of stone.
+ * a shield that is raised, a potion against poison or a spell that turns the player into a giant.
  *
  * <ul>
  *   <li>effects: what has a duration or is instant happens now, e.g. "physical.defense:3:10". An effect without a
  *       duration belongs to the one who wears the item and is not meant here.</li>
  *   <li>effect_key: effects with the same key replace each other, default is the item itself</li>
+ *   <li>cost: vital values that every use takes, e.g. "adrenaline:100". Nothing happens if there is not enough.</li>
+ *   <li>overlayModelId: entity model of the effect "shape", the player looks like it until the effect ends</li>
  *   <li>effect_target: "self" (default) or "target" for the entity or player that is aimed at</li>
  *   <li>texture, sound: icon and sound, the default icon is the one of the item</li>
  * </ul>
@@ -117,7 +120,7 @@ public class EffectAction implements GameplayAction {
             return false;
         }
         Map<String, String> server = item.getServer();
-        List<ActiveEffect> effects = ItemValues.useEffects(item);
+        List<ActiveEffect> effects = withModel(ItemValues.useEffects(item), server);
         String key = StringUtils.defaultIfBlank(server.get("effect_key"), "item:" + item.templateName());
         if (targetEntityId != null && TARGET_OTHER.equals(server.get("effect_target"))) {
             effects = effects.stream().filter(effect -> !effect.isInstant()).toList();
@@ -125,7 +128,10 @@ public class EffectAction implements GameplayAction {
             key += "@" + targetEntityId;
         }
         if (effects.isEmpty()) return false;
+        List<VitalCost> costs = ItemValues.costs(item);
+        if (!basic.getCombatHandler().canPay(session, data, costs)) return false;
         if (ItemValues.isUsedUp(item) && !basic.getCombatHandler().useUp(session, data, item)) return false;
+        data.pay(costs);
 
         var itemData = item.getPublicData();
         start(
@@ -147,7 +153,19 @@ public class EffectAction implements GameplayAction {
         List<ActiveEffect> effects = ActiveEffect.parseAll(definitions, key).stream()
                 .filter(ActiveEffect::isUsable)
                 .toList();
-        if (!effects.isEmpty()) start(session, data, key, effects, server, server.get("icon"), server.get("title"));
+        List<VitalCost> costs = VitalCost.parseAll(server.get(ItemValues.PROPERTY_COST));
+        if (effects.isEmpty() || !basic.getCombatHandler().canPay(session, data, costs)) return;
+        data.pay(costs);
+        start(session, data, key, withModel(effects, server), server, server.get("icon"), server.get("title"));
+    }
+
+    /** The definition of an effect has only numbers, the model for another shape is a property of its own. */
+    private static List<ActiveEffect> withModel(List<ActiveEffect> effects, Map<String, String> server) {
+        String modelId = StringUtils.trimToNull(server.get("overlayModelId"));
+        effects.stream()
+                .filter(effect -> ActiveEffect.STAT_SHAPE.equals(effect.getStat()))
+                .forEach(effect -> effect.setModelId(modelId));
+        return effects;
     }
 
     private void start(

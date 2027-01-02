@@ -36,15 +36,15 @@ public class VitalsHandler {
             ArrayNode vitalsArray = objectMapper.createArrayNode();
             for (var vital : data.getVitals().values()) {
                 // Skip vitals with sendThreshold if percentage has not yet crossed the threshold
-                // For normal vitals (regenRate >= 0): skip when above threshold (not critical yet)
-                // For inverse vitals (baseRegenRate > 0, e.g. hunger/thirst): skip when below threshold (not critical
-                // yet)
+                // For normal vitals (baseRegenRate < 0): skip when above threshold (not critical yet)
+                // For inverse vitals (baseRegenRate >= 0, e.g. hunger, thirst, adrenaline): skip when below threshold
+                // (not worth to mention yet)
                 if (vital.getSendThreshold() > 0) {
-                    if (vital.getBaseRegenRate() > 0) {
-                        // Inverse vital (hunger, thirst): value rises over time, critical = high
+                    if (vital.getBaseRegenRate() >= 0) {
+                        // Inverse vital: value rises over time or by what happens, high matters
                         if (vital.getPercentage() < vital.getSendThreshold()) continue;
                     } else {
-                        // Normal vital (health, stamina): value drops, critical = low
+                        // Normal vital: value drops, low matters
                         if (vital.getPercentage() > vital.getSendThreshold()) continue;
                     }
                 }

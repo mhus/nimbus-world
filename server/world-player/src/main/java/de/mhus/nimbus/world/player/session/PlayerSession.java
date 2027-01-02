@@ -124,6 +124,13 @@ public class PlayerSession {
     private String occupiedItemId;
     /** Cached ItemBlockRef of the occupied world item, used to recreate it on release/disconnect */
     private ItemBlockRef occupiedItemRef;
+    /** EntityModel ID the player looks like because of an effect (null = own model) */
+    private String shapeModelId;
+
+    /** What the player looks like: a mount hides the shape, null = own model */
+    public String getOverlayModelId() {
+        return occupiedModelId != null ? occupiedModelId : shapeModelId;
+    }
 
     private final Object sendLock = new Object();
 

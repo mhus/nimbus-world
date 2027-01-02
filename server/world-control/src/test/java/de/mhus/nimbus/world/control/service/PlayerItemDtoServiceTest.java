@@ -117,4 +117,24 @@ class PlayerItemDtoServiceTest {
                                 "secret", "x"))
                         .build()));
     }
+
+    @Test
+    void thePlayerSeesWhatATransformationCostsAndDoes() {
+        WItem spell = WItem.builder()
+                .name("giant")
+                .server(Map.of(
+                        "action", "effect",
+                        "cost", "adrenaline:100",
+                        "overlayModelId", "secret",
+                        "effects", "shape:1:15,physical.damagePercent:1:15,health.max:100:15"))
+                .build();
+
+        var values = dtos.of("giant", 1, spell).values();
+
+        assertThat(values.costs()).containsExactly(Map.entry("adrenaline", 100.0));
+        assertThat(values.damagePercent()).containsExactly(Map.entry("physical", 1.0));
+        assertThat(values.maxVitals()).containsExactly(Map.entry("health", 100.0));
+        assertThat(values.shape()).isTrue();
+        assertThat(values.seconds()).isEqualTo(15);
+    }
 }

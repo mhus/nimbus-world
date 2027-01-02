@@ -58,6 +58,14 @@ export interface PlayerItemValues {
   resistances?: Record<string, number>;
   /** What a hit may do to the one who is hit besides the damage */
   hitEffects?: HitEffect[];
+  /** Share that is added to the whole damage */
+  damagePercent?: Partial<Record<DamageType, number>>;
+  /** Added to the maximum of a vital value, by its type, e.g. health */
+  maxVitals?: Record<string, number>;
+  /** Whether the user looks like somebody else as long as it works */
+  shape?: boolean;
+  /** What every use takes from the vital values, by their type, e.g. adrenaline */
+  costs?: Record<string, number>;
   /** How long it works after it has been used, missing if it works while it is worn */
   seconds?: number;
 }

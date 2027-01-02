@@ -15,6 +15,7 @@ import lombok.AccessLevel;
 import lombok.Data;
 import lombok.Getter;
 import lombok.Setter;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 
 /**
@@ -27,6 +28,7 @@ import org.apache.commons.lang3.Strings;
 @Data
 public class EntityCombatData extends GameplayData {
 
+    private static final String VITAL_HEALTH = "health";
     private static final String SOURCE_DOT = "dot:";
     private static final String SOURCE_HIT = "hit:";
 
@@ -68,6 +70,12 @@ public class EntityCombatData extends GameplayData {
      */
     public VitalValue getVital(String type) {
         return vitals.get(type);
+    }
+
+    /** Current value of a vital, 0 if there is none */
+    public double getVitalCurrent(String type) {
+        VitalValue vital = vitals.get(type);
+        return vital == null ? 0 : vital.getCurrent();
     }
 
     /**
@@ -219,6 +227,43 @@ public class EntityCombatData extends GameplayData {
         return activeEffects.stream()
                 .anyMatch(effect ->
                         paralysis.getStat().equals(effect.getStat()) && !effect.isRemote() && !effect.isExpired());
+    }
+
+    /** Entity model that is shown instead of the own one, the latest counts. Null if there is none. */
+    public String getShapeModelId() {
+        return activeEffects.stream()
+                .filter(effect -> ActiveEffect.STAT_SHAPE.equals(effect.getStat())
+                        && StringUtils.isNotBlank(effect.getModelId())
+                        && !effect.isRemote()
+                        && !effect.isExpired())
+                .map(ActiveEffect::getModelId)
+                .reduce((former, latest) -> latest)
+                .orElse(null);
+    }
+
+    /**
+     * Find what is missing to pay the costs. Nobody can pay with the last bit of health.
+     *
+     * @return type of the first vital value there is not enough of, null if everything can be paid
+     */
+    public String findUnpayable(List<VitalCost> costs) {
+        for (VitalCost cost : costs) {
+            double current = getVitalCurrent(cost.vital());
+            if (current < cost.amount() || VITAL_HEALTH.equals(cost.vital()) && current == cost.amount()) {
+                return cost.vital();
+            }
+        }
+        return null;
+    }
+
+    /** Take the costs, see {@link #findUnpayable} */
+    public void pay(List<VitalCost> costs) {
+        for (VitalCost cost : costs) {
+            VitalValue vital = vitals.get(cost.vital());
+            if (vital == null) continue;
+            vital.setCurrent(vital.getCurrent() - cost.amount());
+            vital.clamp();
+        }
     }
 
     /**

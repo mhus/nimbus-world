@@ -27,6 +27,7 @@ import org.apache.commons.lang3.StringUtils;
  *       (0.0-1.0)</li>
  *   <li>{@link Paralysis}: paralyze.move, paralyze.fight, resistance.paralyze shortens them</li>
  *   <li>Percent modifiers: health.maxPercent, physical.damagePercent, etc.</li>
+ *   <li>{@link #STAT_SHAPE}: looks like another entity for a while</li>
  *   <li>Simple stats: attackSpeed, critChance, critMultiplier</li>
  * </ul>
  */
@@ -36,6 +37,9 @@ import org.apache.commons.lang3.StringUtils;
 @NoArgsConstructor
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public class ActiveEffect {
+
+    /** The entity looks like another one, see {@link #getModelId()}. The value does not matter. */
+    public static final String STAT_SHAPE = "shape";
 
     /** Unique effect ID */
     @Builder.Default
@@ -78,6 +82,9 @@ public class ActiveEffect {
 
     /** Target entity ID for remote effects. null = self (local effect). */
     private String targetEntityId;
+
+    /** Entity model that is shown instead of the own one, only for {@link #STAT_SHAPE} */
+    private String modelId;
 
     /**
      * Checks if this is a remote effect (targets another entity).
@@ -249,6 +256,9 @@ public class ActiveEffect {
         if (targetEntityId != null) {
             map.put("targetEntityId", targetEntityId);
         }
+        if (modelId != null) {
+            map.put("modelId", modelId);
+        }
         return map;
     }
 
@@ -271,6 +281,7 @@ public class ActiveEffect {
                 .stackable(boolVal(map.get("stackable"), false))
                 .stacks(intVal(map.get("stacks"), 1))
                 .targetEntityId(stringVal(map.get("targetEntityId"), null))
+                .modelId(stringVal(map.get("modelId"), null))
                 .build();
     }
 

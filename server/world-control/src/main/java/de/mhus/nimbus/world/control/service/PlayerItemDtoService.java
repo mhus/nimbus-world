@@ -24,6 +24,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 import org.springframework.stereotype.Service;
 
 /**
@@ -36,6 +37,7 @@ public class PlayerItemDtoService {
     private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
     private static final String PARAMETER_SHORTCUT = "shortcut";
     private static final String STAT_RESISTANCE = "resistance.";
+    private static final String SUFFIX_MAX = ".max";
 
     private final RItemService playerItemService;
 
@@ -107,6 +109,8 @@ public class PlayerItemDtoService {
         });
         WeaponRange range = ItemValues.isWeapon(item) ? WeaponRange.of(item) : new WeaponRange(0, 0, 0);
         AreaTiming area = AreaTiming.of(item);
+        Map<String, Double> costs = new LinkedHashMap<>();
+        ItemValues.costs(item).forEach(cost -> costs.merge(cost.vital(), cost.amount(), Double::sum));
         return PlayerItemDto.Values.builder()
                 .damage(byType(effects, DamageType::damageStat))
                 .accuracy(best(effects, "physical.accuracy", "magical.accuracy"))
@@ -122,8 +126,21 @@ public class PlayerItemDtoService {
                 .evasion(best(effects, "physical.evasion", "magical.evasion"))
                 .resistances(resistances.isEmpty() ? null : resistances)
                 .hitEffects(hitEffects(item))
+                .damagePercent(byType(effects, type -> type.damageStat() + "Percent"))
+                .maxVitals(maxVitals(effects))
+                .shape(effects.containsKey(ActiveEffect.STAT_SHAPE) ? true : null)
+                .costs(costs.isEmpty() ? null : costs)
                 .seconds(positive(seconds))
                 .build();
+    }
+
+    /** @return null if there is none, so it is left out of the JSON */
+    private static Map<String, Double> maxVitals(Map<String, Double> effects) {
+        Map<String, Double> maxVitals = new TreeMap<>();
+        effects.forEach((stat, value) -> {
+            if (stat.endsWith(SUFFIX_MAX)) maxVitals.put(Strings.CS.removeEnd(stat, SUFFIX_MAX), value);
+        });
+        return maxVitals.isEmpty() ? null : maxVitals;
     }
 
     private static List<PlayerItemDto.HitEffect> hitEffects(WItem item) {

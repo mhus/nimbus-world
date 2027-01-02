@@ -12,11 +12,11 @@ import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.gameplay.VitalCost;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
-import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.EnumMap;
@@ -36,7 +36,6 @@ import tools.jackson.databind.JsonNode;
 public class AttackAction implements GameplayAction {
 
     private static final double STAMINA_COST = 5.0;
-    private static final double ATTACK_ADRENALINE = 5.0;
 
     private final AdventureGameplay basic;
 
@@ -157,18 +156,7 @@ public class AttackAction implements GameplayAction {
                     session.getEntityId(),
                     stamina.getCurrent(),
                     STAMINA_COST);
-            if (data.isNoticeDue()) {
-                basic.getClientService()
-                        .sendNotification(
-                                session,
-                                0,
-                                "",
-                                I18nUtil.builder()
-                                        .en("Not enough stamina")
-                                        .de("Zu wenig Ausdauer")
-                                        .build(),
-                                null);
-            }
+            basic.getCombatHandler().notifyNotEnough(session, data, "stamina");
             return false;
         }
 
@@ -186,10 +174,14 @@ public class AttackAction implements GameplayAction {
                     data.getNextAttackAllowed() - now);
             return false;
         }
+        List<VitalCost> costs = ItemValues.costs(weaponItem);
+        if (!basic.getCombatHandler().canPay(session, data, costs)) return false;
         if (ItemValues.isUsedUp(weaponItem)
                 && !bareHands
                 && !basic.getCombatHandler().useUp(session, data, weaponItem)) return false;
         data.setNextAttackAllowed(now + (long) cooldownMs);
+
+        data.pay(costs);
 
         // Deduct stamina
         if (stamina != null) {
@@ -261,8 +253,7 @@ public class AttackAction implements GameplayAction {
         String attackSound = GameplayUtil.resolveSound(attackSoundValue, GameplayUtil.SOUND_ATTACK);
         basic.getClientService().sendCommand(session, "playSound", List.of(attackSound));
 
-        // Adrenaline gain + combat timer reset
-        basic.getEffectProcessor().addAdrenaline(data, ATTACK_ADRENALINE);
+        // Combat timer reset, adrenaline comes with the hit
         basic.getEffectProcessor().onCombatAction(data);
 
         log.debug(

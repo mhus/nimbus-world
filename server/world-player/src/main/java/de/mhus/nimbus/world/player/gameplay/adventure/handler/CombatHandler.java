@@ -13,6 +13,7 @@ import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.gameplay.Skill;
+import de.mhus.nimbus.world.shared.gameplay.VitalCost;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.I18nUtil;
@@ -41,6 +42,12 @@ public class CombatHandler {
             WEARABLE_SLOT.LEFT_RING,
             WEARABLE_SLOT.RIGHT_RING);
 
+    /** Adrenaline for every attack of the player that hits */
+    public static final double HIT_ADRENALINE = 5;
+
+    /** Adrenaline for every attack that hits the player */
+    private static final double DAMAGE_ADRENALINE = 3;
+
     private static final double DEFAULT_ARMOR_WEAR = 0.005;
     private static final double DEFAULT_WEAPON_WEAR = 0.01;
 
@@ -52,6 +59,13 @@ public class CombatHandler {
     private static final Map<String, String> TEXTURES_PARALYSIS = Map.of(
             Paralysis.MOVE.getStat(), "n:textures/actions/paralyze_move.png",
             Paralysis.FIGHT.getStat(), "n:textures/actions/paralyze_fight.png");
+
+    private static final Map<String, String> VITALS_DE = Map.of(
+            "health", "Leben",
+            "stamina", "Ausdauer",
+            "mana", "Mana",
+            "adrenaline", "Adrenalin",
+            "air", "Luft");
 
     private final AdventureGameplay gameplay;
 
@@ -123,9 +137,7 @@ public class CombatHandler {
         }
 
         // Adrenaline gain + combat timer reset for defender
-        if (data.isFirst(msg.getAttackId(), "adrenaline")) {
-            gameplay.getEffectProcessor().addAdrenaline(data, 3.0);
-        }
+        gainAdrenaline(data, msg.getAttackId(), DAMAGE_ADRENALINE);
         gameplay.getEffectProcessor().onCombatAction(data);
 
         gameplay.getVitalsHandler().applyDamage(session, data, damage);
@@ -269,8 +281,37 @@ public class CombatHandler {
         return true;
     }
 
+    /** An attack has hit, the own one or that of somebody else. It counts once, no matter how often it strikes. */
+    public void gainAdrenaline(AdventureData data, String attackId, double amount) {
+        if (data.isFirst(attackId, "adrenaline")) gameplay.getEffectProcessor().addAdrenaline(data, amount);
+    }
+
+    /** Whether the player has enough of everything that it costs, otherwise the player is told what is missing. */
+    public boolean canPay(PlayerSession session, AdventureData data, List<VitalCost> costs) {
+        String missing = data.findUnpayable(costs);
+        if (missing == null) return true;
+        notifyNotEnough(session, data, missing);
+        return false;
+    }
+
+    /** @param vital type of the vital value, e.g. stamina */
+    public void notifyNotEnough(PlayerSession session, AdventureData data, String vital) {
+        if (!data.isNoticeDue()) return;
+        gameplay.getClientService()
+                .sendNotification(
+                        session,
+                        0,
+                        "",
+                        I18nUtil.builder()
+                                .en("Not enough " + vital)
+                                .de("Zu wenig " + VITALS_DE.getOrDefault(vital, vital))
+                                .build(),
+                        null);
+    }
+
     /**
-     * Use an item that is not held, whether it hits or not: one of a stack is gone, a unique one loses a charge.
+     * Use an item that is not held, whether it hits or not: one of a stack is gone, a unique one loses a charge. A
+     * unique one with wear=0 is never empty, e.g. a spell that only costs mana.
      *
      * @return false if there is nothing left to use
      */
@@ -278,7 +319,9 @@ public class CombatHandler {
         if (item.getCondition() == null) {
             return gameplay.getGameplayService().reduceItem(session, item.getName(), 1);
         }
-        return !item.broken() && wear(session, item, getItemWear(item, FULL_CHARGE));
+        if (item.broken()) return false;
+        double charge = getItemWear(item, FULL_CHARGE);
+        return charge <= 0 || wear(session, item, charge);
     }
 
     /** The attack with this weapon has hit. It wears out once, no matter how many targets were hit and how often. */

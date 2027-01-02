@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.player.gameplay.adventure;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
@@ -18,6 +19,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.CombatHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.EffectHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.InventoryHandler;
+import de.mhus.nimbus.world.player.gameplay.adventure.handler.SerializationHandler;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -44,8 +46,16 @@ class EffectActionTest {
         add(item("iron~a", HAND, 1.0, Map.of("effects", "physical.defense:70:10", "effect_key", "shield")));
         add(item("stoneskin", Map.of(), null, Map.of("effects", "physical.defense:5:20")));
         add(item("heal", Map.of(), null, Map.of("effects", "health.regen:5:20", "effect_target", "target")));
+        add(item(
+                "giant",
+                Map.of(),
+                null,
+                Map.of(
+                        "effects", "shape:1:15,physical.damagePercent:1:15",
+                        "overlayModelId", "bone_giant",
+                        "cost", "adrenaline:100")));
         data.setCachedBackpack(PlayerBackpack.builder()
-                .itemIds(new HashMap<>(Map.of("stoneskin", 1, "heal", 1)))
+                .itemIds(new HashMap<>(Map.of("stoneskin", 1, "heal", 1, "giant", 1)))
                 .wearingItemIds(Map.of(
                         WEARABLE_SLOT.RIGHT_HAND_1, "wood~a",
                         WEARABLE_SLOT.RIGHT_HAND_2, "iron~a"))
@@ -116,6 +126,67 @@ class EffectActionTest {
         assertThat(data.getActiveEffects())
                 .singleElement()
                 .satisfies(effect -> assertThat(effect.getTargetEntityId()).isEqualTo("@b:c"));
+    }
+
+    @Test
+    void adrenalineTurnsThePlayerIntoAGiantForAWhile() {
+        data.getVital("adrenaline").setCurrent(99);
+        assertThat(use("giant")).isFalse();
+        assertThat(data.getActiveEffects()).isEmpty();
+        assertThat(data.getVitalCurrent("adrenaline")).isEqualTo(99);
+        verify(gameplay.getGameplayService(), never()).reduceItem(any(), any(), anyInt());
+        verify(gameplay.getClientService())
+                .sendNotification(eq(session), eq(0), eq(""), contains("Not enough adrenaline"), any());
+
+        data.getVital("adrenaline").setCurrent(100);
+        assertThat(use("giant")).isTrue();
+
+        assertThat(data.getVitalCurrent("adrenaline")).isZero();
+        assertThat(data.getCombatStat("physical.damage").getEffective()).isEqualTo(10);
+        assertThat(data.getShapeModelId()).isEqualTo("bone_giant");
+        verify(gameplay.getOccupationService()).setShape(session, "bone_giant");
+
+        data.getActiveEffects().forEach(effect -> effect.setDuration(0));
+        gameplay.getEffectHandler().syncShape(session, data);
+        verify(gameplay.getOccupationService()).setShape(session, null);
+    }
+
+    @Test
+    void aSpellWithoutWearIsNeverEmpty() {
+        add(item("rune~a", Map.of(), 1.0, Map.of("effects", "physical.defense:5:20", "wear", "0")));
+        data.getCachedBackpack().getItemIds().put("rune~a", 1);
+
+        assertThat(use("rune~a")).isTrue();
+        assertThat(use("rune~a")).isTrue();
+
+        assertThat(defense()).isEqualTo(5);
+        verify(gameplay, never()).getPlayerItemService();
+    }
+
+    @Test
+    void theShapeIsStillThereAfterANewLogin() {
+        data.getVital("adrenaline").setCurrent(100);
+        use("giant");
+
+        var handler = new SerializationHandler(gameplay);
+        AdventureData restored = new AdventureData();
+        restored.initDefaults();
+        handler.restoreData(restored, handler.serializeData(session, data));
+
+        assertThat(restored.getShapeModelId()).isEqualTo("bone_giant");
+    }
+
+    @Test
+    void aPlaceCanHaveItsPriceToo() {
+        Map<String, String> altar = Map.of("effects", "physical.defense:5:20", "cost", "mana:30");
+        data.getVital("mana").setCurrent(40);
+
+        for (int i = 0; i < 2; i++) {
+            action.handleBlockAction(session, 1, 2, 3, null, null, "effect", null, "interact", null, altar);
+        }
+
+        assertThat(data.getVitalCurrent("mana")).isEqualTo(10);
+        assertThat(defense()).isEqualTo(5);
     }
 
     private boolean use(String itemId) {
