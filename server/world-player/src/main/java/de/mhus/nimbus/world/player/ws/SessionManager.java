@@ -170,31 +170,6 @@ public class SessionManager {
     }
 
     /**
-     * Mark session as deprecated (connection lost, but keep session data).
-     * Updates WSession in Redis to DEPRECATED.
-     * Notifies world-control for instance cleanup (fire-and-forget).
-     */
-    public void deprecateSession(String webSocketId) {
-        getByWebSocketId(webSocketId).ifPresent(session -> {
-            session.setStatus(PlayerSession.SessionStatus.DEPRECATED);
-
-            // Update WSession to DEPRECATED in Redis
-            String sessionId = session.getSessionId();
-            if (sessionId != null) {
-                wSessionService.updateStatus(sessionId, WSessionStatus.CLOSED);
-                log.info("Updated WSession to CLOSED (deprecated locally): sessionId={}", sessionId);
-
-                // Notify world-control for instance cleanup (fire-and-forget)
-                if (session.getWorldId() != null && session.getEntityId() != null) {
-                    worldClientService.notifySessionClosed(session.getWorldId().getId(), session.getEntityId());
-                }
-            }
-
-            log.debug("Deprecated session for WebSocket: {}", webSocketId);
-        });
-    }
-
-    /**
      * Get all active sessions.
      */
     public Map<String, PlayerSession> getAllSessions() {

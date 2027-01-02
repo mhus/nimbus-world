@@ -8,6 +8,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -15,6 +16,7 @@ import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.shared.types.PlayerData;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.player.readiness.WebSocketSessionTracker;
 import de.mhus.nimbus.world.player.service.ClientService;
 import de.mhus.nimbus.world.player.service.OccupationService;
 import de.mhus.nimbus.world.player.service.PlayerService;
@@ -27,6 +29,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.WebSocketSession;
 
 class SessionManagerTest {
@@ -104,5 +107,19 @@ class SessionManagerTest {
         manager.removeSession("ws1");
 
         assertThat(session.getOccupiedItemId()).isEqualTo("horse");
+    }
+
+    @Test
+    void aBrokenConnectionEndsLikeAnyOther() throws Exception {
+        WebSocketSession webSocket = mock(WebSocketSession.class);
+        when(webSocket.getId()).thenReturn("ws1");
+        WorldWebSocketHandler handler =
+                new WorldWebSocketHandler(mock(WebSocketSessionTracker.class), manager, mock(MessageRouter.class));
+
+        handler.handleTransportError(webSocket, new java.io.IOException("Broken pipe"));
+        handler.afterConnectionClosed(webSocket, CloseStatus.GOING_AWAY);
+
+        verify(items).putOnTop(eq(WORLD), any(), anyInt());
+        verify(worldClient, times(1)).notifySessionClosed(WORLD.getId(), "@u1:hero");
     }
 }

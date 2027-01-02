@@ -76,16 +76,18 @@ public class WorldWebSocketHandler extends TextWebSocketHandler {
         tracker.decrement();
         log.info("WebSocket connection closed: session={}, status={}", webSocketSession.getId(), status);
 
-        // Remove session immediately. removeSession updates the Redis status to CLOSED
-        // and notifies world-control exactly once (a preceding deprecateSession would
-        // duplicate both the Redis status update and the fire-and-forget notification).
+        // Remove session immediately. removeSession saves the state of the player, updates the Redis
+        // status to CLOSED and notifies world-control exactly once.
         sessionManager.removeSession(webSocketSession.getId());
     }
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) throws Exception {
-        log.error("WebSocket transport error: session={}", session.getId(), exception);
-        sessionManager.deprecateSession(session.getId());
+        log.warn("WebSocket transport error: session={}", session.getId(), exception);
+        // The session ends in afterConnectionClosed like any other, there the state of the player is saved
+        if (session.isOpen()) {
+            session.close(CloseStatus.SERVER_ERROR);
+        }
     }
 
     private String extractWorldId(WebSocketSession session) {
