@@ -20,6 +20,7 @@ import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.movement.BlockBasedMovement;
+import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.redis.EffectTriggerPublisher;
@@ -131,7 +132,7 @@ class CombatBehaviorHandlerTest {
                         argThat(attack -> attack.getRadius() == 3
                                 && attack.getCenter().getX() == 10
                                 && "mage".equals(attack.getSourceEntityId())),
-                        eq(0.0),
+                        eq(AreaTiming.AT_ONCE),
                         eq(true),
                         eq(false));
     }
@@ -149,10 +150,25 @@ class CombatBehaviorHandlerTest {
         assertThat(pause.getWaypoints())
                 .singleElement()
                 .satisfies(waypoint -> assertThat(waypoint.getPose()).isEqualTo(ENTITY_POSES.IDLE));
-        verify(vitalDeltaPublisher).publishAreaAttack(any(), eq(2.0), eq(true), eq(false));
+        verify(vitalDeltaPublisher).publishAreaAttack(any(), eq(new AreaTiming(2, 0, 0.5)), eq(true), eq(false));
 
         handler.generateCombatPathway(state.getEntity(), state, 5000, WORLD, 0);
-        verify(vitalDeltaPublisher, times(2)).publishAreaAttack(any(), eq(2.0), eq(true), eq(false));
+        verify(vitalDeltaPublisher, times(2))
+                .publishAreaAttack(any(), eq(new AreaTiming(2, 0, 0.5)), eq(true), eq(false));
+    }
+
+    @Test
+    void lastingArea_isNotRepeatedBeforeItIsOver() {
+        WItem weapon = weapon("ranged");
+        weapon.setServer(Map.of("rangeType", "ranged", "area_radius", "3", "area_delay", "2", "area_duration", "5"));
+        state.setWeapon(weapon);
+
+        handler.generateCombatPathway(state.getEntity(), state, 1000, WORLD, 0);
+        handler.generateCombatPathway(state.getEntity(), state, 9000, WORLD, 0);
+        verify(vitalDeltaPublisher).publishAreaAttack(any(), any(AreaTiming.class), eq(true), eq(false));
+
+        handler.generateCombatPathway(state.getEntity(), state, 10000, WORLD, 0);
+        verify(vitalDeltaPublisher, times(2)).publishAreaAttack(any(), any(AreaTiming.class), eq(true), eq(false));
     }
 
     @Test

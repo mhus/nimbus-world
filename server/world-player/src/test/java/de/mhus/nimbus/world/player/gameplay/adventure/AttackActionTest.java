@@ -20,6 +20,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -173,7 +174,8 @@ class AttackActionTest {
                 .isTrue();
 
         var attack = ArgumentCaptor.forClass(VitalDeltaBroadcastMessage.class);
-        verify(gameplay.getVitalDeltaPublisher()).publishAreaAttack(attack.capture(), eq(2.0), eq(false), eq(true));
+        verify(gameplay.getVitalDeltaPublisher())
+                .publishAreaAttack(attack.capture(), eq(new AreaTiming(2, 0, 0.5)), eq(false), eq(true));
         assertThat(attack.getValue().getRadius()).isEqualTo(3);
         assertThat(attack.getValue().getCenter().getX()).isEqualTo(4);
     }

@@ -70,6 +70,8 @@ class CombatHandlerTest {
         combat.wearWeapon(session, data, SWORD, "attack1");
         combat.wearWeapon(session, data, SWORD, "attack1");
         combat.wearWeapon(session, data, SWORD, "attack2");
+        // an area may still strike after the next attack
+        combat.wearWeapon(session, data, SWORD, "attack1");
 
         verify(items, times(2)).wear(eq("r1"), eq(SWORD), anyDouble());
         assertThat(data.getCachedItems().get(SWORD).getCondition()).isEqualTo(0.9);

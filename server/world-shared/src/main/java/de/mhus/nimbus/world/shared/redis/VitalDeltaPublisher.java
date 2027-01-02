@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.shared.redis;
 
+import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.VitalType;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -134,24 +135,25 @@ public class VitalDeltaPublisher {
     }
 
     /**
-     * Publish an attack on an area that is announced: the strike comes after the delay and hits everybody who is
-     * in the area then. It comes even if the attacker is gone by that time.
-     *
-     * @param delaySeconds Seconds the warning is shown, 0 = strike at once like any other area attack
+     * Publish an attack on an area that is announced or lasts: each strike hits everybody who is in the area at that
+     * moment. They come even if the attacker is gone by that time.
      */
     public void publishAreaAttack(
-            VitalDeltaBroadcastMessage attack, double delaySeconds, boolean players, boolean entities) {
-        if (delaySeconds <= 0) {
-            publishAreaAttack(attack, players, entities);
-            return;
-        }
-        VitalDeltaBroadcastMessage strike = attack.toBuilder()
+            VitalDeltaBroadcastMessage attack, AreaTiming timing, boolean players, boolean entities) {
+        VitalDeltaBroadcastMessage avoidable = attack.toBuilder()
                 .radius(Math.max(attack.getRadius() - STRIKE_EDGE, attack.getRadius() / 2))
                 .sureHit(true)
                 .build();
-        long delayMs = Math.round((delaySeconds + STRIKE_GRACE_SECONDS) * 1000);
-        CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS)
-                .execute(() -> publishAreaAttack(strike, players, entities));
+        double start = timing.delay() > 0 ? timing.delay() + STRIKE_GRACE_SECONDS : 0;
+        for (int strike = 0; strike < timing.strikes(); strike++) {
+            if (!timing.isAvoidable(strike)) {
+                publishAreaAttack(attack, players, entities);
+                continue;
+            }
+            long delayMs = Math.round((start + strike * timing.interval()) * 1000);
+            CompletableFuture.delayedExecutor(delayMs, TimeUnit.MILLISECONDS)
+                    .execute(() -> publishAreaAttack(avoidable, players, entities));
+        }
     }
 
     /** Publish the result of an attack without a sound. */

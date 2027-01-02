@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.player.gameplay.GameplayAction;
 import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
@@ -245,7 +246,7 @@ public class AttackAction implements GameplayAction {
                 .build();
         if (areaCenter != null) {
             basic.getVitalDeltaPublisher()
-                    .publishAreaAttack(attack, WeaponUtil.getAreaDelay(weaponItem), playersAllowed, entitiesAllowed);
+                    .publishAreaAttack(attack, AreaTiming.of(weaponItem), playersAllowed, entitiesAllowed);
         } else {
             attack.setSourcePosition(session.getLastPosition());
             attack.setWeaponRange(WeaponRange.of(weaponItem));

@@ -40,6 +40,23 @@ class PlayerItemDtoServiceTest {
     }
 
     @Test
+    void thePlayerSeesTheAreaOfAWeapon() {
+        when(itemService.resolve(WORLD, "ember"))
+                .thenReturn(Optional.of(WItem.builder()
+                        .name("ember")
+                        .publicData(Item.builder().build())
+                        .server(Map.of("action", "attack", "type", "wand", "area_radius", "3", "area_duration", "5"))
+                        .build()));
+
+        var values = dtos.of(WORLD, "ember", 1).values();
+
+        assertThat(values.areaRadius()).isEqualTo(3);
+        assertThat(values.areaDelay()).isNull();
+        assertThat(values.areaDuration()).isEqualTo(5);
+        assertThat(values.areaInterval()).isEqualTo(0.5);
+    }
+
+    @Test
     void aBrokenWeaponDoesNothing() {
         sword(0);
 

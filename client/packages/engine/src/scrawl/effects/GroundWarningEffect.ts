@@ -3,7 +3,7 @@
  *
  * The edge shows the whole area from the beginning, so everybody sees where to go. The inside fills up until the
  * strike, so everybody sees how much time is left. The effect ends with the strike, the next step of a sequence
- * is the strike itself.
+ * is the strike itself. With pulse it shows an area that strikes again and again.
  */
 
 import { getLogger } from '@nimbus/shared';
@@ -22,6 +22,11 @@ const logger = getLogger('GroundWarningEffect');
 /** Distance to the ground, against flickering */
 const LIFT = 0.04;
 
+const DEFAULT_ALPHA = 0.85;
+
+/** Share of the light that is left right before the next strike */
+const DIMMED = 0.45;
+
 /** Width of the edge in blocks */
 const EDGE_WIDTH = 0.25;
 
@@ -32,7 +37,7 @@ export interface GroundWarningOptions {
   /** Radius in blocks, take area_radius of the item */
   radius: number;
 
-  /** Seconds until the strike, take area_delay of the item */
+  /** Seconds until the strike, take area_delay of the item. With pulse: seconds the area lasts, area_duration */
   duration: number;
 
   /** Color as hex string, default #ff3300 */
@@ -40,6 +45,12 @@ export interface GroundWarningOptions {
 
   /** Alpha/transparency (0-1, default 0.85) */
   alpha?: number;
+
+  /**
+   * Seconds between two strikes, take area_interval of the item. Then the effect shows an area that lasts: it is
+   * filled all the time and lights up with every strike.
+   */
+  pulse?: number;
 }
 
 /**
@@ -138,7 +149,7 @@ export class GroundWarningEffect extends ScrawlEffectHandler<GroundWarningOption
       }
     );
     material.setColor3('color', Color3.FromHexString(this.options.color ?? '#ff3300'));
-    material.setFloat('alpha', this.options.alpha ?? 0.85);
+    material.setFloat('alpha', this.options.alpha ?? DEFAULT_ALPHA);
     material.setFloat('progress', 0);
     material.setFloat('edge', Math.min(EDGE_WIDTH / this.options.radius, 0.5));
     material.backFaceCulling = false;
@@ -149,14 +160,26 @@ export class GroundWarningEffect extends ScrawlEffectHandler<GroundWarningOption
   }
 
   private animate = () => {
-    const progress = (this.now() - this.startTime) / Math.max(this.options.duration, 0.01);
+    const seconds = this.now() - this.startTime;
+    const progress = seconds / Math.max(this.options.duration, 0.01);
     if (progress >= 1) {
       this.stop();
       return;
     }
-    this.material?.setFloat('progress', progress);
+    this.showProgress(seconds, progress);
     this.animationHandle = requestAnimationFrame(this.animate);
   };
+
+  private showProgress(seconds: number, progress: number): void {
+    const pulse = this.options.pulse ?? 0;
+    if (pulse <= 0) {
+      this.material?.setFloat('progress', progress);
+      return;
+    }
+    const sinceStrike = (seconds % pulse) / pulse;
+    this.material?.setFloat('progress', 1);
+    this.material?.setFloat('alpha', (this.options.alpha ?? DEFAULT_ALPHA) * (1 - (1 - DIMMED) * sinceStrike));
+  }
 
   stop(): void {
     if (this.animationHandle !== null) {

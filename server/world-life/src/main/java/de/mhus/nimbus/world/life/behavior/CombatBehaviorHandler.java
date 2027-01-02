@@ -9,6 +9,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.movement.BlockBasedMovement;
 import de.mhus.nimbus.world.life.util.EntityServerData;
+import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
@@ -25,6 +26,7 @@ import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -178,7 +180,7 @@ public class CombatBehaviorHandler {
             // Move towards attacker
             return generateApproachPathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
         } else if (currentTime < state.getNextAttackTime()) {
-            // In range, but the last attack was announced: watch the attacker
+            // In range, but the last attack was announced or still lasts: watch the attacker
             return generateInPlacePathway(
                     entity,
                     currentTime,
@@ -187,8 +189,10 @@ public class CombatBehaviorHandler {
             // In range: attack and stay close
             state.setCombatAttackCount(state.getCombatAttackCount() + 1);
             performAttack(entity, state, entityPos, attackerPos, worldId);
-            long delayMs = getAttackDelayMs(state);
-            if (delayMs > 0) state.setNextAttackTime(currentTime + delayMs + ANNOUNCED_ATTACK_PAUSE_MS);
+            double areaSeconds = AreaTiming.of(state.getWeapon()).total();
+            if (areaSeconds > 0) {
+                state.setNextAttackTime(currentTime + Math.round(areaSeconds * 1000) + ANNOUNCED_ATTACK_PAUSE_MS);
+            }
             return generateAttackInPlacePathway(entity, state, entityPos, attackerPos, currentTime);
         }
     }
@@ -264,7 +268,7 @@ public class CombatBehaviorHandler {
     }
 
     private long getAttackDelayMs(SimulationState state) {
-        return Math.round(WeaponUtil.getAreaDelay(state.getWeapon()) * 1000);
+        return Math.round(AreaTiming.of(state.getWeapon()).delay() * 1000);
     }
 
     /**
@@ -293,6 +297,7 @@ public class CombatBehaviorHandler {
                 ? WeaponRange.of(state.getWeapon()).accuracyAt(WeaponUtil.distance(entityPos, attackerPos))
                 : 1;
         VitalDeltaBroadcastMessage attack = VitalDeltaBroadcastMessage.builder()
+                .attackId(UUID.randomUUID().toString())
                 .worldId(worldId.getId())
                 .sourceEntityId(entity.getName())
                 .damages(damages)
@@ -312,7 +317,7 @@ public class CombatBehaviorHandler {
                             .radius(areaRadius)
                             .areaFalloff(WeaponUtil.getAreaFalloff(state.getWeapon()))
                             .build(),
-                    WeaponUtil.getAreaDelay(state.getWeapon()),
+                    AreaTiming.of(state.getWeapon()),
                     true,
                     false);
             return;

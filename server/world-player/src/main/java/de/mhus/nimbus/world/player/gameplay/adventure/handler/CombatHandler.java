@@ -101,6 +101,7 @@ public class CombatHandler {
                     msg.getSourceEntityId(),
                     msg.getTargetEntityId(),
                     defense);
+            if (!data.isFirst(msg.getAttackId(), "blocked")) return;
             // Sound: attack blocked
             gameplay.getClientService()
                     .sendCommand(
@@ -117,7 +118,9 @@ public class CombatHandler {
         }
 
         // Adrenaline gain + combat timer reset for defender
-        gameplay.getEffectProcessor().addAdrenaline(data, 3.0);
+        if (data.isFirst(msg.getAttackId(), "adrenaline")) {
+            gameplay.getEffectProcessor().addAdrenaline(data, 3.0);
+        }
         gameplay.getEffectProcessor().onCombatAction(data);
 
         gameplay.getVitalsHandler().applyDamage(session, data, damage);
@@ -189,7 +192,7 @@ public class CombatHandler {
      */
     private void wearArmor(PlayerSession session, AdventureData data, VitalDeltaBroadcastMessage msg) {
         var items = data.getCachedItems();
-        if (items == null) return;
+        if (items == null || !data.isFirst(msg.getAttackId(), "armor")) return;
 
         boolean worn = false;
         for (String itemId : findProtectingItemIds(data)) {
@@ -246,11 +249,10 @@ public class CombatHandler {
         return !item.broken() && wear(session, item, getItemWear(item, FULL_CHARGE));
     }
 
-    /** The attack with this weapon has hit. It wears out once, no matter how many targets were hit. */
+    /** The attack with this weapon has hit. It wears out once, no matter how many targets were hit and how often. */
     public void wearWeapon(PlayerSession session, AdventureData data, String itemId, String attackId) {
         if (itemId == null || data.getCachedItems() == null) return;
-        if (attackId != null && attackId.equals(data.getLastWearAttackId())) return;
-        data.setLastWearAttackId(attackId);
+        if (!data.isFirst(attackId, "weapon")) return;
         WItem item = data.getCachedItems().get(itemId);
         if (ItemValues.isUsedUp(item)) return; // the charge was taken when it was used
         wear(session, data, item, DEFAULT_WEAPON_WEAR, AdventureSkills.COMBAT_WEAPON_CARE);

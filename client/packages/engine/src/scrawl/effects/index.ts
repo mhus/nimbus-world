@@ -11,6 +11,8 @@ export type { CommandEffectOptions } from './CommandEffect';
 export { CircleMarkerEffect } from './CircleMarkerEffect';
 export type { CircleMarkerOptions } from './CircleMarkerEffect';
 
+export { GroundFlamesEffect } from './GroundFlamesEffect';
+export type { GroundFlamesOptions } from './GroundFlamesEffect';
 export { GroundWarningEffect } from './GroundWarningEffect';
 export type { GroundWarningOptions } from './GroundWarningEffect';
 

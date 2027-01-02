@@ -43,6 +43,10 @@ public record PlayerItemDto(
      * @param defense by the type of the damage
      * @param rangeMin a target that is nearer can not be hit
      * @param rangeFalloff share of the hit chance that is lost at the full range
+     * @param areaRadius everybody around the target is hit
+     * @param areaDelay seconds until the area is hit
+     * @param areaDuration seconds the area is hit again and again
+     * @param areaInterval seconds between two hits of such an area
      * @param resistances share of the damage over time that is taken away, by its type, e.g. poison
      * @param seconds how long it works after it has been used, e.g. a raised shield, null if it works while it is worn
      */
@@ -55,6 +59,10 @@ public record PlayerItemDto(
             Double rangeMin,
             Double range,
             Double rangeFalloff,
+            Double areaRadius,
+            Double areaDelay,
+            Double areaDuration,
+            Double areaInterval,
             Map<String, Double> defense,
             Double evasion,
             Map<String, Double> resistances,

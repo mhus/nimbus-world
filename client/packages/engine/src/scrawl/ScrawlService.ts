@@ -10,6 +10,7 @@ import type { ScrawlExecContext } from './ScrawlExecContext';
 import { LogEffect } from './effects/LogEffect';
 import { CommandEffect } from './effects/CommandEffect';
 import { CircleMarkerEffect } from './effects/CircleMarkerEffect';
+import { GroundFlamesEffect } from './effects/GroundFlamesEffect';
 import { GroundWarningEffect } from './effects/GroundWarningEffect';
 import { ProjectileEffect } from './effects/ProjectileEffect';
 import { ParticleBeamEffect } from './effects/ParticleBeamEffect';
@@ -98,6 +99,9 @@ export class ScrawlService {
     // Register GroundWarningEffect to announce a strike on an area
     this.effectRegistry.register('groundWarning', GroundWarningEffect);
 
+    // Register GroundFlamesEffect for an area that burns
+    this.effectRegistry.register('groundFlames', GroundFlamesEffect);
+
     // Register ProjectileEffect for flying projectiles
     this.effectRegistry.register('projectile', ProjectileEffect);
 
@@ -146,6 +150,7 @@ export class ScrawlService {
         'command',
         'circleMarker',
         'groundWarning',
+        'groundFlames',
         'projectile',
         'particleBeam',
         'sound:loop',

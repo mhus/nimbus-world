@@ -13,6 +13,9 @@ const SEARCH_DOWN = 5;
 /** Index of the height of each top corner in the offsets of a block, in the order of CubeRenderer */
 const TOP_CORNER_OFFSETS = [13, 16, 19, 22];
 
+/** Only the corners of some tiles are outside of the circle, so this is nearly always enough */
+const MAX_TRIES = 10;
+
 /** Surface of one column: the heights of its corners (x,z), (x+1,z), (x+1,z+1), (x,z+1) */
 export interface GroundTile {
   x: number;
@@ -37,6 +40,25 @@ export function findGroundTiles(ground: GroundSource, center: EffectPosition, ra
     }
   }
   return tiles;
+}
+
+/** Random place on the ground in the circle, undefined if there is no ground */
+export function randomGroundPoint(
+  tiles: GroundTile[],
+  center: EffectPosition,
+  radius: number,
+  random: () => number = Math.random
+): EffectPosition | undefined {
+  for (let i = 0; i < MAX_TRIES && tiles.length > 0; i++) {
+    const { x, z, heights } = tiles[Math.floor(random() * tiles.length)];
+    const u = random();
+    const v = random();
+    const near = heights[0] * (1 - u) + heights[1] * u;
+    const far = heights[3] * (1 - u) + heights[2] * u;
+    const candidate = { x: x + u, y: near * (1 - v) + far * v, z: z + v };
+    if (Math.hypot(candidate.x - center.x, candidate.z - center.z) <= radius) return candidate;
+  }
+  return undefined;
 }
 
 function findGroundTile(ground: GroundSource, x: number, y: number, z: number): GroundTile | undefined {

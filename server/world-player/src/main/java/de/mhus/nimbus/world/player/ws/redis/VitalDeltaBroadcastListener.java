@@ -121,6 +121,8 @@ public class VitalDeltaBroadcastListener {
             AdventureGameplay adventureGameplay,
             VitalDeltaBroadcastMessage msg) {
         boolean hit = msg.getDelta() != 0;
+        // An area that lasts hits the same target again and again
+        if (!data.isFirst(msg.getAttackId(), msg.getSourceEntityId() + (hit ? "/hit" : "/blocked"))) return;
         String texture = hit ? "n:textures/actions/attack_hit.png" : "n:textures/actions/attack_blocked.png";
         clientService.sendCommand(session, "flashImage", List.of(texture, "500", "0.5"));
 

@@ -34,6 +34,10 @@ interface ValueDefinition {
   label: string;
   percent?: boolean;
   lowerIsBetter?: boolean;
+  /** Missing is not the same as 0, so there is nothing to compare with */
+  noZero?: boolean;
+  /** A size, no bonus */
+  unsigned?: boolean;
   /** Shown after the number, a value with a unit is no bonus */
   unit?: string;
 }
@@ -50,9 +54,13 @@ const DEFINITIONS: ValueDefinition[] = [
   ...DAMAGE_TYPES.map(({ type, damage }) => ({ key: `damage.${type}`, read: (v: PlayerItemValues) => v.damage?.[type], label: damage })),
   { key: 'accuracy', read: v => v.accuracy, label: 'Accuracy', percent: true },
   { key: 'critChance', read: v => v.critChance, label: 'Critical hit', percent: true },
-  { key: 'rangeMin', read: v => v.rangeMin, label: 'Minimum range', lowerIsBetter: true },
-  { key: 'range', read: v => v.range, label: 'Range' },
+  { key: 'rangeMin', read: v => v.rangeMin, label: 'Minimum range', unsigned: true, lowerIsBetter: true },
+  { key: 'range', read: v => v.range, label: 'Range', unsigned: true },
   { key: 'rangeFalloff', read: v => v.rangeFalloff && -v.rangeFalloff, label: 'Accuracy at full range', percent: true },
+  { key: 'areaRadius', read: v => v.areaRadius, label: 'Area radius', unsigned: true },
+  { key: 'areaDelay', read: v => v.areaDelay, label: 'Warning before the hit', unit: 's', lowerIsBetter: true },
+  { key: 'areaDuration', read: v => v.areaDuration, label: 'Area lasts', unit: 's' },
+  { key: 'areaInterval', read: v => v.areaInterval, label: 'Damage every', unit: 's', lowerIsBetter: true, noZero: true },
   ...DAMAGE_TYPES.map(({ type, defense }) => ({ key: `defense.${type}`, read: (v: PlayerItemValues) => v.defense?.[type], label: defense })),
   { key: 'evasion', read: v => v.evasion, label: 'Evasion', percent: true },
   { key: 'seconds', read: v => v.seconds, label: 'Lasts after use', unit: 's' },
@@ -64,7 +72,7 @@ const format = (value: number, definition: ValueDefinition): string => {
 };
 
 const formatValue = (value: number, definition: ValueDefinition): string =>
-  definition.key === 'range' || definition.key === 'rangeMin' || definition.unit ? format(value, definition) : formatSigned(value, definition);
+  definition.unsigned || definition.unit ? format(value, definition) : formatSigned(value, definition);
 
 /** Most values are a bonus for the one who uses the item */
 const formatSigned = (value: number, definition: ValueDefinition): string =>
@@ -73,10 +81,11 @@ const formatSigned = (value: number, definition: ValueDefinition): string =>
 const rows = computed(() => {
   const other = props.compareWith?.values;
   const values = DEFINITIONS
-    .filter(({ read }) => read(props.item.values) !== undefined || (other && read(other) !== undefined))
+    .filter(({ read, noZero }) => read(props.item.values) !== undefined || (other && !noZero && read(other) !== undefined))
     .map(definition => {
       const value = definition.read(props.item.values) ?? 0;
-      const delta = other ? value - (definition.read(other) ?? 0) : 0;
+      const otherValue = other && (definition.read(other) ?? (definition.noZero ? undefined : 0));
+      const delta = otherValue === undefined ? 0 : value - otherValue;
       const difference = formatSigned(delta, definition);
       return {
         label: definition.label,

@@ -5,10 +5,12 @@ import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dto.PlayerItemDto;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
+import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
+import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -104,6 +106,7 @@ public class PlayerItemDtoService {
             if (stat.startsWith(STAT_RESISTANCE)) resistances.put(stat.substring(STAT_RESISTANCE.length()), value);
         });
         WeaponRange range = ItemValues.isWeapon(item) ? WeaponRange.of(item) : new WeaponRange(0, 0, 0);
+        AreaTiming area = AreaTiming.of(item);
         return PlayerItemDto.Values.builder()
                 .damage(byType(effects, DamageType::damageStat))
                 .accuracy(best(effects, "physical.accuracy", "magical.accuracy"))
@@ -111,6 +114,10 @@ public class PlayerItemDtoService {
                 .rangeMin(positive(range.min()))
                 .range(positive(range.max()))
                 .rangeFalloff(positive(range.falloff()))
+                .areaRadius(positive(WeaponUtil.getAreaRadius(item)))
+                .areaDelay(positive(area.delay()))
+                .areaDuration(positive(area.duration()))
+                .areaInterval(area.duration() > 0 ? area.interval() : null)
                 .defense(byType(effects, DamageType::defenseStat))
                 .evasion(best(effects, "physical.evasion", "magical.evasion"))
                 .resistances(resistances.isEmpty() ? null : resistances)

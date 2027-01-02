@@ -7,9 +7,13 @@ import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.world.WItem;
 import de.mhus.nimbus.world.shared.world.WeatherEffect;
+import java.util.LinkedHashSet;
 import java.util.Map;
+import lombok.AccessLevel;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
+import lombok.Getter;
+import lombok.Setter;
 
 /**
  * Adventure gameplay state container.
@@ -24,6 +28,8 @@ public class AdventureData extends EntityCombatData {
     public static final double COMBAT_SECONDS = 10;
 
     private static final long NOTICE_INTERVAL_MS = 3000;
+
+    private static final int MAX_ATTACK_CONSEQUENCES = 200;
 
     /** Seconds since last combat action, an own attack or a hit taken. A new player has not fought yet */
     private double combatIdleTimer = COMBAT_SECONDS;
@@ -52,8 +58,10 @@ public class AdventureData extends EntityCombatData {
     /** Timestamp until which attacking is blocked by attack speed cooldown (transient, not persisted) */
     private transient long nextAttackAllowed;
 
-    /** The last attack that has worn the weapon, an area attack may hit several times (transient, not persisted) */
-    private transient String lastWearAttackId;
+    /** What the latest attacks have already caused, see {@link #isFirst} (transient, not persisted) */
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private final transient LinkedHashSet<String> attackConsequences = new LinkedHashSet<>();
 
     /** Timestamp until which the hands cannot be switched again (transient, not persisted) */
     private transient long nextHandSwitchAllowed;
@@ -102,6 +110,22 @@ public class AdventureData extends EntityCombatData {
 
         getVitals().put("adrenaline", VitalValue.of("adrenaline", 100, 0, "#FF8800", "Adrenaline", 5, 0.1));
         getVitals().put("air", VitalValue.of("air", 100, 0, "#88CCFF", "Air", 6));
+    }
+
+    /**
+     * An attack on an area may hit several targets and strike again and again. This tells whether something happens for
+     * the first time because of it, e.g. wear.
+     *
+     * @param attackId    null if the attack is not known, then it is always the first time
+     * @param consequence what happens
+     */
+    public boolean isFirst(String attackId, String consequence) {
+        if (attackId == null) return true;
+        synchronized (attackConsequences) {
+            if (!attackConsequences.add(attackId + "/" + consequence)) return false;
+            if (attackConsequences.size() > MAX_ATTACK_CONSEQUENCES) attackConsequences.removeFirst();
+            return true;
+        }
     }
 
     // --- Convenience accessors for backward compatibility ---

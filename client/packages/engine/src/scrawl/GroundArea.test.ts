@@ -1,4 +1,4 @@
-import { findGroundTiles, type GroundSource } from './GroundArea';
+import { findGroundTiles, randomGroundPoint, type GroundSource } from './GroundArea';
 
 /** Ground with the given height of the top block for each column */
 function ground(topBlock: (x: number, z: number) => number, offsets?: number[]): GroundSource {
@@ -39,5 +39,28 @@ describe('findGroundTiles', () => {
     const tiles = findGroundTiles(ground((x) => (x > 0 ? 80 : x < 0 ? 20 : 59)), CENTER, 1);
 
     expect(tiles.every((tile) => tile.x === 0)).toBe(true);
+  });
+});
+
+describe('randomGroundPoint', () => {
+  it('stays on the ground inside of the circle', () => {
+    const tiles = findGroundTiles(ground((x) => (x > 0 ? 60 : 59)), CENTER, 2);
+
+    for (let i = 0; i < 200; i++) {
+      const point = randomGroundPoint(tiles, CENTER, 2);
+      if (!point) continue;
+      expect(Math.hypot(point.x - CENTER.x, point.z - CENTER.z)).toBeLessThanOrEqual(2);
+      expect(point.y).toBe(point.x >= 1 ? 61 : 60);
+    }
+  });
+
+  it('follows a slope', () => {
+    const tile = { x: 0, z: 0, heights: [60, 61, 61, 60] as [number, number, number, number] };
+
+    expect(randomGroundPoint([tile], CENTER, 2, () => 0.5)).toEqual({ x: 0.5, y: 60.5, z: 0.5 });
+  });
+
+  it('finds nothing without ground', () => {
+    expect(randomGroundPoint([], CENTER, 2)).toBeUndefined();
   });
 });

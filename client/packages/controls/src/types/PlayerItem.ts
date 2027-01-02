@@ -35,6 +35,14 @@ export interface PlayerItemValues {
   range?: number;
   /** Share of the hit chance that is lost at the full range */
   rangeFalloff?: number;
+  /** Everybody around the target is hit */
+  areaRadius?: number;
+  /** Seconds until the area is hit */
+  areaDelay?: number;
+  /** Seconds the area is hit again and again */
+  areaDuration?: number;
+  /** Seconds between two hits of such an area */
+  areaInterval?: number;
   defense?: Partial<Record<DamageType, number>>;
   evasion?: number;
   /** Share of the damage over time that is taken away, by its type, e.g. poison */

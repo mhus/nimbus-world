@@ -86,7 +86,7 @@ public class VitalDeltaBroadcastMessage {
     /** Damage over time for the one who is hit, "damage:interval:duration:probability[:type]" */
     private String dot;
 
-    /** Identifies the attack, an area attack has a result for each target */
+    /** Identifies the attack, an area attack has a result for each target and each strike */
     private String attackId;
 
     /** Position of the attacker, null if the distance does not matter */
