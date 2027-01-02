@@ -8,6 +8,8 @@ import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.util.Map;
 import java.util.TreeSet;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class WarpManipulatorTest {
 
@@ -44,12 +46,13 @@ class WarpManipulatorTest {
         assertThat(land.getLevel(COAST + 1, 100)).isEqualTo(30);
     }
 
-    @Test
-    void largeShiftsOfNeighborHexesFitTogether() {
+    @ParameterizedTest
+    @ValueSource(strings = {"1", "2", "3", "4", "5", "6"})
+    void largeShiftsOfNeighborHexesFitTogether(String seed) {
         // The ground rises to the east, both flats only know 15 columns beyond their own ones
         WFlat west = hexFlat(0);
         WFlat east = hexFlat(70);
-        Map<String, String> parameters = Map.of("amount", "60", "scale", "200", "seed", "5");
+        Map<String, String> parameters = Map.of("amount", "60", "scale", "200", "seed", seed);
 
         manipulator.manipulate(west, 0, 0, 100, 100, parameters);
         manipulator.manipulate(east, 0, 0, 100, 100, parameters);
