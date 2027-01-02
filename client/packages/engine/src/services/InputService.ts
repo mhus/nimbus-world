@@ -184,8 +184,8 @@ export class InputService {
    * @param deltaTime Time since last frame in seconds
    */
   update(deltaTime: number): void {
-    // Skip input handling if disabled (DEAD mode)
-    if (!this.inputEnabled) {
+    // Skip input handling if disabled (DEAD mode) or while a scene is shown
+    if (!this.inputEnabled || this.appContext.services.sceneCamera?.isActive()) {
       return;
     }
 

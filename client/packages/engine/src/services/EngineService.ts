@@ -13,6 +13,7 @@ import { MaterialService } from './MaterialService';
 import { ModelService } from './ModelService';
 import { EntityRenderService } from './EntityRenderService';
 import { CameraService } from './CameraService';
+import { SceneCameraService } from './SceneCameraService';
 import { EnvironmentService } from './EnvironmentService';
 import { PlayerService } from './PlayerService';
 import { RenderService } from './RenderService';
@@ -59,6 +60,7 @@ export class EngineService {
 
   // Sub-services
   private cameraService?: CameraService;
+  private sceneCameraService?: SceneCameraService;
   private sunService?: SunService;
   private skyBoxService?: SkyBoxService;
   private moonService?: MoonService;
@@ -278,6 +280,9 @@ export class EngineService {
       this.cameraService.setPlayerService(this.playerService);
       logger.debug('CameraService connected to PlayerService');
 
+      this.sceneCameraService = new SceneCameraService(this.appContext, this.cameraService, this.playerService);
+      this.appContext.services.sceneCamera = this.sceneCameraService;
+
       // Initialize render service
       this.renderService = new RenderService(
         this.scene,
@@ -445,6 +450,7 @@ export class EngineService {
         this.inputService?.update(deltaTime);
         this.physicsService?.update(deltaTime); // Physics before player
         this.playerService?.update(deltaTime);
+        this.sceneCameraService?.update();
         this.cameraService?.update(deltaTime);
         this.appContext.services.entity?.updateFrame(); // Move entities along their pathways
         this.selectService?.update(deltaTime); // Update block selection and highlighting
@@ -816,6 +822,7 @@ export class EngineService {
     this.moonService?.dispose();
     this.skyBoxService?.dispose();
     this.sunService?.dispose();
+    this.sceneCameraService?.dispose();
     this.cameraService?.dispose();
     this.modelService?.dispose();
     this.materialService?.dispose();

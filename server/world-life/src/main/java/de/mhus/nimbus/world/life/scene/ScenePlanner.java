@@ -7,6 +7,8 @@ import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.generated.types.Waypoint;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.movement.DirectWalk;
+import de.mhus.nimbus.world.shared.world.SceneService.Action;
+import de.mhus.nimbus.world.shared.world.SceneService.Place;
 import de.mhus.nimbus.world.shared.world.SceneService.Scene;
 import de.mhus.nimbus.world.shared.world.SceneService.Step;
 import java.util.ArrayList;
@@ -34,21 +36,44 @@ public class ScenePlanner {
     private final DirectWalk directWalk;
 
     /**
-     * @param present where the entities are at the moment, steps of others are left out but take their time
-     * @return the parts of those who do something
+     * @param parts   of those who do something
+     * @param shots   of the camera, empty if the scene does not use it
+     * @param seconds how long the scene takes
      */
-    public List<ScenePart> plan(
-            Scene scene, Map<String, Waypoint> present, WorldId worldId, int epoch, long currentTime) {
+    public record Plan(List<ScenePart> parts, List<SceneCamera.Shot> shots, double seconds) {}
+
+    /**
+     * @param present where the entities are at the moment, steps of others are left out but take their time
+     */
+    public Plan plan(Scene scene, Map<String, Waypoint> present, WorldId worldId, int epoch, long currentTime) {
         Map<String, Track> tracks = new LinkedHashMap<>();
         long begin = currentTime;
         long end = currentTime;
+        long cameraEnd = currentTime;
+        List<SceneCamera.Shot> shots = new ArrayList<>();
         for (Step step : scene.steps()) {
             begin = step.isTogether() ? begin : end;
+            if (step.action() == Action.CAMERA) {
+                shots.add(shot(step, begin - currentTime));
+                cameraEnd = begin + millis(step, 0);
+                continue;
+            }
             Track track = track(tracks, present, step.actor(), currentTime);
             end = Math.max(end, play(step, track, tracks, present, begin, worldId, epoch));
         }
-        long endsAt = end;
-        return tracks.values().stream().map(track -> track.toPart(endsAt)).toList();
+        long endsAt = Math.max(end, cameraEnd);
+        return new Plan(
+                tracks.values().stream().map(track -> track.toPart(endsAt)).toList(),
+                shots,
+                (endsAt - currentTime) / 1000.0);
+    }
+
+    private static SceneCamera.Shot shot(Step step, long at) {
+        Place place = step.to();
+        return place == null
+                ? new SceneCamera.Shot(at, step.seconds(), null, null, null, null, null, null)
+                : new SceneCamera.Shot(
+                        at, step.seconds(), place.x(), place.y(), place.z(), step.lookAt(), step.yaw(), step.pitch());
     }
 
     /** @return when the step is done */

@@ -58,6 +58,11 @@ class SceneServiceTest {
         assertInvalid(Step.builder().actor("mira").action(Action.POSE), "needs a pose");
         assertInvalid(Step.builder().actor("mira").action(Action.TURN), "lookAt or yaw");
         assertInvalid(Step.builder().actor("mira").action(Action.TURN).lookAt("ghost"), "no entity ghost");
+        assertInvalid(Step.builder().action(Action.CAMERA).lookAt("mira"), "place to look from");
+        assertInvalid(
+                Step.builder().action(Action.CAMERA).to(new Place(1, null, 1)).lookAt("mira"), "height");
+        assertInvalid(Step.builder().action(Action.CAMERA).to(new Place(1, 70.0, 1)), "lookAt or yaw");
+        assertInvalid(Step.builder().action(Action.CAMERA).actor("mira"), "no actor");
         assertInvalid(Step.builder().action(Action.WAIT), "needs seconds");
         assertInvalid(Step.builder().action(Action.WAIT).seconds(600.0), "at most");
         assertThatThrownBy(() -> service.save(WORLD, new Scene("empty", null, List.of())))

@@ -22,6 +22,7 @@ import type { AppContext } from '../AppContext';
 import type { PlayerService } from './PlayerService';
 import { RENDERING_GROUPS } from '../config/renderingGroups';
 import { getFreeDistance } from '../utils/cameraCollision';
+import type { CameraView } from '../utils/sceneCamera';
 import { getCornerHeights } from './physics/SurfaceAnalyzer';
 
 const logger = getLogger('CameraService');
@@ -57,6 +58,9 @@ export class CameraService {
 
   /** How far the third-person camera got in the last frame, undefined in ego view */
   private thirdPersonPlace?: { shoulder: number; back: number; time: number };
+
+  /** Something else is shown than what the player looks at */
+  private showsOtherView: boolean = false;
 
   // Underwater effects
   private waterSphereMesh?: Mesh;
@@ -233,6 +237,36 @@ export class CameraService {
   }
 
   /**
+   * Show something else for this frame, the player still looks to the same direction
+   */
+  showView(view: CameraView): void {
+    if (!this.camera) {
+      return;
+    }
+    this.showsOtherView = true;
+    this.camera.position.set(view.x, view.y, view.z);
+    this.camera.rotation.set(view.pitch, view.yaw, 0);
+  }
+
+  /**
+   * Show what the player looks at again, the position follows with the next frame
+   */
+  showOwnView(): void {
+    if (this.camera && this.showsOtherView) {
+      this.showsOtherView = false;
+      this.camera.rotation.copyFrom(this.getOwnRotation());
+    }
+  }
+
+  isShowingOtherView(): boolean {
+    return this.showsOtherView;
+  }
+
+  private getOwnRotation(): Vector3 {
+    return new Vector3(this.cameraPitch * (Math.PI / 180), this.cameraYaw * (Math.PI / 180), 0);
+  }
+
+  /**
    * Set camera position for third-person view (orbiting around player)
    *
    * The camera starts at the eyes, moves to the shoulder and from there back. A solid block stops it on both ways, so it
@@ -335,14 +369,14 @@ export class CameraService {
   }
 
   /**
-   * Get camera rotation
+   * Get the direction the player looks to
    */
   getRotation(): Vector3 {
     if (!this.camera) {
       return Vector3.Zero();
     }
 
-    return this.camera.rotation.clone();
+    return this.showsOtherView ? this.getOwnRotation() : this.camera.rotation.clone();
   }
 
   /**

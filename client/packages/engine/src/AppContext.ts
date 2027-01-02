@@ -18,6 +18,7 @@ import type { ModalService } from './services/ModalService';
 import type { NotificationService } from './services/NotificationService';
 import type { CommandService } from './services/CommandService';
 import type { CameraService } from './services/CameraService';
+import type { SceneCameraService } from './services/SceneCameraService';
 import type { EnvironmentService } from './services/EnvironmentService';
 import type { PlayerService } from './services/PlayerService';
 import type { PhysicsService } from './services/PhysicsService';
@@ -103,6 +104,9 @@ export interface Services {
 
   /** Camera service for camera control and underwater effects */
   camera?: CameraService;
+
+  /** Shows scenes with their own camera */
+  sceneCamera?: SceneCameraService;
 
   /** Environment service for lighting, wind, and environmental effects */
   environment?: EnvironmentService;

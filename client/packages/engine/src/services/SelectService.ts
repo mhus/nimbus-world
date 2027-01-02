@@ -439,7 +439,7 @@ export class SelectService {
     const eyes = this.playerService.getPosition().clone();
     eyes.y += this.playerEyeHeight;
     const cameraService = this.appContext.services.camera;
-    if (!cameraService || this.playerService.isEgoView()) return eyes;
+    if (!cameraService || cameraService.isShowingOtherView() || this.playerService.isEgoView()) return eyes;
 
     const camera = cameraService.getPosition();
     const direction = this.calculateRayDirection(cameraService.getRotation());

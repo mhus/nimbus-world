@@ -107,6 +107,28 @@ class ScenePlannerTest {
     }
 
     @Test
+    void theCameraKeepsNobodyWaiting() {
+        ScenePlanner.Plan plan = planFor(
+                Step.builder().action(Action.CAMERA).to(new Place(5, 70.0, 5)).lookAt("mira"),
+                Step.builder().actor("mira").action(Action.SAY).text("Look!").seconds(3.0),
+                Step.builder()
+                        .action(Action.CAMERA)
+                        .to(new Place(9, 70.0, 5))
+                        .yaw(180.0)
+                        .seconds(4.0)
+                        .together(true),
+                Step.builder().actor("mira").action(Action.SAY).text("There!").seconds(2.0),
+                Step.builder().action(Action.CAMERA).seconds(1.0));
+
+        assertThat(plan.parts().getFirst().lines())
+                .extracting(ScenePart.Line::at)
+                .containsExactly(NOW, NOW + 3_000);
+        assertThat(plan.shots()).extracting(SceneCamera.Shot::at).containsExactly(0L, 0L, 5_000L);
+        assertThat(plan.shots().getLast().x()).isNull();
+        assertThat(plan.seconds()).as("the camera has to get back").isEqualTo(6);
+    }
+
+    @Test
     void followsTheGroundButDoesNotClimbWalls() {
         when(terrainService.getGroundHeight(any(), anyInt(), anyInt(), anyInt(), anyBoolean(), anyInt()))
                 .thenAnswer(call -> switch ((int) call.getArgument(2)) {
@@ -125,6 +147,10 @@ class ScenePlannerTest {
     }
 
     private List<ScenePart> plan(Step.StepBuilder... steps) {
+        return planFor(steps).parts();
+    }
+
+    private ScenePlanner.Plan planFor(Step.StepBuilder... steps) {
         return planner.plan(
                 new Scene(
                         "test",

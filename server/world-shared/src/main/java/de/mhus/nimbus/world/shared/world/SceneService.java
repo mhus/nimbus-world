@@ -38,7 +38,12 @@ public class SceneService {
         /** Speak, a bubble above the actor. Does not keep it from walking or from a pose. */
         SAY,
         /** Nothing happens for some time. */
-        WAIT
+        WAIT,
+        /**
+         * Show the scene from a place instead of the eyes of the player, until the next one of these steps. Without a
+         * place the player looks with the own eyes again. The steps after it do not wait for it.
+         */
+        CAMERA
     }
 
     /** @param steps one after the other, see {@link Step#together()} */
@@ -47,14 +52,16 @@ public class SceneService {
     public record Scene(String name, String description, List<Step> steps) {}
 
     /**
-     * @param actor    name of an entity, not used by WAIT
-     * @param to       WALK: where to
+     * @param actor    name of an entity, not used by WAIT and CAMERA
+     * @param to       WALK: where to. CAMERA: where it is, with the height
      * @param speed    WALK: blocks per second, null for the usual speed of the pose
      * @param pose     POSE: which one. WALK: how, null for WALK
-     * @param seconds  how long, null for a time that fits. WALK takes the time it needs
+     * @param seconds  how long, null for a time that fits. WALK takes the time it needs. CAMERA: time to glide to the
+     *                 place, null to be there at once
      * @param text     SAY: may have several languages
-     * @param lookAt   TURN: name of another entity
-     * @param yaw      TURN: direction in degrees if there is no lookAt: 0 north, 90 east, 180 south, 270 west
+     * @param lookAt   TURN: name of another entity. CAMERA: entity it follows with its look
+     * @param yaw      TURN, CAMERA: direction in degrees if there is no lookAt: 0 north, 90 east, 180 south, 270 west
+     * @param pitch    CAMERA: degrees downwards if there is no lookAt, null for straight ahead
      * @param together begins at the same time as the step before, otherwise when all before it are done
      */
     @Builder
@@ -70,6 +77,7 @@ public class SceneService {
             String text,
             String lookAt,
             Double yaw,
+            Double pitch,
             Boolean together) {
 
         public boolean isTogether() {
@@ -140,6 +148,10 @@ public class SceneService {
             require(step.seconds() != null, "WAIT needs seconds");
             return;
         }
+        if (step.action() == Action.CAMERA) {
+            validateCamera(world, step);
+            return;
+        }
         requireEntity(world, step.actor());
         switch (step.action()) {
             case WALK -> {
@@ -159,6 +171,23 @@ public class SceneService {
             case POSE -> require(step.pose() != null, "POSE needs a pose");
             case SAY -> require(StringUtils.isNotBlank(step.text()), "SAY needs a text");
             default -> throw new IllegalArgumentException("Unknown action " + step.action());
+        }
+    }
+
+    private void validateCamera(WorldId world, Step step) {
+        require(StringUtils.isBlank(step.actor()), "CAMERA has no actor, use lookAt");
+        boolean hasView = StringUtils.isNotBlank(step.lookAt()) || step.yaw() != null;
+        if (step.to() == null) {
+            require(!hasView, "CAMERA needs a place to look from");
+            return;
+        }
+        require(step.to().y() != null, "CAMERA needs the height of its place");
+        require(StringUtils.isNotBlank(step.lookAt()) != (step.yaw() != null), "CAMERA needs either lookAt or yaw");
+        require(
+                step.pitch() == null || step.yaw() != null && Math.abs(step.pitch()) < 90,
+                "The pitch belongs to the yaw and is less than 90");
+        if (StringUtils.isNotBlank(step.lookAt())) {
+            requireEntity(world, step.lookAt());
         }
     }
 

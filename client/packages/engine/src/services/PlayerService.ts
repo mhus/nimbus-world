@@ -474,9 +474,16 @@ export class PlayerService {
       { y: cameraYaw, p: 0 }
     );
 
-    if (!this.isEgoView()) {
-      this.entityRenderService.setEntityVisibility(this.playerAvatarEntityId, !this.isCameraInAvatar());
+    const isSeenFromOutside = this.cameraService.isShowingOtherView();
+    if (isSeenFromOutside || !this.isEgoView()) {
+      this.entityRenderService.setEntityVisibility(
+        this.playerAvatarEntityId,
+        isSeenFromOutside || !this.isCameraInAvatar()
+      );
+    } else if (this.wasSeenFromOutside) {
+      this.entityRenderService.setEntityVisibility(this.playerAvatarEntityId, false);
     }
+    this.wasSeenFromOutside = isSeenFromOutside;
 
     // Update pose (EntityRenderService checks if it changed internally)
     this.entityRenderService.updateEntityPose(
@@ -485,6 +492,9 @@ export class PlayerService {
       this.getPlayerSpeed()
     );
   }
+
+  /** A scene shows the figure in ego view too */
+  private wasSeenFromOutside: boolean = false;
 
   /** A wall can push the third-person camera into the figure, which would hide everything else then */
   private isCameraInAvatar(): boolean {

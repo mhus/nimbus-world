@@ -5,6 +5,7 @@ import de.mhus.nimbus.shared.engine.EngineMapper;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
+import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.world.ScenePlayback;
 import de.mhus.nimbus.world.shared.world.SceneService;
 import de.mhus.nimbus.world.shared.world.SceneService.Scene;
@@ -27,12 +28,16 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class ScenePlayer {
 
+    /** Command of the client, the argument is a {@link SceneCamera}. */
+    private static final String CMD_SCENE_CAMERA = "sceneCamera";
+
     private final SceneService sceneService;
     private final ScenePlanner planner;
     private final EntityStateRedisService entityStateRedisService;
     private final WWorldInstanceService worldInstanceService;
     private final WorldRedisMessagingService redisMessaging;
     private final EngineMapper engineMapper;
+    private final SessionCommandService sessionCommandService;
 
     /**
      * @param worldId instance, with the zone if the scene belongs to one
@@ -54,17 +59,24 @@ public class ScenePlayer {
                     }
                 });
 
-        long now = System.currentTimeMillis();
-        List<ScenePart> parts = planner.plan(scene, present, world, epochOf(world), now);
+        ScenePlanner.Plan plan = planner.plan(scene, present, world, epochOf(world), System.currentTimeMillis());
+        List<ScenePart> parts = plan.parts();
         List<String> missing =
                 actors.stream().filter(actor -> !present.containsKey(actor)).toList();
+        // A scene can show a place only, but without its actors there is nothing to see
+        boolean played = !parts.isEmpty() || actors.isEmpty();
         if (!parts.isEmpty()) {
             redisMessaging.publish(
                     world.getId(),
                     ScenePartsMessage.CHANNEL,
                     engineMapper.writeValueAsString(new ScenePartsMessage(world.getId(), name, parts)));
         }
-        double seconds = parts.isEmpty() ? 0 : (parts.getFirst().endsAt() - now) / 1000.0;
+        if (played && !plan.shots().isEmpty()) {
+            SceneCamera camera = new SceneCamera(world.getId(), plan.shots(), Math.round(plan.seconds() * 1000));
+            sessionCommandService.sendToWorld(
+                    world.getId(), CMD_SCENE_CAMERA, List.of(engineMapper.writeValueAsString(camera)));
+        }
+        double seconds = played ? plan.seconds() : 0;
         log.info("World {}: Scene {} for {}s, missing: {}", worldId, name, seconds, missing);
         return new ScenePlayback(
                 name, seconds, parts.stream().map(ScenePart::actor).toList(), missing);
