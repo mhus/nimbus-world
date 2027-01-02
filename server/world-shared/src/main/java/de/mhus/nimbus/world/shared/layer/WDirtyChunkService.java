@@ -4,8 +4,8 @@ import de.mhus.nimbus.world.shared.world.WHexGrid;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
@@ -39,26 +39,9 @@ public class WDirtyChunkService {
      */
     @Transactional
     public void markChunkDirty(String worldId, String chunkKey, String reason) {
-        Optional<WDirtyChunk> existingOpt = dirtyChunkRepository.findByWorldIdAndChunkKey(worldId, chunkKey);
-
-        if (existingOpt.isPresent()) {
-            // Update existing entry
-            WDirtyChunk existing = existingOpt.get();
-            existing.touch();
-            existing.setReason(reason);
-            dirtyChunkRepository.save(existing);
-            log.trace("Updated dirty chunk: world={} chunk={} reason={}", worldId, chunkKey, reason);
-        } else {
-            // Create new entry
-            WDirtyChunk dirtyChunk = WDirtyChunk.builder()
-                    .worldId(worldId)
-                    .chunkKey(chunkKey)
-                    .reason(reason)
-                    .build();
-            dirtyChunk.touch();
-            dirtyChunkRepository.save(dirtyChunk);
-            log.debug("Marked chunk dirty: world={} chunk={} reason={}", worldId, chunkKey, reason);
-        }
+        mongoTemplate.upsert(
+                markerQuery(worldId, chunkKey), markUpdate(Instant.now(), newMark(), reason), WDirtyChunk.class);
+        log.debug("Marked chunk dirty: world={} chunk={} reason={}", worldId, chunkKey, reason);
     }
 
     /**
@@ -76,33 +59,50 @@ public class WDirtyChunkService {
 
         // Single unordered bulk upsert instead of a find+save per chunk (was
         // O(2N) round-trips; callers can pass thousands of chunks).
-        Instant now = Instant.now();
+        Update update = markUpdate(Instant.now(), newMark(), reason);
         BulkOperations bulk = mongoTemplate.bulkOps(BulkOperations.BulkMode.UNORDERED, WDirtyChunk.class);
         for (String chunkKey : chunkKeys) {
-            Query query = new Query(
-                    Criteria.where("worldId").is(worldId).and("chunkKey").is(chunkKey));
-            Update update = new Update()
-                    .set("worldId", worldId)
-                    .set("chunkKey", chunkKey)
-                    .set("timestamp", now)
-                    .set("reason", reason);
-            bulk.upsert(query, update);
+            bulk.upsert(markerQuery(worldId, chunkKey), update);
         }
         bulk.execute();
 
         log.info("Marked {} chunks dirty: world={} reason={}", chunkKeys.size(), worldId, reason);
     }
 
+    /** The upsert takes world and chunk of a new marker from the query. */
+    private static Query markerQuery(String worldId, String chunkKey) {
+        return new Query(Criteria.where("worldId").is(worldId).and("chunkKey").is(chunkKey));
+    }
+
+    private static Update markUpdate(Instant now, String mark, String reason) {
+        return new Update().set("timestamp", now).set("mark", mark).set("reason", reason);
+    }
+
+    private static String newMark() {
+        return UUID.randomUUID().toString();
+    }
+
     /**
-     * Clear a dirty chunk (after successful regeneration).
+     * Clear a dirty chunk after it was rendered. It stays dirty if it was marked again
+     * since, the rendered version may not contain that change.
      *
-     * @param worldId  World identifier
-     * @param chunkKey Chunk key
+     * @param rendered the marker as it was read before the rendering
      */
     @Transactional
-    public void clearDirtyChunk(String worldId, String chunkKey) {
-        dirtyChunkRepository.deleteByWorldIdAndChunkKey(worldId, chunkKey);
-        log.debug("Cleared dirty chunk: world={} chunk={}", worldId, chunkKey);
+    public void clearDirtyChunk(WDirtyChunk rendered) {
+        long deleted = mongoTemplate
+                .remove(
+                        new Query(Criteria.where("_id")
+                                .is(rendered.getId())
+                                .and("mark")
+                                .is(rendered.getMark())),
+                        WDirtyChunk.class)
+                .getDeletedCount();
+        log.debug(
+                "{} dirty chunk: world={} chunk={}",
+                deleted == 0 ? "Keeping" : "Cleared",
+                rendered.getWorldId(),
+                rendered.getChunkKey());
     }
 
     /**

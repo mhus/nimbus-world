@@ -261,7 +261,7 @@ public class ChunkUpdateService {
                 lockService.refreshLock(worldId, lockToken, Duration.ofMinutes(1));
 
                 if (regenerateChunk(worldId, dirtyChunk.getChunkKey())) {
-                    dirtyChunkService.clearDirtyChunk(worldId, dirtyChunk.getChunkKey());
+                    dirtyChunkService.clearDirtyChunk(dirtyChunk);
                     successCount++;
                 } else {
                     dirtyChunkService.markChunkDirty(worldId, dirtyChunk.getChunkKey(), "regeneration_failed_retry");

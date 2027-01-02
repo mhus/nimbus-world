@@ -51,9 +51,8 @@ public class WDirtyChunk implements Identifiable {
     private String reason;
 
     /**
-     * Update the timestamp to current time.
+     * Differs every time the chunk is marked, so that one marked again while it is
+     * rendered can be told from the one that was rendered.
      */
-    public void touch() {
-        timestamp = Instant.now();
-    }
+    private String mark;
 }

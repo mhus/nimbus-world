@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.types.ChunkData;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.shared.layer.WDirtyChunk;
 import de.mhus.nimbus.world.shared.layer.WDirtyChunkService;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerOverlayService;
@@ -124,6 +125,23 @@ class ChunkUpdateServiceTest {
 
         verify(chunkService, never()).replaceChunkVersions(any(), any(), any());
         verify(chunkService, never()).deleteAllChunkVersions(any(), any());
+    }
+
+    @Test
+    void clearsTheMarkerItHasReadBeforeTheRendering() {
+        WDirtyChunk marker = WDirtyChunk.builder()
+                .id("m1")
+                .worldId(WORLD)
+                .chunkKey(CHUNK)
+                .mark("first")
+                .build();
+        when(lockService.acquireLock(WORLD)).thenReturn("token");
+        when(dirtyChunkService.getDirtyChunks(WORLD, 10)).thenReturn(List.of(marker));
+        when(overlayService.generateChunk(any(), any(), anyList(), any())).thenReturn(Optional.of(new ChunkData()));
+
+        assertThat(service.processDirtyChunks(WORLD, 10)).isEqualTo(1);
+
+        verify(dirtyChunkService).clearDirtyChunk(marker);
     }
 
     private static WEpochMeta epoch(int epoch) {

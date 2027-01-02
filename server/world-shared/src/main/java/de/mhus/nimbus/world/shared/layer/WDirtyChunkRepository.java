@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.shared.layer;
 
 import java.util.List;
-import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.mongodb.repository.MongoRepository;
 import org.springframework.stereotype.Repository;
@@ -11,11 +10,6 @@ import org.springframework.stereotype.Repository;
  */
 @Repository
 public interface WDirtyChunkRepository extends MongoRepository<WDirtyChunk, String> {
-
-    /**
-     * Find specific dirty chunk.
-     */
-    Optional<WDirtyChunk> findByWorldIdAndChunkKey(String worldId, String chunkKey);
 
     /**
      * Find all dirty chunks for a world, ordered by timestamp (oldest first).
@@ -32,11 +26,6 @@ public interface WDirtyChunkRepository extends MongoRepository<WDirtyChunk, Stri
      * Check if chunk is dirty.
      */
     boolean existsByWorldIdAndChunkKey(String worldId, String chunkKey);
-
-    /**
-     * Delete specific dirty chunk.
-     */
-    void deleteByWorldIdAndChunkKey(String worldId, String chunkKey);
 
     /**
      * Count dirty chunks for a world (monitoring).
