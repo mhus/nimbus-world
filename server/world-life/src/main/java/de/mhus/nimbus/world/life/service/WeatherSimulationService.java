@@ -167,8 +167,10 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
                 .forEach(world -> {
                     String worldId = world.getFullId();
                     epochCache.put(worldId, epochSwitch.epoch());
-                    findHexes(worldId, multiWorldChunkService.getActiveChunks(world))
-                            .forEach(hex -> reloadWeather(worldId, hex));
+                    Set<HexVector2> hexes = findHexes(worldId, multiWorldChunkService.getActiveChunks(world));
+                    // Also those without players, they would keep the old weather
+                    worldWeatherStates.get(worldId).values().forEach(state -> hexes.add(state.hex));
+                    hexes.forEach(hex -> reloadWeather(worldId, hex));
                 });
     }
 
@@ -196,12 +198,11 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
     private void reloadWeather(String worldId, HexVector2 hex) {
         Set<ChunkCoordinate> activeChunks =
                 WorldId.of(worldId).map(multiWorldChunkService::getActiveChunks).orElse(Set.of());
-        if (!findHexes(worldId, activeChunks).contains(hex)) {
-            return;
-        }
+        // Without players it is read again when somebody comes
+        boolean active = findHexes(worldId, activeChunks).contains(hex);
         Map<String, HexWeatherState> hexStates = worldWeatherStates.get(worldId);
         boolean hadWeather = hexStates.remove(TypeUtil.toStringHexCoord(hex)) != null;
-        if (!initializeHexWeather(worldId, hex, hexStates) && hadWeather) {
+        if (!(active && initializeHexWeather(worldId, hex, hexStates)) && hadWeather) {
             runningWeatherService.remove(worldId, hex);
             sessionCommandService.sendToHexGrid(
                     worldId,
@@ -218,7 +219,7 @@ public class WeatherSimulationService implements MultiWorldChunkService.WorldChu
                 ? 0
                 : world.getPublicData().getHexGridSize();
         if (hexGridSize <= 0) {
-            return Set.of();
+            return new LinkedHashSet<>();
         }
         int chunkSize = world.getPublicData().getChunkSize();
         Set<HexVector2> hexes = new LinkedHashSet<>();

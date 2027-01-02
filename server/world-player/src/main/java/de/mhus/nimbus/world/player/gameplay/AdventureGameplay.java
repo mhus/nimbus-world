@@ -544,7 +544,7 @@ public class AdventureGameplay extends BasicGameplay {
 
     /**
      * Resolve the gameMode for the player's current hex grid position.
-     * Uses a cache on PlayerSession to avoid DB queries when the hex position hasn't changed.
+     * Uses a cache on PlayerSession to avoid DB queries when the hex position and the epoch haven't changed.
      *
      * @param session The player session
      * @return gameMode string (e.g. "P", "E", "PE") or empty string if no hex grid / no gameMode
@@ -560,32 +560,18 @@ public class AdventureGameplay extends BasicGameplay {
         int worldZ = (int) pos.getZ();
         HexVector2 hexPos = HexMathUtil.flatToHex(TypeUtil.vector2int(worldX, worldZ), hexGridSize);
 
-        // Check cache: only query DB if hex position changed
-        if (session.getCachedHexQ() != null
-                && session.getCachedHexR() != null
-                && session.getCachedHexQ() == hexPos.getQ()
-                && session.getCachedHexR() == hexPos.getR()) {
-            return session.getCachedGameMode() != null ? session.getCachedGameMode() : "";
+        int epoch = session.getEpoch();
+        PlayerSession.GameModeOfHex known = session.getGameModeOfHex();
+        if (known != null && known.epoch() == epoch && hexPos.equals(known.hex())) {
+            return known.gameMode();
         }
 
-        // Update cache
-        session.setCachedHexQ(hexPos.getQ());
-        session.setCachedHexR(hexPos.getR());
-
-        String worldId = session.getWorldId().getId();
         String gameMode = hexGridService
-                .findByWorldIdAndPosition(worldId, hexPos, session.getEpoch())
+                .findByWorldIdAndPosition(session.getWorldId().getId(), hexPos, epoch)
                 .map(WHexGrid::getParameters)
                 .map(params -> params.get("gameMode"))
                 .orElse("");
-
-        session.setCachedGameMode(gameMode);
-
-        // Also cache in AdventureData for easy access
-        if (session.getGameplayData() instanceof AdventureData data) {
-            data.setCachedGameMode(gameMode);
-        }
-
+        session.setGameModeOfHex(new PlayerSession.GameModeOfHex(hexPos, epoch, gameMode));
         return gameMode;
     }
 }

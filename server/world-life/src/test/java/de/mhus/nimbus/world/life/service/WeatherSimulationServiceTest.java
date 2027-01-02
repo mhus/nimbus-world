@@ -20,6 +20,7 @@ import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.life.model.ChunkCoordinate;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.session.SessionCommandService;
+import de.mhus.nimbus.world.shared.world.EpochSwitchMessage;
 import de.mhus.nimbus.world.shared.world.HexChangedMessage;
 import de.mhus.nimbus.world.shared.world.HexSettingsService;
 import de.mhus.nimbus.world.shared.world.HexWeather;
@@ -177,6 +178,28 @@ class WeatherSimulationServiceTest {
         service.weatherSimulationLoop();
 
         verifySent("rain");
+    }
+
+    @Test
+    void anotherEpochHasItsOwnWeatherAlsoWhereNobodyIs() {
+        start(RAIN);
+        clearInvocations(sessionCommandService);
+        // The player has gone to another hex
+        when(chunkService.getActiveChunks(any())).thenReturn(Set.of(new ChunkCoordinate(100, 100)));
+
+        send(EpochSwitchMessage.CHANNEL, new EpochSwitchMessage(1, WORLD.getId()));
+        service.weatherSimulationLoop();
+
+        verifySent("clear");
+        verify(runningWeatherService).remove(FULL_ID, HEX);
+
+        when(hexSettingsService.findHex(FULL_ID, HEX, 1)).thenReturn(Optional.of(hex));
+        when(hexSettingsService.findWeather(hex, 1)).thenReturn(Optional.of(permanent("snow")));
+        clearInvocations(sessionCommandService);
+        service.onChunksActivated(WORLD, CHUNKS);
+        service.weatherSimulationLoop();
+
+        verifySent("snow");
     }
 
     @Test

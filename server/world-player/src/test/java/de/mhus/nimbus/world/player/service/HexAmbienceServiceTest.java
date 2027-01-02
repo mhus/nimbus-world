@@ -100,6 +100,15 @@ class HexAmbienceServiceTest {
     }
 
     @Test
+    void endsTheWeatherOfThePreviousEpoch() {
+        session.setWeather("rain");
+
+        moveTo(0);
+
+        verify(playerWeatherService).startWeather(session, List.of("clear"));
+    }
+
+    @Test
     void endsSoundAndWeatherOfThePreviousHex() {
         when(settingsService.findAudio(eq(village), anyInt()))
                 .thenReturn(Optional.of(new HexAudio("r:song.mp3", false, 0.5)));

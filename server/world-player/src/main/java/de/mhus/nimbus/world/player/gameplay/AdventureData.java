@@ -71,9 +71,6 @@ public class AdventureData extends EntityCombatData {
     /** Position at the last check of the places with triggers (transient, not persisted) */
     private transient Vector3 lastTriggerPosition;
 
-    /** Cached gameMode from the current hex grid (transient, not persisted) */
-    private transient String cachedGameMode;
-
     /** Timestamp when player died (0 = alive). Server waits before disconnecting. (transient, not persisted) */
     private transient long deathTimestamp;
 

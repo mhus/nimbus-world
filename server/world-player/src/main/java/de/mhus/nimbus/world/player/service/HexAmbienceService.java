@@ -111,10 +111,17 @@ public class HexAmbienceService {
                 runningWeatherService.find(session.getWorldId().getFullId(), session.getCurrentHex());
         if (running.isPresent()) {
             playerWeatherService.startWeather(session, running.get());
-        } else if (!hasWeather(session, hex) && previous != null && hasWeather(session, findHex(session, previous))) {
+        } else if (!hasWeather(session, hex) && broughtWeather(session, previous)) {
             // Otherwise the rain would follow the player
             playerWeatherService.startWeather(session, List.of(RunningWeatherService.CLEAR));
         }
+    }
+
+    /** @param previous null if the player was nowhere or if the epoch is another one now, there it is the same hex */
+    private boolean broughtWeather(PlayerSession session, HexVector2 previous) {
+        return previous == null
+                ? session.getWeather() != null && !RunningWeatherService.CLEAR.equals(session.getWeather())
+                : hasWeather(session, findHex(session, previous));
     }
 
     private boolean hasWeather(PlayerSession session, Optional<WHexGrid> hex) {

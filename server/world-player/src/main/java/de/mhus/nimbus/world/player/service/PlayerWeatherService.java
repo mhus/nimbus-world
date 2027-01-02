@@ -25,6 +25,7 @@ public class PlayerWeatherService {
     /** @param args the scenario and its parameters */
     public void startWeather(PlayerSession session, List<String> args) {
         clientService.sendCommand(session, RunningWeatherService.COMMAND, args);
+        session.setWeather(args.isEmpty() ? null : args.getFirst());
 
         WeatherEffect previous = session.getWeatherEffect();
         WeatherEffect effect = args.isEmpty() || session.getWorldId() == null

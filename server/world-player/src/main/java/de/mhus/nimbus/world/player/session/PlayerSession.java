@@ -93,10 +93,11 @@ public class PlayerSession {
     private int chunkSize = 16;
     private int hexGridSize;
 
-    // Cache for gameMode lookup (avoid DB query when hex position unchanged)
-    private Integer cachedHexQ;
-    private Integer cachedHexR;
-    private String cachedGameMode;
+    /** Avoids a query as long as the player stays in the hex, null if it is not known yet. */
+    private volatile GameModeOfHex gameModeOfHex;
+
+    /** The mode of a hex can change with the epoch. */
+    public record GameModeOfHex(HexVector2 hex, int epoch, String gameMode) {}
 
     /** Hex the player is in, the session gets the weather of it. Not set for editors. */
     private volatile HexVector2 currentHex;
@@ -105,6 +106,9 @@ public class PlayerSession {
     private volatile String hexTitle;
 
     private volatile String hexAudio;
+
+    /** Scenario of the weather that was sent to the client, null if there was none yet. */
+    private volatile String weather;
 
     /** What the weather around the player does to thirst, stamina and walking. */
     private volatile WeatherEffect weatherEffect = WeatherEffect.NONE;
