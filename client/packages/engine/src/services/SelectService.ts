@@ -25,6 +25,7 @@ import type { EntityService } from './EntityService';
 import type { Block } from '@nimbus/shared';
 import type { ClientBlock } from '../types/ClientBlock';
 import { mergeBlockModifier } from '../utils/BlockModifierMerge';
+import { findCloseTarget } from '../utils/closeTarget';
 import { RENDERING_GROUPS } from '../config/renderingGroups';
 
 const logger = getLogger('SelectService');
@@ -573,7 +574,9 @@ export class SelectService {
 
       // Fallback: If raycast missed, find nearest entity in view cone
       // This provides tolerance for entities not exactly in crosshair
-      const nearestEntity = this.findNearestEntityInViewCone(eyePosition, direction, radius);
+      const nearestEntity =
+        this.findNearestEntityInViewCone(eyePosition, direction, radius) ??
+        this.findEntityInFrontOfFigure(eyePosition, rotation.y, radius);
 
       if (nearestEntity) {
         logger.debug('Interactive entity selected (cone fallback)', {
@@ -1579,6 +1582,22 @@ export class SelectService {
     } catch (error) {
       ExceptionHandler.handle(error, 'SelectService.fireShortcut', { shortcutNr });
     }
+  }
+
+  /**
+   * In third-person view the line of sight passes beside the player, so who stands right in front of the figure can not be
+   * in the middle of the screen. Further away it can, there the middle of the screen decides alone.
+   */
+  private findEntityInFrontOfFigure(aimOrigin: Vector3, yaw: number, radius: number): ClientEntity | null {
+    if (!this.entityService || this.playerService.isEgoView()) return null;
+
+    const figure = this.playerService.getPosition();
+    const side = Math.hypot(aimOrigin.x - figure.x, aimOrigin.z - figure.z);
+    const myPlayerId = this.appContext.playerInfo?.playerId;
+    const candidates = this.entityService
+      .getAllEntities()
+      .filter((entity) => entity.entity.interactive && entity.id !== myPlayerId);
+    return findCloseTarget(figure, yaw, Math.min(radius, side + 1), candidates);
   }
 
   /**
