@@ -39,4 +39,23 @@ describe('EntityService', () => {
     expect(await service.getEntity('mira')).toBe(first);
     expect(requests.filter(url => url.startsWith('entity/'))).toHaveLength(1);
   });
+
+  it('remembers the own model of somebody in another shape', async () => {
+    const mira = (await service.getEntity('mira'))!;
+
+    mira.entity.overlayModel = 'giant';
+    service.reloadEntityModel('mira', 'giant');
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(requests).toContain('model/giant');
+    expect(mira.entity.model).toBe('princess');
+
+    // Back again before the next shape is loaded
+    const own = await service.getEntityModel('princess');
+    mira.entity.overlayModel = 'wolf';
+    service.reloadEntityModel('mira', 'wolf');
+    mira.entity.overlayModel = undefined;
+    service.reloadEntityModel('mira', mira.entity.model);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(mira.model).toBe(own);
+  });
 });

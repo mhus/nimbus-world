@@ -431,11 +431,24 @@ export class SelectService {
   }
 
   /**
+   * Where the line of sight passes the player: the eyes in ego view, beside the head in third-person view. What is
+   * between the camera and the player is not selected, and the reach counts from the player.
+   */
+  private getAimOrigin(): Vector3 {
+    const eyes = this.playerService.getPosition().clone();
+    eyes.y += this.playerEyeHeight;
+    const cameraService = this.appContext.services.camera;
+    if (!cameraService || this.playerService.isEgoView()) return eyes;
+
+    const camera = cameraService.getPosition();
+    const direction = this.calculateRayDirection(cameraService.getRotation());
+    return camera.add(direction.scale(Math.max(0, Vector3.Dot(eyes.subtract(camera), direction))));
+  }
+
+  /**
    * Get selected block using current player position and rotation
    *
-   * FIX: Raycast now starts from eye level (player.position + eyeHeight)
-   * instead of from feet (player.position). This gives correct block selection
-   * matching where the player is actually looking.
+   * The raycast starts at the player and selects what is in the middle of the screen, see getAimOrigin.
    *
    * @param mode Selection mode
    * @param radius Maximum search distance
@@ -446,13 +459,6 @@ export class SelectService {
     radius: number = 5.0
   ): ClientBlock | null {
     try {
-      // Get player feet position
-      const feetPosition = this.playerService.getPosition();
-
-      // FIX: Start raycast from eye level, not feet!
-      const eyePosition = feetPosition.clone();
-      eyePosition.y += this.playerEyeHeight; // Add cached eye height
-
       // Get camera rotation from CameraService via reflection
       // (PlayerService doesn't expose rotation directly)
       const cameraService = this.appContext.services.camera;
@@ -463,8 +469,7 @@ export class SelectService {
 
       const rotation = cameraService.getRotation();
 
-      // Use eye position for raycast (not feet!)
-      return this.getSelectedBlock(mode, eyePosition, rotation, radius);
+      return this.getSelectedBlock(mode, this.getAimOrigin(), rotation, radius);
     } catch (error) {
       ExceptionHandler.handle(error, 'SelectService.getSelectedBlockFromPlayer', {
         mode,
@@ -488,11 +493,6 @@ export class SelectService {
         return null;
       }
 
-      // Get player eye position
-      const feetPosition = this.playerService.getPosition();
-      const eyePosition = feetPosition.clone();
-      eyePosition.y += this.playerEyeHeight;
-
       // Get camera rotation
       const cameraService = this.appContext.services.camera;
       if (!cameraService) {
@@ -504,7 +504,8 @@ export class SelectService {
       // Calculate ray direction from rotation
       const direction = this.calculateRayDirection(rotation);
 
-      // Create ray from eye position
+      // Create ray from beside the player
+      const eyePosition = this.getAimOrigin();
       const ray = new Ray(eyePosition, direction, radius);
 
       // Pick with ray - only check visible meshes

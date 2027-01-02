@@ -21,12 +21,19 @@ import type { PhysicsService, MovementMode } from './PhysicsService';
 import type { PlayerEntity } from '../types/PlayerEntity';
 import type { ModifierStack, Modifier } from './ModifierService';
 import { StackName } from './ModifierService';
-import type { EntityPositionUpdateMessage, EntityPositionUpdateData, PlayerMovementStateChangedEvent, VitalsData } from '@nimbus/shared';
+import type { EntityPositionUpdateMessage, EntityPositionUpdateData, PlayerMovementStateChangedEvent, OverlayMovementConfig, VitalsData } from '@nimbus/shared';
 import { EntityRenderService }  from "./EntityRenderService";
 import { NotificationType } from '../types/Notification';
 import type { StatusEffect } from '../types/StatusEffect';
 
 const logger = getLogger('PlayerService');
+
+/** Third-person camera for a figure of the usual height, in blocks */
+const PLAYER_HEIGHT = 1.8;
+const THIRD_PERSON_DISTANCE = 5;
+const THIRD_PERSON_HEIGHT = 1.5;
+/** The camera looks over the right shoulder, the figure does not hide the target */
+const THIRD_PERSON_SIDE = 2;
 
 /** What an effect keeps the player from, counterpart of Paralysis on the server */
 export interface Paralysis {
@@ -91,13 +98,16 @@ export class PlayerService {
 
   // Overlay model state (mount, vehicle, occupation)
   private overlayModelId?: string;
-  private overlayModelData?: import('@nimbus/shared').EntityModel;
+  private overlayFromEgoView = false;
+  /** Height of the overlay model in blocks, 0 without one */
+  private overlayHeight = 0;
+  private overlayChange: Promise<void> = Promise.resolve();
+  /** Movement before a mount or vehicle, undefined without one */
   private savedMovementState?: {
     effectiveSpeed: number;
     effectiveJumpSpeed: number;
     effectiveTurnSpeed: number;
     cachedEyeHeight: number;
-    wasEgoView?: boolean;
   };
 
   /**
@@ -428,9 +438,13 @@ export class PlayerService {
       );
     } else {
       // Third-person: Camera orbits around player (independent rotation)
+      // A giant needs more room to be seen from head to foot
+      const additionalHeight = Math.max(0, this.overlayHeight - PLAYER_HEIGHT);
       this.cameraService.setThirdPersonPosition(
         this.playerEntity.position,
-        5.0 // Distance from player
+        THIRD_PERSON_DISTANCE + additionalHeight * 1.5,
+        THIRD_PERSON_HEIGHT + additionalHeight * 0.75,
+        THIRD_PERSON_SIDE + additionalHeight * 0.5
       );
     }
   }
@@ -562,6 +576,16 @@ export class PlayerService {
 
     // Fallback if stack not available
     return basePose;
+  }
+
+  /**
+   * Play the animation of a pose from its beginning the next time the avatar has this pose, e.g. for the next strike.
+   *
+   * @returns duration of the animation in milliseconds, undefined if the avatar does not have it
+   */
+  restartAvatarPose(pose: number): number | undefined {
+    if (!this.playerAvatarEntityId) return undefined;
+    return this.entityRenderService?.restartPose(this.playerAvatarEntityId, pose);
   }
 
   /**
@@ -1812,7 +1836,6 @@ export class PlayerService {
 
     // Clear overlay state
     this.overlayModelId = undefined;
-    this.overlayModelData = undefined;
     this.savedMovementState = undefined;
 
     logger.debug('PlayerService disposed');
@@ -1824,74 +1847,12 @@ export class PlayerService {
 
   /**
    * Apply an overlay model to the player.
-   * Locks movement mode to the overlay's configured mode and overrides speed/dimensions.
+   * A model with overlayMovement is a mount or a vehicle: it locks the movement mode to the configured one and overrides
+   * speed and dimensions. Any other model is only another shape, the player moves as before.
    * Called by OverlayModelCommand when server sends the command.
    */
-  async applyOverlayModel(modelId: string): Promise<void> {
-    const entityService = this.appContext.services.entity;
-    if (!entityService) {
-      logger.error('EntityService not available for overlay');
-      return;
-    }
-
-    // Load the overlay EntityModel
-    const entityModel = await entityService.getEntityModel(modelId);
-    if (!entityModel) {
-      logger.error('Overlay entity model not found', { modelId });
-      return;
-    }
-
-    const overlayMovement = entityModel.overlayMovement;
-    if (!overlayMovement) {
-      logger.error('EntityModel has no overlayMovement config', { modelId });
-      return;
-    }
-
-    // Save current movement values for restore on release
-    this.savedMovementState = {
-      effectiveSpeed: this.playerEntity.effectiveSpeed,
-      effectiveJumpSpeed: this.playerEntity.effectiveJumpSpeed,
-      effectiveTurnSpeed: this.playerEntity.effectiveTurnSpeed,
-      cachedEyeHeight: this.playerEntity.cachedEyeHeight,
-    };
-
-    this.overlayModelId = modelId;
-    this.overlayModelData = entityModel;
-
-    // Override movement values from overlay config
-    this.playerEntity.effectiveSpeed = overlayMovement.speed;
-    this.playerEntity.effectiveJumpSpeed = overlayMovement.jumpSpeed ?? 0;
-    if (overlayMovement.eyeHeight) {
-      this.playerEntity.cachedEyeHeight = overlayMovement.eyeHeight;
-    }
-    if (overlayMovement.turnSpeed) {
-      this.playerEntity.effectiveTurnSpeed = overlayMovement.turnSpeed;
-    }
-
-    // Lock movement mode
-    const mode = overlayMovement.movementMode as MovementMode;
-    this.playerEntity.movementMode = mode;
-
-    // Sync camera with new eye height
-    this.syncCameraToPlayer();
-
-    // Switch to third-person view automatically
-    if (this.playerViewModifier && this.isEgoView()) {
-      this.savedMovementState!.wasEgoView = true;
-      this.playerViewModifier.setValue(false); // false = third-person
-    }
-
-    // Swap third-person model to overlay model
-    await this.loadThirdPersonModel(modelId);
-
-    logger.info('Overlay model applied', {
-      modelId,
-      movementMode: mode,
-      speed: overlayMovement.speed,
-      eyeHeight: overlayMovement.eyeHeight,
-    });
-
-    this.emit('overlayChanged', { modelId, active: true });
+  applyOverlayModel(modelId: string): Promise<void> {
+    return this.queueOverlayChange(() => this.changeOverlayModel(modelId));
   }
 
   /**
@@ -1899,32 +1860,63 @@ export class PlayerService {
    * Restores original movement values and player model.
    * Called by OverlayModelCommand when server sends empty args.
    */
-  async removeOverlayModel(): Promise<void> {
+  removeOverlayModel(): Promise<void> {
+    return this.queueOverlayChange(() => this.restoreOwnModel());
+  }
+
+  /** Models are loaded asynchronously, one change after the other leaves the last one in place */
+  private queueOverlayChange(change: () => Promise<void>): Promise<void> {
+    this.overlayChange = this.overlayChange
+      .then(change)
+      .catch(error => logger.error('Failed to change overlay model', undefined, error as Error));
+    return this.overlayChange;
+  }
+
+  private async changeOverlayModel(modelId: string): Promise<void> {
+    const entityModel = await this.appContext.services.entity?.getEntityModel(modelId);
+    if (!entityModel) {
+      logger.error('Overlay entity model not found', { modelId });
+      return;
+    }
+
+    // Another overlay may be replaced, the player gets back to the view from before the first one
+    const wasEgoView = this.overlayModelId ? this.overlayFromEgoView : this.isEgoView();
+    this.unlockMovement();
+
+    this.overlayModelId = modelId;
+    this.overlayFromEgoView = wasEgoView;
+    this.overlayHeight = entityModel.dimensions?.walk?.height ?? 0;
+    if (entityModel.overlayMovement) this.lockMovement(entityModel.overlayMovement);
+
+    // Switch to third-person view automatically
+    if (this.isEgoView()) {
+      this.initializeViewModeModifiers();
+      this.playerViewModifier?.setValue(false); // false = third-person
+    }
+
+    // Swap third-person model to overlay model
+    await this.loadThirdPersonModel(modelId);
+
+    logger.info('Overlay model applied', { modelId, mounted: this.isMounted() });
+    this.emit('overlayChanged', { modelId, active: true });
+  }
+
+  private async restoreOwnModel(): Promise<void> {
     if (!this.overlayModelId) {
       logger.debug('No overlay to remove');
       return;
     }
 
     const previousModelId = this.overlayModelId;
-
-    // Restore saved movement values
-    if (this.savedMovementState) {
-      this.playerEntity.effectiveSpeed = this.savedMovementState.effectiveSpeed;
-      this.playerEntity.effectiveJumpSpeed = this.savedMovementState.effectiveJumpSpeed;
-      this.playerEntity.effectiveTurnSpeed = this.savedMovementState.effectiveTurnSpeed;
-      this.playerEntity.cachedEyeHeight = this.savedMovementState.cachedEyeHeight;
-    }
-
-    // Restore movement mode to walk
-    this.playerEntity.movementMode = 'walk';
-    this.currentMovementState = PlayerMovementState.WALK;
+    this.unlockMovement();
 
     // Restore view mode if it was ego before overlay
-    if (this.savedMovementState?.wasEgoView && this.playerViewModifier) {
-      this.playerViewModifier.setValue(true); // true = ego view
+    if (this.overlayFromEgoView) {
+      this.playerViewModifier?.setValue(true); // true = ego view
     }
-
-    // Sync camera with restored eye height
+    this.overlayModelId = undefined;
+    this.overlayFromEgoView = false;
+    this.overlayHeight = 0;
     this.syncCameraToPlayer();
 
     // Restore original third-person model
@@ -1933,21 +1925,46 @@ export class PlayerService {
       await this.loadThirdPersonModel(originalModelId);
     }
 
-    // Clear overlay state
-    this.overlayModelId = undefined;
-    this.overlayModelData = undefined;
-    this.savedMovementState = undefined;
-
     logger.info('Overlay model removed', { previousModelId });
-
     this.emit('overlayChanged', { modelId: undefined, active: false });
   }
 
+  /** Move as the mount or the vehicle does */
+  private lockMovement(overlayMovement: OverlayMovementConfig): void {
+    this.savedMovementState = {
+      effectiveSpeed: this.playerEntity.effectiveSpeed,
+      effectiveJumpSpeed: this.playerEntity.effectiveJumpSpeed,
+      effectiveTurnSpeed: this.playerEntity.effectiveTurnSpeed,
+      cachedEyeHeight: this.playerEntity.cachedEyeHeight,
+    };
+
+    this.playerEntity.effectiveSpeed = overlayMovement.speed;
+    this.playerEntity.effectiveJumpSpeed = overlayMovement.jumpSpeed ?? 0;
+    if (overlayMovement.eyeHeight) {
+      this.playerEntity.cachedEyeHeight = overlayMovement.eyeHeight;
+    }
+    if (overlayMovement.turnSpeed) {
+      this.playerEntity.effectiveTurnSpeed = overlayMovement.turnSpeed;
+    }
+    this.playerEntity.movementMode = overlayMovement.movementMode as MovementMode;
+    this.syncCameraToPlayer();
+  }
+
+  /** Move as before lockMovement, nothing happens if the movement is not locked */
+  private unlockMovement(): void {
+    if (!this.savedMovementState) return;
+    Object.assign(this.playerEntity, this.savedMovementState);
+    this.savedMovementState = undefined;
+    this.playerEntity.movementMode = 'walk';
+    this.currentMovementState = PlayerMovementState.WALK;
+    this.syncCameraToPlayer();
+  }
+
   /**
-   * Check if an overlay model is currently active.
+   * Check if the player is on a mount or in a vehicle, not only in another shape.
    */
-  hasOverlayModel(): boolean {
-    return this.overlayModelId !== undefined;
+  isMounted(): boolean {
+    return this.savedMovementState !== undefined;
   }
 
   /**

@@ -8,12 +8,18 @@
  */
 
 import {Item, FullItem} from '@nimbus/shared';
-import { getLogger, ExceptionHandler, ENTITY_POSES } from '@nimbus/shared';
+import { getLogger, ExceptionHandler } from '@nimbus/shared';
 import { getItemRange } from './TargetingService';
 import type { AppContext } from '../AppContext';
 import { StackName } from './ModifierService';
+import type { Modifier } from './ModifierService';
+import { isHandShortcut } from '../utils/handShortcuts';
+import { FIST_POSE, getUsePose } from '../utils/itemPoses';
 
 const logger = getLogger('ItemService');
+
+/** For a model without the animation */
+const DEFAULT_POSE_MS = 1000;
 
 /**
  * ItemService manages item data from server
@@ -25,8 +31,8 @@ export class ItemService {
   /** Pending requests to avoid duplicate fetches */
   private pendingRequests: Map<string, Promise<Item | null>> = new Map();
 
-  /** Active pose timers (for duration cleanup) */
-  private poseTimers: Map<string, number> = new Map();
+  /** Pose of the item that is used at the moment */
+  private usePose?: { modifier: Modifier<number>; timer: number };
 
   constructor(private appContext: AppContext) {
     logger.debug('ItemService initialized');
@@ -229,6 +235,8 @@ export class ItemService {
   ): Promise<void> {
     try {
       if (!itemId) {
+        const shortcut = this.appContext.services.player?.getPlayerEntity().playerInfo.shortcuts?.[shortcutKey];
+        if (isHandShortcut(shortcut?.type)) this.activatePose(FIST_POSE);
         logger.debug('No itemId for shortcut activation', { shortcutKey });
         return;
       }
@@ -341,16 +349,9 @@ export class ItemService {
 
       // Handle pose animation if defined
       if (pose) {
-        // Get pose ID from ENTITY_POSES
-        const poseId = (ENTITY_POSES as any)[pose.toUpperCase()];
-        if (poseId === undefined) {
-          logger.warn('Unknown pose', { pose, itemId });
-          return;
-        }
-
-        // Activate pose with priority 10 (overrides idle=100, but not calculated movement poses)
-        // Default duration: 1000ms
-        this.activatePose(poseId, 1000, itemId);
+        const poseId = getUsePose(pose);
+        if (poseId === undefined) return;
+        this.activatePose(poseId);
 
         logger.debug('Shortcut pose activated', { shortcutKey, itemId, pose, poseId });
       }
@@ -375,37 +376,32 @@ export class ItemService {
   }
 
   /**
-   * Activate a pose for a specific duration
+   * Play the animation of a pose once, from its beginning even if it is still playing
    *
    * @param poseId Pose ID from ENTITY_POSES
-   * @param durationMs Duration in milliseconds
-   * @param modifierId Unique ID for this modifier
    */
-  private activatePose(poseId: number, durationMs: number, modifierId: string): void {
+  private activatePose(poseId: number): void {
     const poseStack = this.appContext.services.modifier?.getModifierStack<number>(StackName.PLAYER_POSE);
     if (!poseStack) {
       logger.warn('PLAYER_POSE stack not available');
       return;
     }
 
-    // Clear existing timer for this modifier if any
-    const existingTimer = this.poseTimers.get(modifierId);
-    if (existingTimer) {
-      clearTimeout(existingTimer);
-      this.poseTimers.delete(modifierId);
-    }
+    this.endUsePose();
+    const durationMs = this.appContext.services.player?.restartAvatarPose(poseId) ?? DEFAULT_POSE_MS;
 
-    // Add modifier with priority 10 (higher than default, overrides idle)
-    const modifier = poseStack.addModifier(poseId, 10);
+    // Priority 10 is higher than the calculated pose (100): standing and walking
+    this.usePose = {
+      modifier: poseStack.addModifier(poseId, 10),
+      timer: window.setTimeout(() => this.endUsePose(), durationMs),
+    };
+  }
 
-    // Set timer to remove modifier after duration
-    const timer = window.setTimeout(() => {
-      modifier.close();
-      this.poseTimers.delete(modifierId);
-      logger.debug('Pose duration expired', { modifierId, durationMs });
-    }, durationMs);
-
-    this.poseTimers.set(modifierId, timer);
+  private endUsePose(): void {
+    if (!this.usePose) return;
+    clearTimeout(this.usePose.timer);
+    this.usePose.modifier.close();
+    this.usePose = undefined;
   }
 
   /**
@@ -435,9 +431,7 @@ export class ItemService {
    * Dispose service
    */
   dispose(): void {
-    // Clear all pose timers
-    this.poseTimers.forEach((timer) => clearTimeout(timer));
-    this.poseTimers.clear();
+    this.endUsePose();
 
     this.itemCache.clear();
     this.pendingRequests.clear();

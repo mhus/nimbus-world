@@ -299,9 +299,10 @@ export class EntityService {
       const entity = data as Entity;
 
       // Load entity model
-      const model = await this.getEntityModel(entity.model);
+      const modelId = entity.overlayModel || entity.model;
+      const model = await this.getEntityModel(modelId);
       if (!model) {
-        logger.warn('Entity model not found for entity', { entityId, modelId: entity.model });
+        logger.warn('Entity model not found for entity', { entityId, modelId });
         return null;
       }
 
@@ -589,7 +590,7 @@ export class EntityService {
 
   /**
    * Reload entity model - removes and re-adds entity with a different model.
-   * Used when overlay model changes on remote players.
+   * Used when overlay model changes on remote players. The entity keeps its own model to get back to it.
    */
   reloadEntityModel(entityId: string, newModelId: string): void {
     const clientEntity = this.entityCache.get(entityId);
@@ -597,9 +598,6 @@ export class EntityService {
       logger.warn('Entity not found for model reload', { entityId });
       return;
     }
-
-    // Update model reference on entity
-    clientEntity.entity.model = newModelId;
 
     // Load the new model first and only then swap it in and re-render. The old
     // model stays in place until the new one is ready, so `clientEntity.model`
@@ -610,6 +608,8 @@ export class EntityService {
           logger.warn('Entity model not found for reload', { entityId, newModelId });
           return;
         }
+        // Changed again meanwhile
+        if ((clientEntity.entity.overlayModel || clientEntity.entity.model) !== newModelId) return;
         clientEntity.model = model;
         // Recreate the render mesh with the new model.
         this.emit('removed', entityId);

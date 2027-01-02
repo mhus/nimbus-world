@@ -40,8 +40,8 @@ export class JumpHandler extends InputHandler {
  */
 export class CycleMovementStateHandler extends InputHandler {
   protected onActivate(value: number): void {
-    // If overlay is active, F key triggers dismount instead of movement cycle
-    if (this.playerService.hasOverlayModel()) {
+    // On a mount or in a vehicle, F key triggers dismount instead of movement cycle
+    if (this.playerService.isMounted()) {
       logger.debug('Overlay active, sending dismount to server');
       const networkService = this.appContext?.services?.network;
       if (networkService) {

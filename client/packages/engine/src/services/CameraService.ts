@@ -228,8 +228,10 @@ export class CameraService {
    *
    * @param playerPosition Player's position
    * @param distance Distance from player
+   * @param height Height of the point the camera orbits around
+   * @param side Distance of the camera to the right of the player
    */
-  setThirdPersonPosition(playerPosition: Vector3, distance: number): void {
+  setThirdPersonPosition(playerPosition: Vector3, distance: number, height: number, side: number): void {
     if (!this.camera) {
       logger.warn('Cannot set third-person position: camera not initialized');
       return;
@@ -242,9 +244,9 @@ export class CameraService {
     // Calculate offset from player based on camera rotation
     // Camera orbits around player
     const horizontalDistance = distance * Math.cos(pitchRad);
-    const offsetX = -Math.sin(yawRad) * horizontalDistance;
-    const offsetZ = -Math.cos(yawRad) * horizontalDistance;
-    const offsetY = distance * Math.sin(pitchRad) + 1.5; // Height based on pitch + base height
+    const offsetX = -Math.sin(yawRad) * horizontalDistance + Math.cos(yawRad) * side;
+    const offsetZ = -Math.cos(yawRad) * horizontalDistance - Math.sin(yawRad) * side;
+    const offsetY = distance * Math.sin(pitchRad) + height; // Height based on pitch + base height
 
     // Set camera position
     this.camera.position.set(
@@ -271,6 +273,9 @@ export class CameraService {
     }
 
     this.camera.rotation.set(pitch, yaw, roll);
+    // The next movement of the mouse and the third-person view go on from here
+    this.cameraPitch = pitch * (180 / Math.PI);
+    this.cameraYaw = yaw * (180 / Math.PI);
   }
 
   /**

@@ -519,7 +519,7 @@ export class EntityRenderService {
     if (rendered.currentPose === pose) {
       // Don't restart the animation, only adjust it if the entity gets faster or slower
       if (rendered.currentAnimation && rendered.currentSpeedMultiplier !== undefined) {
-        const speedRatio = this.getSpeedRatio(rendered.currentSpeedMultiplier, velocity);
+        const speedRatio = this.getSpeedRatio(rendered.currentSpeedMultiplier, rendered.currentAnimation.loopAnimation, velocity);
         if (rendered.currentAnimation.speedRatio !== speedRatio) {
           rendered.currentAnimation.speedRatio = speedRatio;
         }
@@ -546,11 +546,7 @@ export class EntityRenderService {
       return;
     }
 
-    // Find animation group by name (instantiated animations have entity prefix)
-    const animation = rendered.animations.find(a =>
-      a.name === poseConfig.animationName ||
-      a.name === `entity_${entityId}_${poseConfig.animationName}`
-    );
+    const animation = this.findAnimation(rendered, poseConfig.animationName);
     if (!animation) {
       logger.warn('Animation not found', {
         entityId,
@@ -567,7 +563,7 @@ export class EntityRenderService {
     }
 
     // Play new animation
-    animation.start(poseConfig.loop, this.getSpeedRatio(poseConfig.speedMultiplier, velocity));
+    animation.start(poseConfig.loop, this.getSpeedRatio(poseConfig.speedMultiplier, poseConfig.loop, velocity));
     rendered.currentAnimation = animation;
     rendered.currentSpeedMultiplier = poseConfig.speedMultiplier;
     rendered.currentPose = pose; // Remember current pose
@@ -575,9 +571,28 @@ export class EntityRenderService {
     logger.debug('Entity animation changed', { entityId, pose, animationName: poseConfig.animationName });
   }
 
-  /** The animation is played faster the faster the entity moves */
-  private getSpeedRatio(speedMultiplier: number, velocity?: number): number {
-    return velocity !== undefined && velocity > 0 ? speedMultiplier * velocity : speedMultiplier;
+  /** Instantiated animations have the entity as prefix */
+  private findAnimation(rendered: RenderedEntity, animationName: string): AnimationGroup | undefined {
+    return rendered.animations?.find(a => a.name === animationName || a.name === `entity_${rendered.id}_${animationName}`);
+  }
+
+  /**
+   * Play the animation of a pose from its beginning the next time the entity gets this pose, even if it has it already.
+   *
+   * @returns duration of the animation in milliseconds, undefined if the entity does not have it
+   */
+  restartPose(entityId: string, pose: number): number | undefined {
+    const rendered = this.renderedEntities.get(entityId);
+    const poseConfig = this.entityService.getCachedEntity(entityId)?.model.poseMapping.get(pose);
+    const animation = rendered && poseConfig && this.findAnimation(rendered, poseConfig.animationName);
+    if (!animation) return undefined;
+    if (rendered.currentPose === pose) rendered.currentPose = undefined;
+    return (animation.getLength() * 1000) / (poseConfig.speedMultiplier || 1);
+  }
+
+  /** Walking and running is played faster the faster the entity moves, a strike or a jump is not */
+  private getSpeedRatio(speedMultiplier: number, loop: boolean, velocity?: number): number {
+    return loop && velocity !== undefined && velocity > 0 ? speedMultiplier * velocity : speedMultiplier;
   }
 
   /**

@@ -16,7 +16,7 @@ export interface HandItem {
 
 type ItemLoader = (itemId: string) => Promise<HandItem | null>;
 
-const isHandShortcut = (type?: string): boolean => type === 'left_hand' || type === 'right_hand';
+export const isHandShortcut = (type?: string): boolean => type === 'left_hand' || type === 'right_hand';
 
 /** Whether the item can only be used when a hand holds it. Others, e.g. a flask, are used out of the backpack. */
 export function needsHand(item: HandItem | null | undefined): boolean {
