@@ -348,26 +348,34 @@ public class LayerModelTools implements McpToolBean {
         int touched = 0;
         int chunks = 0;
         if (!Strings.isBlank(modelName)) {
-            Optional<WLayerModel> modelOpt =
-                    layerService.findModelByLayerDataIdAndName(layer.getLayerDataId(), modelName);
-            if (modelOpt.isEmpty()) {
-                throw new McpToolException("model not found: " + modelName);
-            }
-            chunks = transferToTerrain(layerService.saveModel(modelOpt.get()));
+            String modelId = layerService
+                    .findModelSummaryByLayerDataIdAndName(layer.getLayerDataId(), modelName)
+                    .orElseThrow(() -> new McpToolException("model not found: " + modelName))
+                    .getId();
+            chunks = touchModel(modelId).orElse(0);
             touched = 1;
         } else {
             // Load only IDs first to avoid heavy memory load, then process one by one
             List<String> modelIds = layerService.getModelIds(layer.getLayerDataId());
             for (String modelId : modelIds) {
-                Optional<WLayerModel> modelOpt = layerService.loadModelById(modelId);
-                if (modelOpt.isPresent()) {
-                    chunks += transferToTerrain(layerService.saveModel(modelOpt.get()));
+                Optional<Integer> written = touchModel(modelId);
+                if (written.isPresent()) {
+                    chunks += written.get();
                     touched++;
                 }
             }
         }
 
         return Map.of("touched", touched, "chunks", chunks, "layerId", layerId);
+    }
+
+    /**
+     * Calculate the size of a model again and write it into the terrain.
+     *
+     * @return number of written chunks, empty if there is no such model any more
+     */
+    private Optional<Integer> touchModel(String modelId) {
+        return layerService.updateModel(modelId, model -> {}).map(this::transferToTerrain);
     }
 
     /**

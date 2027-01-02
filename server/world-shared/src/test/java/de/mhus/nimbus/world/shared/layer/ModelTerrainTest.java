@@ -7,11 +7,16 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.types.Block;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.WorldInfo;
+import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
 import de.mhus.nimbus.world.shared.world.WWorld;
 import de.mhus.nimbus.world.shared.world.WWorldService;
 import java.util.ArrayList;
@@ -65,6 +70,9 @@ class ModelTerrainTest {
     @Mock
     private MongoTemplate mongoTemplate;
 
+    @Mock
+    private WorldRedisLockService lockService;
+
     @InjectMocks
     private WLayerService injected;
 
@@ -77,6 +85,8 @@ class ModelTerrainTest {
     @BeforeEach
     void setUp() {
         ReflectionTestUtils.setField(injected, "modelResolver", new LayerModelResolver(modelRepository));
+        lenient().when(lockService.acquireGenericLock(any(), any())).thenReturn("token");
+        ReflectionTestUtils.setField(injected, "writeLock", new LayerWriteLock(lockService));
         service = spy(injected);
 
         WWorld world = mock(WWorld.class);
@@ -235,6 +245,22 @@ class ModelTerrainTest {
 
         assertThatThrownBy(() -> service.manualAdjustCenter("mill", 1, 0, 0))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void changesOfModelsHoldTheLockOfTheLayer() {
+        prefab("house", block(0, 0, 0, "wall"));
+        placed("mill", "house", 5, 5);
+        String key = "layer-write:" + WORLD + ":" + LAYER;
+        when(modelRepository.save(any())).thenAnswer(call -> call.getArgument(0));
+
+        service.updateModel("mill", model -> verify(lockService, never()).releaseGenericLock(any(), any()));
+        verify(lockService).releaseGenericLock(key, "token");
+
+        service.transferModelToTerrain("mill", false);
+        service.removeModel("mill", false);
+        verify(lockService, times(3)).acquireGenericLock(eq(key), any());
+        verify(lockService, times(3)).releaseGenericLock(key, "token");
     }
 
     private WLayerModel prefab(String name, LayerBlock... blocks) {

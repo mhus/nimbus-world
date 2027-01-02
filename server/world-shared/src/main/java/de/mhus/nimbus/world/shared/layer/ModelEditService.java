@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -57,6 +58,7 @@ public class ModelEditService {
     private final WLayerModelChangeService changeService;
     private final ModelSitePlanner sitePlanner;
     private final EditDraftService draftService;
+    private final LayerWriteLock writeLock;
 
     /** Outermost visible blocks of a model, both inclusive. */
     public record Bounds(int minX, int minY, int minZ, int maxX, int maxY, int maxZ) {}
@@ -398,13 +400,14 @@ public class ModelEditService {
             requireRotation(rotation);
         }
         WLayer layer = requireModelLayer(worldId, layerName);
-        WLayerModel summary = requireCommittedModel(layer, name);
-        return writeToTerrain(layer, update(Action.MOVE, summary, model -> {
-            model.setMountX(x == null ? model.getMountX() : x);
-            model.setMountY(y == null ? model.getMountY() : y);
-            model.setMountZ(z == null ? model.getMountZ() : z);
-            model.setRotation(rotation == null ? model.getRotation() : rotation);
-        }));
+        return locked(
+                layer,
+                () -> writeToTerrain(layer, update(Action.MOVE, requireCommittedModel(layer, name), model -> {
+                    model.setMountX(x == null ? model.getMountX() : x);
+                    model.setMountY(y == null ? model.getMountY() : y);
+                    model.setMountZ(z == null ? model.getMountZ() : z);
+                    model.setRotation(rotation == null ? model.getRotation() : rotation);
+                })));
     }
 
     /**
@@ -415,6 +418,10 @@ public class ModelEditService {
     @Transactional
     public int rename(String worldId, String layerName, String name, String newName) {
         WLayer layer = requireModelLayer(worldId, layerName);
+        return locked(layer, () -> rename(layer, name, newName));
+    }
+
+    private int rename(WLayer layer, String name, String newName) {
         List<Integer> epoches = epochesOf(layer);
         for (int epoch : epoches) {
             requireNewName(layer, epoch, newName);
@@ -472,9 +479,13 @@ public class ModelEditService {
     /** Remove a model and its blocks from the world. */
     @Transactional
     public void remove(String worldId, String layerName, String name) {
-        WLayerModel before = load(requireCommittedModel(requireModelLayer(worldId, layerName), name));
-        layerService.removeModel(before.getId(), true);
-        changeService.record(Action.REMOVE, before, null);
+        WLayer layer = requireModelLayer(worldId, layerName);
+        locked(layer, () -> {
+            WLayerModel before = load(requireCommittedModel(layer, name));
+            layerService.removeModel(before.getId(), true);
+            changeService.record(Action.REMOVE, before, null);
+            return null;
+        });
     }
 
     /**
@@ -499,6 +510,10 @@ public class ModelEditService {
     @Transactional
     public UndoResult undo(String worldId, String layerName, String name, boolean force) {
         WLayer layer = requireModelLayer(worldId, layerName);
+        return locked(layer, () -> undo(layer, name, force));
+    }
+
+    private UndoResult undo(WLayer layer, String name, boolean force) {
         WLayerModelChange change = changeService
                 .findLatest(layer.getLayerDataId(), name)
                 .orElseThrow(() -> new IllegalArgumentException("There is no change to undo"));
@@ -712,6 +727,11 @@ public class ModelEditService {
                         .blockTypeId(BlockUtil.AIR_BLOCK_TYPE)
                         .build())
                 .build();
+    }
+
+    /** A commit or another change meanwhile would get lost, or the recorded state would not be the one before. */
+    private <T> T locked(WLayer layer, Supplier<T> change) {
+        return writeLock.call(layer.getWorldId(), layer.getLayerDataId(), change);
     }
 
     private WLayerModel update(Action action, WLayerModel summary, Consumer<WLayerModel> change) {

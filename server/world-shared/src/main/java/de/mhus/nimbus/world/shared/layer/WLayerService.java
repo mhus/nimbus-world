@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.util.*;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -71,6 +72,7 @@ public class WLayerService implements StorageProvider {
     private final WWorldService worldService;
     private final MongoTemplate mongoTemplate;
     private final de.mhus.nimbus.world.shared.world.WChunkService chunkService;
+    private final LayerWriteLock writeLock;
 
     @Value("${nimbus.layer.terrain.compression.enabled:true}")
     private boolean compressionEnabled;
@@ -874,6 +876,11 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public int recreateModelBasedLayer(String worldId, String layerDataId, boolean markChunksDirty) {
+        return writeLock.call(
+                worldId, layerDataId, () -> recreateModelBasedLayerLocked(worldId, layerDataId, markChunksDirty));
+    }
+
+    private int recreateModelBasedLayerLocked(String worldId, String layerDataId, boolean markChunksDirty) {
         // Get the layer by layerDataId
         Optional<WLayer> layerOpt = layerRepository.findByWorldIdAndLayerDataId(worldId, layerDataId);
         if (layerOpt.isEmpty()) {
@@ -939,6 +946,14 @@ public class WLayerService implements StorageProvider {
             log.debug("No models to regenerate terrain for: layerDataId={}", layerDataId);
             return 0;
         }
+        return writeLock.call(
+                worldId,
+                layerDataId,
+                () -> recreateTerrainForModelsLocked(worldId, layerDataId, affectedModelIds, markChunksDirty));
+    }
+
+    private int recreateTerrainForModelsLocked(
+            String worldId, String layerDataId, Set<String> affectedModelIds, boolean markChunksDirty) {
         WLayer layer = findModelLayer(worldId, layerDataId).orElse(null);
         if (layer == null) {
             return 0;
@@ -1118,16 +1133,30 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public boolean removeModel(String modelId, boolean markChunksDirty) {
-        WLayerModel model = findModelSummaryById(modelId).orElse(null);
-        if (model == null) {
-            return false;
-        }
-        modelRepository.deleteById(modelId);
-        findModelLayer(model.getWorldId(), model.getLayerDataId())
-                .ifPresent(layer -> regenerateModelTerrain(
-                        layer, new HashSet<>(previousTerrainChunks(layer, model)), markChunksDirty));
-        log.info("Removed model: id={} name={}", modelId, model.getName());
-        return true;
+        return changeModel(modelId, model -> {
+                    modelRepository.deleteById(modelId);
+                    findModelLayer(model.getWorldId(), model.getLayerDataId())
+                            .ifPresent(layer -> regenerateModelTerrain(
+                                    layer, new HashSet<>(previousTerrainChunks(layer, model)), markChunksDirty));
+                    log.info("Removed model: id={} name={}", modelId, model.getName());
+                    return model;
+                })
+                .isPresent();
+    }
+
+    /**
+     * Change or delete a model while nobody else writes the layer, otherwise a commit
+     * could bring back the earlier state or lose its blocks.
+     *
+     * @param change gets the complete model as it is stored now
+     * @return result of the change, empty if there is no such model
+     */
+    private Optional<WLayerModel> changeModel(String modelId, UnaryOperator<WLayerModel> change) {
+        return findModelSummaryById(modelId)
+                .flatMap(summary -> writeLock.call(
+                        summary.getWorldId(),
+                        summary.getLayerDataId(),
+                        () -> modelRepository.findById(modelId).map(change)));
     }
 
     /**
@@ -1467,19 +1496,13 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public Optional<WLayerModel> updateModel(String modelId, Consumer<WLayerModel> updater) {
-        Optional<WLayerModel> modelOpt = modelRepository.findById(modelId);
-        if (modelOpt.isEmpty()) {
-            return Optional.empty();
-        }
-
-        WLayerModel model = modelOpt.get();
-        updater.accept(model);
-        model.touchUpdate();
-
-        WLayerModel saved = recalculateAndSave(model);
-        log.info("Updated model: id={} name={}", modelId, model.getName());
-
-        return Optional.of(saved);
+        return changeModel(modelId, model -> {
+            updater.accept(model);
+            model.touchUpdate();
+            WLayerModel saved = recalculateAndSave(model);
+            log.info("Updated model: id={} name={}", modelId, model.getName());
+            return saved;
+        });
     }
 
     /** Moving the origin would also move the blocks of the referenced model. */
@@ -1500,20 +1523,18 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public Optional<WLayerModel> autoAdjustCenter(String modelId) {
-        Optional<WLayerModel> modelOpt = modelRepository.findById(modelId);
-        if (modelOpt.isEmpty()) {
-            log.warn("Model not found for adjustCenter: modelId={}", modelId);
-            return Optional.empty();
-        }
+        return changeModel(modelId, model -> autoAdjustCenter(model));
+    }
 
-        WLayerModel model = modelOpt.get();
+    private WLayerModel autoAdjustCenter(WLayerModel model) {
+        String modelId = model.getId();
         requireNoReference(model);
 
         // Calculate center point from all blocks
         List<LayerBlock> content = model.getContent();
         if (content == null || content.isEmpty()) {
             log.warn("Model has no content to adjust: modelId={}", modelId);
-            return Optional.of(model);
+            return model;
         }
 
         // Calculate average position (center)
@@ -1532,7 +1553,7 @@ public class WLayerService implements StorageProvider {
 
         if (count == 0) {
             log.warn("Model has no valid block positions to adjust: modelId={}", modelId);
-            return Optional.of(model);
+            return model;
         }
 
         // Calculate center offset
@@ -1573,7 +1594,7 @@ public class WLayerService implements StorageProvider {
                 saved.getMountY(),
                 saved.getMountZ());
 
-        return Optional.of(saved);
+        return saved;
     }
 
     /**
@@ -1589,19 +1610,17 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public Optional<WLayerModel> manualAdjustCenter(String modelId, int offsetX, int offsetY, int offsetZ) {
-        Optional<WLayerModel> modelOpt = modelRepository.findById(modelId);
-        if (modelOpt.isEmpty()) {
-            log.warn("Model not found for manual adjustCenter: modelId={}", modelId);
-            return Optional.empty();
-        }
+        return changeModel(modelId, model -> manualAdjustCenter(model, offsetX, offsetY, offsetZ));
+    }
 
-        WLayerModel model = modelOpt.get();
+    private WLayerModel manualAdjustCenter(WLayerModel model, int offsetX, int offsetY, int offsetZ) {
+        String modelId = model.getId();
         requireNoReference(model);
 
         List<LayerBlock> content = model.getContent();
         if (content == null || content.isEmpty()) {
             log.warn("Model has no content to adjust: modelId={}", modelId);
-            return Optional.of(model);
+            return model;
         }
 
         log.info("Manual adjust center for model: modelId={} offset=({},{},{})", modelId, offsetX, offsetY, offsetZ);
@@ -1637,7 +1656,7 @@ public class WLayerService implements StorageProvider {
                 saved.getMountY(),
                 saved.getMountZ());
 
-        return Optional.of(saved);
+        return saved;
     }
 
     /**
@@ -1653,18 +1672,16 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public Optional<WLayerModel> transformMove(String modelId, int offsetX, int offsetY, int offsetZ) {
-        Optional<WLayerModel> modelOpt = modelRepository.findById(modelId);
-        if (modelOpt.isEmpty()) {
-            log.warn("Model not found for transformMove: modelId={}", modelId);
-            return Optional.empty();
-        }
+        return changeModel(modelId, model -> transformMove(model, offsetX, offsetY, offsetZ));
+    }
 
-        WLayerModel model = modelOpt.get();
+    private WLayerModel transformMove(WLayerModel model, int offsetX, int offsetY, int offsetZ) {
+        String modelId = model.getId();
 
         List<LayerBlock> content = model.getContent();
         if (content == null || content.isEmpty()) {
             log.warn("Model has no content to move: modelId={}", modelId);
-            return Optional.of(model);
+            return model;
         }
 
         log.info("Transform move for model: modelId={} offset=({},{},{})", modelId, offsetX, offsetY, offsetZ);
@@ -1685,7 +1702,7 @@ public class WLayerService implements StorageProvider {
 
         log.info("Transform moved model: modelId={} offset=({},{},{})", modelId, offsetX, offsetY, offsetZ);
 
-        return Optional.of(saved);
+        return saved;
     }
 
     /**
@@ -1958,13 +1975,12 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public boolean deleteModelById(String modelId) {
-        if (!modelRepository.existsById(modelId)) {
-            return false;
-        }
-
-        modelRepository.deleteById(modelId);
-        log.debug("Deleted model: id={}", modelId);
-        return true;
+        return changeModel(modelId, model -> {
+                    modelRepository.deleteById(modelId);
+                    log.debug("Deleted model: id={}", modelId);
+                    return model;
+                })
+                .isPresent();
     }
 
     /**

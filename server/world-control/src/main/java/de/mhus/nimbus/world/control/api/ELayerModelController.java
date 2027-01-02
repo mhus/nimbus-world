@@ -9,6 +9,7 @@ import de.mhus.nimbus.world.shared.dto.UpdateLayerModelRequest;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerModel;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
+import de.mhus.nimbus.world.shared.redis.WaitingLock;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -17,8 +18,11 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -267,90 +271,36 @@ public class ELayerModelController extends BaseEditorController {
             return notFound("layer not found");
         }
 
-        // Load full model (with content) for update - content must be preserved
-        Optional<WLayerModel> opt = layerService.loadModelById(id);
+        Optional<WLayerModel> opt = layerService.findModelSummaryById(id);
         if (opt.isEmpty()) {
             log.warn("Model not found for update: id={}", id);
             return notFound("model not found");
         }
-
-        WLayerModel model = opt.get();
-        if (!model.getWorldId().equals(worldId)) {
-            log.warn("Model worldId mismatch: expected={}, actual={}", worldId, model.getWorldId());
+        if (!opt.get().getWorldId().equals(worldId)) {
+            log.warn(
+                    "Model worldId mismatch: expected={}, actual={}",
+                    worldId,
+                    opt.get().getWorldId());
             return notFound("model not found");
         }
-
-        // Apply updates
-        boolean changed = false;
-        if (request.name() != null) {
-            model.setName(request.name());
-            changed = true;
-        }
-        if (request.title() != null) {
-            model.setTitle(request.title());
-            changed = true;
-        }
-        if (request.licenseSource() != null) {
-            model.setLicenseSource(request.licenseSource());
-            changed = true;
-        }
-        if (request.licenseType() != null) {
-            model.setLicenseType(request.licenseType());
-            changed = true;
-        }
-        if (request.licenseAuthor() != null) {
-            model.setLicenseAuthor(request.licenseAuthor());
-            changed = true;
-        }
-        if (request.mountX() != null) {
-            model.setMountX(request.mountX());
-            changed = true;
-        }
-        if (request.mountY() != null) {
-            model.setMountY(request.mountY());
-            changed = true;
-        }
-        if (request.mountZ() != null) {
-            model.setMountZ(request.mountZ());
-            changed = true;
-        }
-        if (request.rotation() != null) {
-            model.setRotation(request.rotation());
-            changed = true;
-        }
-        if (request.referenceModelId() != null) {
-            model.setReferenceModelId(request.referenceModelId());
-            changed = true;
-        }
-        if (request.order() != null) {
-            model.setOrder(request.order());
-            changed = true;
-        }
-        if (request.groups() != null) {
-            model.setGroups(request.groups());
-            changed = true;
-        }
-        if (request.parameters() != null) {
-            model.setParameters(request.parameters());
-            changed = true;
-        }
-
-        if (!changed) {
+        if (!hasChanges(request)) {
             return bad("at least one field required for update");
         }
 
-        model.touchUpdate();
-        WLayerModel updated = layerService.saveModel(model);
+        Optional<WLayerModel> updated = layerService.updateModel(id, model -> applyChanges(request, model));
+        if (updated.isEmpty()) {
+            return notFound("model not found");
+        }
 
         // Transfer model to terrain if layer type is MODEL
         WLayer layer = layerOpt.get();
         if (layer.getLayerType() == de.mhus.nimbus.world.shared.layer.LayerType.MODEL) {
-            int chunksAffected = layerService.transferModelToTerrain(updated.getId(), true);
-            log.info("Transferred updated model to terrain: modelId={}, chunks={}", updated.getId(), chunksAffected);
+            int chunksAffected = layerService.transferModelToTerrain(id, true);
+            log.info("Transferred updated model to terrain: modelId={}, chunks={}", id, chunksAffected);
         }
 
         log.info("Updated layer model: id={}", id);
-        return ResponseEntity.ok(toDto(updated));
+        return ResponseEntity.ok(toDto(updated.get()));
     }
 
     /**
@@ -864,7 +814,53 @@ public class ELayerModelController extends BaseEditorController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Nothing was changed, the editor can try it again. */
+    @ExceptionHandler(WaitingLock.BusyException.class)
+    public ResponseEntity<?> busy(WaitingLock.BusyException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("error", e.getMessage()));
+    }
+
     // Helper methods
+
+    private static boolean hasChanges(UpdateLayerModelRequest request) {
+        return Stream.of(
+                        request.name(),
+                        request.title(),
+                        request.licenseSource(),
+                        request.licenseType(),
+                        request.licenseAuthor(),
+                        request.mountX(),
+                        request.mountY(),
+                        request.mountZ(),
+                        request.rotation(),
+                        request.referenceModelId(),
+                        request.order(),
+                        request.groups(),
+                        request.parameters())
+                .anyMatch(Objects::nonNull);
+    }
+
+    private static void applyChanges(UpdateLayerModelRequest request, WLayerModel model) {
+        ifGiven(request.name(), model::setName);
+        ifGiven(request.title(), model::setTitle);
+        ifGiven(request.licenseSource(), model::setLicenseSource);
+        ifGiven(request.licenseType(), model::setLicenseType);
+        ifGiven(request.licenseAuthor(), model::setLicenseAuthor);
+        ifGiven(request.mountX(), model::setMountX);
+        ifGiven(request.mountY(), model::setMountY);
+        ifGiven(request.mountZ(), model::setMountZ);
+        ifGiven(request.rotation(), model::setRotation);
+        ifGiven(request.referenceModelId(), model::setReferenceModelId);
+        ifGiven(request.order(), model::setOrder);
+        ifGiven(request.groups(), model::setGroups);
+        ifGiven(request.parameters(), model::setParameters);
+    }
+
+    private static <T> void ifGiven(T value, Consumer<T> setter) {
+        if (value != null) {
+            setter.accept(value);
+        }
+    }
 
     private LayerModelDto toDto(WLayerModel model) {
         return new LayerModelDto(

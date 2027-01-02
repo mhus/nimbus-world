@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -20,6 +21,7 @@ import de.mhus.nimbus.world.shared.layer.ModelEditService.BlockPosition;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.Bounds;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.PlaceRequest;
 import de.mhus.nimbus.world.shared.layer.ModelEditService.PrefabFilter;
+import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
 import de.mhus.nimbus.world.shared.world.GroundSurveyService;
 import de.mhus.nimbus.world.shared.world.GroundSurveyService.GroundColumn;
 import de.mhus.nimbus.world.shared.world.GroundSurveyService.GroundLevel;
@@ -65,6 +67,9 @@ class ModelEditServiceTest {
     @Mock
     private EditDraftService draftService;
 
+    @Mock
+    private WorldRedisLockService lockService;
+
     @Captor
     private ArgumentCaptor<Collection<LayerBlock>> drafted;
 
@@ -105,7 +110,9 @@ class ModelEditServiceTest {
                 blockTypeService,
                 changeService,
                 new ModelSitePlanner(surveyService, layerService),
-                draftService);
+                draftService,
+                new LayerWriteLock(lockService));
+        lenient().when(lockService.acquireGenericLock(any(), any())).thenReturn("token");
 
         WLayer town = layer(WORLD, "town-data");
         lenient().when(layerService.findByWorldIdAndName(WORLD, LAYER)).thenReturn(Optional.of(town));
@@ -126,6 +133,17 @@ class ModelEditServiceTest {
         lenient().when(modelRepository.findByWorldIdAndName(REGION, "mill")).thenReturn(List.of(prefab));
         lenient().when(blockTypeService.findByBlockId(any(), anyString())).thenReturn(Optional.empty());
         lenient().when(blockTypeService.findByBlockId(any(), eq("n:stairs"))).thenReturn(Optional.of(new WBlockType()));
+    }
+
+    @Test
+    void movesAModelWhileNobodyElseWritesTheLayer() {
+        service.move(WORLD, LAYER, "mill", 12, null, null, null);
+
+        var order = inOrder(lockService, layerService);
+        order.verify(lockService).acquireGenericLock(eq("layer-write:" + WORLD + ":town-data"), any());
+        order.verify(layerService).loadModelById("id-mill");
+        order.verify(layerService).transferModelToTerrain("id-mill", true);
+        order.verify(lockService).releaseGenericLock(any(), eq("token"));
     }
 
     @Test
