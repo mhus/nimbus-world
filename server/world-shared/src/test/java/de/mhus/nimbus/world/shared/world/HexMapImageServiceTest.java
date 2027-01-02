@@ -28,6 +28,7 @@ class HexMapImageServiceTest {
     private static final WorldId WORLD = WorldId.unchecked("earth:town");
     private static final HexVector2 HEX = HexVector2.builder().q(-9).r(1).build();
     private static final Instant CREATED = Instant.parse("2026-12-31T10:00:00Z");
+    private static final Instant READ = CREATED.minusSeconds(3);
 
     @Mock
     private SAssetService assetService;
@@ -41,6 +42,11 @@ class HexMapImageServiceTest {
     void setUp() {
         service = new HexMapImageService(assetService, worldService);
         lenient().when(assetService.findByPath(any(), anyString())).thenReturn(Optional.empty());
+        lenient().when(assetService.updateContentTime(any(), any())).thenAnswer(call -> {
+            SAsset asset = call.getArgument(0);
+            asset.setUpdatedAt(call.getArgument(1));
+            return asset;
+        });
         lenient()
                 .when(worldService.getEpochOrder(anyString(), anyInt()))
                 .thenReturn(List.of(
@@ -72,12 +78,10 @@ class HexMapImageServiceTest {
     @Test
     void aNewMapReplacesTheContentOfTheOldOne() {
         SAsset map = store("w:map/-9_1/0.png");
-        when(assetService.updateContent(eq(map), any())).thenAnswer(call -> {
-            map.setUpdatedAt(CREATED.plusSeconds(1));
-            return map;
-        });
+        when(assetService.updateContent(eq(map), any())).thenReturn(map);
 
-        assertThat(service.save(WORLD, HEX, 0, new byte[] {1}).createdAt()).isEqualTo(CREATED.plusSeconds(1));
+        assertThat(service.save(WORLD, HEX, 0, new byte[] {1}, READ).createdAt())
+                .isEqualTo(READ);
 
         verify(assetService, never()).saveAsset(any(), anyString(), any(), anyString(), any());
     }
@@ -87,7 +91,8 @@ class HexMapImageServiceTest {
         when(assetService.saveAsset(eq(WORLD), eq("w:map/-9_1/0.png"), any(), anyString(), any()))
                 .thenReturn(SAsset.builder().createdAt(CREATED).build());
 
-        assertThat(service.save(WORLD, HEX, 0, new byte[] {1})).isEqualTo(new HexMapImage("w:map/-9_1/0.png", CREATED));
+        assertThat(service.save(WORLD, HEX, 0, new byte[] {1}, READ))
+                .isEqualTo(new HexMapImage("w:map/-9_1/0.png", READ));
     }
 
     @Test
@@ -105,8 +110,8 @@ class HexMapImageServiceTest {
         when(assetService.saveAsset(eq(WORLD), eq(path), any(), anyString(), any()))
                 .thenReturn(SAsset.builder().createdAt(CREATED).build());
 
-        assertThat(service.save(WorldId.unchecked("earth:town:cellar"), HEX, 0, new byte[] {1}))
-                .isEqualTo(new HexMapImage(path, CREATED));
+        assertThat(service.save(WorldId.unchecked("earth:town:cellar"), HEX, 0, new byte[] {1}, READ))
+                .isEqualTo(new HexMapImage(path, READ));
     }
 
     private SAsset store(String path) {

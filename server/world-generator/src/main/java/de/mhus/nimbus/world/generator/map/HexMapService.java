@@ -70,14 +70,15 @@ public class HexMapService {
 
     /**
      * @param createdAt null without a map
-     * @param outdated  true if a chunk was written after the map
+     * @param outdated  true if a chunk was written since the map was drawn
      */
     public record MapState(String hex, String path, Instant createdAt, boolean outdated) {}
 
     /** Draw the map and store it for the players of this epoch and of those that descend from it. */
     public GeneratedMap generate(WorldId worldId, HexVector2 position, int epoch) {
+        Instant readAt = Instant.now();
         HexMapPainter painter = createPainter(worldId, position, epoch);
-        HexMapImage image = imageService.save(worldId, position, epoch, toPng(painter.paint()));
+        HexMapImage image = imageService.save(worldId, position, epoch, toPng(painter.paint()), readAt);
         MapContent content = painter.content();
         log.info("Generated map: world={} path={} content={}", worldId, image.path(), content);
         return new GeneratedMap(nameOf(position), epoch, image.path(), image.createdAt(), content);

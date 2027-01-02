@@ -41,15 +41,19 @@ public class HexMapImageService {
         return findImage(worldId, pathOf(worldId, position, epoch));
     }
 
-    /** Replaces the map of this epoch. */
-    public HexMapImage save(WorldId worldId, HexVector2 position, int epoch, byte[] png) {
+    /**
+     * Replaces the map of this epoch.
+     *
+     * @param readAt when reading the world began, later changes of the world may be missing on the map
+     */
+    public HexMapImage save(WorldId worldId, HexVector2 position, int epoch, byte[] png, Instant readAt) {
         String path = pathOf(worldId, position, epoch);
         ByteArrayInputStream content = new ByteArrayInputStream(png);
         SAsset saved = assetService
                 .findByPath(worldId, path)
                 .map(existing -> assetService.updateContent(existing, content))
                 .orElseGet(() -> assetService.saveAsset(worldId.toMainWorld(), path, content, CREATOR, null));
-        return toImage(path, saved);
+        return toImage(path, assetService.updateContentTime(saved, readAt));
     }
 
     private Stream<String> epochPaths(WorldId worldId, HexVector2 position, int epoch) {

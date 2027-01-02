@@ -345,6 +345,13 @@ public class SAssetService implements StorageProvider {
                 .orElse(null);
     }
 
+    /** Set from when the content is, e.g. of a picture that took some time to draw. */
+    @Transactional
+    public SAsset updateContentTime(SAsset asset, Instant contentTime) {
+        asset.setUpdatedAt(contentTime);
+        return repository.save(asset);
+    }
+
     @Transactional
     public Optional<SAsset> updateMetadata(SAsset asset, AssetMetadata metadata) {
         // world lookup
