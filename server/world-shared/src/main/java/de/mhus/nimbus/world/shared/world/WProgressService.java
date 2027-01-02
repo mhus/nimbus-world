@@ -9,8 +9,11 @@ import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.bson.Document;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -85,7 +88,8 @@ public class WProgressService {
     @Transactional(readOnly = true)
     public Optional<WProgress> findByWorldIdAndPlayerIdAndTypeAndQuest(
             String worldId, String playerId, String type, String quest) {
-        return repository.findByWorldIdAndPlayerIdAndTypeAndQuest(worldId, playerId, type, quest);
+        return repository.findFirstByWorldIdAndPlayerIdAndTypeAndQuestOrderByUpdatedAtDesc(
+                worldId, playerId, type, quest);
     }
 
     /**
@@ -138,31 +142,45 @@ public class WProgressService {
             throw new IllegalArgumentException("type is required");
         }
 
-        Optional<WProgress> existing =
-                repository.findByWorldIdAndPlayerIdAndTypeAndQuest(worldId, playerId, type, quest);
-        if (existing.isPresent()) {
-            WProgress progress = existing.get();
-            if (title != null) {
-                progress.setTitle(title);
-            }
-            progress.setProgressData(progressData);
-            progress.touchUpdate();
-            log.debug("Updated progress: worldId={}, playerId={}, type={}, quest={}", worldId, playerId, type, quest);
-            return repository.save(progress);
+        // The latest one, should there be more than one of older versions
+        Query query = new Query(Criteria.where("worldId")
+                        .is(worldId)
+                        .and("playerId")
+                        .is(playerId)
+                        .and("type")
+                        .is(type)
+                        .and("quest")
+                        .is(quest))
+                .with(Sort.by(Sort.Direction.DESC, "updatedAt"));
+        Instant now = Instant.now();
+        Update update = new Update()
+                .set("progressData", progressData)
+                .set("updatedAt", now)
+                .setOnInsert("_id", entryId(worldId, playerId, type, quest))
+                .setOnInsert("progressId", UUID.randomUUID().toString())
+                .setOnInsert("createdAt", now);
+        if (title != null) {
+            update.set("title", title);
         }
+        FindAndModifyOptions options =
+                FindAndModifyOptions.options().upsert(true).returnNew(true);
+        WProgress saved;
+        try {
+            saved = mongoTemplate.findAndModify(query, update, options, WProgress.class);
+        } catch (DuplicateKeyException e) {
+            log.debug("Progress inserted concurrently, retrying as update: {}", query);
+            saved = mongoTemplate.findAndModify(query, update, options, WProgress.class);
+        }
+        log.debug("Saved progress: worldId={}, playerId={}, type={}, quest={}", worldId, playerId, type, quest);
+        return saved;
+    }
 
-        WProgress progress = WProgress.builder()
-                .worldId(worldId)
-                .playerId(playerId)
-                .type(type)
-                .quest(quest)
-                .title(title)
-                .progressData(progressData)
-                .build();
-        progress.touchCreate();
-
-        log.debug("Created progress: worldId={}, playerId={}, type={}, quest={}", worldId, playerId, type, quest);
-        return repository.save(progress);
+    /**
+     * The same entry has the same id, so it can not be created twice, e.g. by a double click. Entries of older
+     * versions have another one.
+     */
+    private static String entryId(String worldId, String playerId, String type, String quest) {
+        return String.join("|", worldId, playerId, type, StringUtils.defaultString(quest));
     }
 
     // --- Atomic MongoTemplate operations on progressData ---

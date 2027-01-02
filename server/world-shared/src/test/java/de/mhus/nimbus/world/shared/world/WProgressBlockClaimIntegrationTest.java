@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import de.mhus.nimbus.world.shared.redis.BlockStatusPublisher;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -80,6 +81,69 @@ class WProgressBlockClaimIntegrationTest {
     @BeforeEach
     void clearCollection() {
         mongoTemplate.remove(new Query(), WProgress.class);
+    }
+
+    // --- progress of a player ---
+
+    @Test
+    void thereIsOnlyOneEntryIfItIsSavedAtTheSameTime() throws Exception {
+        int callers = 8;
+        for (int round = 0; round < 10; round++) {
+            String quest = "quest" + round;
+            CyclicBarrier barrier = new CyclicBarrier(callers);
+            try (ExecutorService executor = Executors.newFixedThreadPool(callers)) {
+                List<Callable<WProgress>> tasks = IntStream.range(0, callers)
+                        .<Callable<WProgress>>mapToObj(caller -> () -> {
+                            barrier.await();
+                            return progressService.save(WORLD_ID, "@p:c", "QUEST", quest, Map.of("caller", caller));
+                        })
+                        .toList();
+                for (Future<WProgress> saved : executor.invokeAll(tasks)) {
+                    assertThat(saved.get().getProgressId()).isNotBlank();
+                }
+            }
+            assertThat(progressService.findByWorldIdAndPlayerIdAndQuest(WORLD_ID, "@p:c", quest))
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void savingAgainKeepsTheEntryAndItsTitle() {
+        WProgress first = progressService.save(WORLD_ID, "@p:c", "FLAG", null, "Title", Map.of("a", 1));
+
+        WProgress second = progressService.save(WORLD_ID, "@p:c", "FLAG", null, Map.of("b", 2));
+
+        assertThat(second.getId()).isEqualTo(first.getId());
+        assertThat(second.getProgressId()).isEqualTo(first.getProgressId());
+        assertThat(second.getTitle()).isEqualTo("Title");
+        assertThat(second.getCreatedAt()).isEqualTo(first.getCreatedAt());
+        assertThat(second.getProgressData()).isEqualTo(Map.of("b", 2));
+    }
+
+    @Test
+    void doubleEntriesOfOlderVersionsDoNotHurt() {
+        Instant now = Instant.now();
+        for (int i = 0; i < 2; i++) {
+            mongoTemplate.save(WProgress.builder()
+                    .worldId(WORLD_ID)
+                    .playerId("@p:c")
+                    .type("QUEST")
+                    .quest("old")
+                    .progressData(Map.of("n", i))
+                    .updatedAt(now.minusSeconds(10 - i))
+                    .build());
+        }
+        assertThat(findOld().getProgressData()).isEqualTo(Map.of("n", 1));
+
+        progressService.save(WORLD_ID, "@p:c", "QUEST", "old", Map.of("n", 5));
+
+        assertThat(findOld().getProgressData()).isEqualTo(Map.of("n", 5));
+    }
+
+    private WProgress findOld() {
+        return progressService
+                .findByWorldIdAndPlayerIdAndTypeAndQuest(WORLD_ID, "@p:c", "QUEST", "old")
+                .orElseThrow();
     }
 
     // --- block status claim ---

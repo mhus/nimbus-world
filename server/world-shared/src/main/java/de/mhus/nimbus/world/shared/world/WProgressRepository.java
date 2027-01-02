@@ -32,9 +32,10 @@ public interface WProgressRepository extends MongoRepository<WProgress, String> 
     List<WProgress> findByWorldIdAndPlayerIdAndQuest(String worldId, String playerId, String quest);
 
     /**
-     * Find a specific progress entry by world, player, type, and quest.
+     * Find a specific progress entry by world, player, type, and quest. Should there be more than one, it is the
+     * latest.
      */
-    Optional<WProgress> findByWorldIdAndPlayerIdAndTypeAndQuest(
+    Optional<WProgress> findFirstByWorldIdAndPlayerIdAndTypeAndQuestOrderByUpdatedAtDesc(
             String worldId, String playerId, String type, String quest);
 
     /**
