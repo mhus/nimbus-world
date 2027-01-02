@@ -6,9 +6,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.types.Entity;
@@ -24,7 +26,9 @@ import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.redis.PathwayPublisher;
 import de.mhus.nimbus.world.life.redis.RemoteEntityActivationPublisher;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityModel;
@@ -99,7 +103,7 @@ class SimulatorServiceTest {
     private ArgumentCaptor<BiConsumer<String, String>> handler;
 
     @Mock
-    private de.mhus.nimbus.world.shared.redis.EntityStateRedisService entityStateRedisService;
+    private EntityStateRedisService entityStateRedisService;
 
     @Mock
     private DefeatTriggerService defeatTriggerService;
@@ -228,6 +232,92 @@ class SimulatorServiceTest {
         assertThat(fox.getLifecycleState()).isEqualTo(SimulationState.LifecycleState.DEAD);
         assertThat(fox.isInCombat()).isFalse();
         verify(defeatTriggerService).onDefeat(eq(WORLD), anyInt(), eq(fox.getEntity()), any());
+    }
+
+    @Test
+    void staysDeadWhenItIsLoadedAgain() {
+        long died = System.currentTimeMillis() - 60_000;
+        bearDied(false, died);
+
+        changed("bear");
+
+        var bear = service.findSimulationState(WORLD, "bear");
+        assertThat(bear.getLifecycleState()).isEqualTo(SimulationState.LifecycleState.DEAD);
+        assertThat(bear.getLifecycleTimestamp()).isEqualTo(died);
+        assertThat(bear.getCombatData().getVital("health").getCurrent()).isZero();
+        assertThat(service.canBeHit(bear, hit(1))).isFalse();
+        verify(entityStatusPublisher, never()).publishStatusUpdate(any(), eq("bear"), any(), any());
+    }
+
+    @Test
+    void disappearsWhileNobodyIsThere() {
+        long died = System.currentTimeMillis() - 150_000;
+        bearDied(false, died);
+
+        changed("bear");
+
+        var bear = service.findSimulationState(WORLD, "bear");
+        assertThat(bear.getLifecycleState()).isEqualTo(SimulationState.LifecycleState.GONE);
+        assertThat(bear.getLifecycleTimestamp()).isEqualTo(died + bear.getFadeTimeMs());
+        verify(entityStateRedisService).setLifecycle(WORLD.getId(), "bear", EntityStateRedisService.LIFECYCLE_GONE);
+    }
+
+    @Test
+    void livesAgainWhenItsTimeIsOver() {
+        bearDied(true, System.currentTimeMillis() - 130_000);
+
+        changed("bear");
+
+        var bear = service.findSimulationState(WORLD, "bear");
+        assertThat(bear.getLifecycleState()).isEqualTo(SimulationState.LifecycleState.ALIVE);
+        assertThat(bear.getCombatData().getVital("health").getCurrent()).isPositive();
+        verify(entityStateRedisService).removeAll(WORLD.getId(), "bear");
+    }
+
+    @Test
+    void anotherOneWithTheSameNameDidNotDie() {
+        WEntity other = animal("fox", 1);
+        other.setId("other");
+        stored.set(1, other);
+
+        changed("deer", "fox");
+
+        verify(entityStateRedisService).removeAll(WORLD.getId(), "fox");
+        verify(entityStateRedisService, never()).removeAll(WORLD.getId(), "deer");
+    }
+
+    @Test
+    void loadedOnesAreNotCreatedAgain() {
+        var fox = service.findSimulationState(WORLD, "fox");
+        clearInvocations(entityStateRedisService, entityStatusPublisher);
+
+        service.onChunksActivated(WORLD, Set.of(CHUNK));
+
+        assertThat(service.findSimulationState(WORLD, "fox")).isSameAs(fox);
+        verifyNoInteractions(entityStatusPublisher);
+    }
+
+    @Test
+    void canOnlyBeHitFromNearby() {
+        var fox = service.findSimulationState(WORLD, "fox");
+
+        assertThat(service.canBeHit(fox, hit(5))).isTrue();
+        assertThat(service.canBeHit(fox, hit(50))).isFalse();
+    }
+
+    private static VitalDeltaBroadcastMessage hit(double x) {
+        return VitalDeltaBroadcastMessage.builder()
+                .sourcePosition(Vector3.builder().x(x).y(1).z(1).build())
+                .reach(8)
+                .build();
+    }
+
+    private void bearDied(boolean gone, long since) {
+        WEntity bear = animal("bear", 1);
+        bear.setServer(new HashMap<>(Map.of("vital_health", "10")));
+        stored.add(bear);
+        when(entityStateRedisService.findDeath(WORLD.getId(), "bear"))
+                .thenReturn(Optional.of(new EntityStateRedisService.Death(gone, since)));
     }
 
     private static Waypoint waypoint(long timestamp, double x) {

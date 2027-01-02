@@ -39,6 +39,7 @@ public class EntityStateRedisService {
     private static final Duration TTL = Duration.ofMinutes(10);
 
     private static final String FIELD_LIFECYCLE = "lifecycle";
+    private static final String FIELD_LIFECYCLE_SINCE = "lifecycleSince";
     private static final String FIELD_HEALTH = "health";
     private static final String FIELD_HEALTH_MAX = "healthMax";
     private static final String FIELD_SCHEDULE_PHASE = "schedulePhase";
@@ -56,6 +57,7 @@ public class EntityStateRedisService {
                 key,
                 Map.of(
                         FIELD_LIFECYCLE, lifecycle,
+                        FIELD_LIFECYCLE_SINCE, String.valueOf(System.currentTimeMillis()),
                         FIELD_HEALTH, String.valueOf(health),
                         FIELD_HEALTH_MAX, String.valueOf(healthMax)));
         redis.expire(key, TTL);
@@ -66,7 +68,14 @@ public class EntityStateRedisService {
      */
     public void setLifecycle(String worldId, String entityId, String lifecycle) {
         String key = key(worldId, entityId);
-        redis.opsForHash().put(key, FIELD_LIFECYCLE, lifecycle);
+        redis.opsForHash()
+                .putAll(
+                        key,
+                        Map.of(
+                                FIELD_LIFECYCLE,
+                                lifecycle,
+                                FIELD_LIFECYCLE_SINCE,
+                                String.valueOf(System.currentTimeMillis())));
         redis.expire(key, TTL);
     }
 
@@ -94,6 +103,27 @@ public class EntityStateRedisService {
     public String getLifecycle(String worldId, String entityId) {
         Object val = redis.opsForHash().get(key(worldId, entityId), FIELD_LIFECYCLE);
         return val != null ? val.toString() : LIFECYCLE_ALIVE;
+    }
+
+    /**
+     * The death of an entity, which goes on while nobody simulates it.
+     *
+     * @param gone  the body has disappeared already
+     * @param since time in milliseconds when it died or has disappeared
+     */
+    public record Death(boolean gone, long since) {}
+
+    /** Empty if the entity lives. */
+    public Optional<Death> findDeath(String worldId, String entityId) {
+        Map<Object, Object> state = getState(worldId, entityId);
+        Object lifecycle = state.get(FIELD_LIFECYCLE);
+        boolean gone = LIFECYCLE_GONE.equals(lifecycle);
+        if (!gone && !LIFECYCLE_DEAD.equals(lifecycle)) {
+            return Optional.empty();
+        }
+        Object since = state.get(FIELD_LIFECYCLE_SINCE);
+        return Optional.of(
+                new Death(gone, since == null ? System.currentTimeMillis() : Long.parseLong(since.toString())));
     }
 
     public boolean isDead(String worldId, String entityId) {

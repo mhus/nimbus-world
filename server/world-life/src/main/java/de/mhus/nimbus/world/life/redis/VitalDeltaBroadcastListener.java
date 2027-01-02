@@ -123,6 +123,14 @@ public class VitalDeltaBroadcastListener {
             if (VitalDeltaBroadcastMessage.TYPE_PROXIMITY.equals(type)) {
                 handleProximity(worldId, state, combatData, delta);
             } else if (VitalDeltaBroadcastMessage.TYPE_ATTACK.equals(type)) {
+                if (!simulatorService.canBeHit(state, delta)) {
+                    log.debug(
+                            "World {}: {} is dead or out of reach of {}",
+                            worldId,
+                            delta.getTargetEntityId(),
+                            delta.getSourceEntityId());
+                    return;
+                }
                 handleAttack(worldId, state, combatData, delta);
             } else if (VitalDeltaBroadcastMessage.TYPE_REVIVE.equals(type)) {
                 handleRevive(worldId, state, combatData, delta);

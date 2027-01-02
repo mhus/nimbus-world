@@ -43,6 +43,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -183,14 +184,15 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                         .filter(entity -> names.contains(entity.getName()))
                         .filter(entity -> !isScheduledAbsent(entity, worldId))
                         .toList();
-        Set<String> presentNames = present.stream().map(WEntity::getName).collect(Collectors.toSet());
+        Map<String, WEntity> presentByName = present.stream()
+                .collect(Collectors.toMap(WEntity::getName, entity -> entity, (first, second) -> first));
 
         Map<String, SimulationState> worldStates =
                 worldSimulationStates.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>());
         Map<String, Set<String>> chunkRefs =
                 entityActiveChunkRefs.computeIfAbsent(worldId, k -> new ConcurrentHashMap<>());
         for (String name : names) {
-            if (!presentNames.contains(name)) {
+            if (!presentByName.containsKey(name)) {
                 if (worldStates.containsKey(name)) {
                     unloadEntity(worldId, name);
                 }
@@ -198,6 +200,12 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             }
             SimulationState before = worldStates.remove(name);
             chunkRefs.remove(name);
+            if (before != null
+                    && !Objects.equals(
+                            before.getEntity().getId(), presentByName.get(name).getId())) {
+                // Another one with the same name, e.g. in the next epoch, did not die
+                entityStateRedisService.removeAll(worldId.getId(), name);
+            }
             if (before != null && ownershipService.isOwnedByThisPod(worldId, name)) {
                 // It may have been in other chunks
                 pathwayPublisher.cleanupEntityFromRedis(
@@ -269,7 +277,8 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             Set<String> entityChunks = chunkRefs.computeIfAbsent(entityId, k -> ConcurrentHashMap.newKeySet());
             entityChunks.addAll(chunkKeys);
 
-            // Only create simulation state if not already loaded
+            // Only create simulation state if not already loaded, a new one shows full health
+            if (worldStates.containsKey(entityId)) continue;
             SimulationState state = createSimulationState(worldId, entity);
             if (worldStates.putIfAbsent(entityId, state) == null) {
                 newlyLoaded.add(state);
@@ -888,6 +897,12 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                 .toList();
     }
 
+    /** Whether an attack on an entity can hit it: it lives and is in reach of the attacker. */
+    public boolean canBeHit(SimulationState state, VitalDeltaBroadcastMessage attack) {
+        return state.getLifecycleState() == SimulationState.LifecycleState.ALIVE
+                && WeaponUtil.isInReach(attack, getCurrentEntityPosition(state));
+    }
+
     public Map<String, SimulationState> getSimulationStates(WorldId worldId) {
         return worldSimulationStates.get(worldId);
     }
@@ -1087,7 +1102,9 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
 
                 // Publish initial health so clients show correct values
                 VitalValue health = combatData.getVital("health");
-                if (health != null) {
+                if (restoreDeath(worldId, state)) {
+                    if (health != null) health.setCurrent(0);
+                } else if (health != null) {
                     publishHealthStatus(worldId, entity.getName(), health);
                 }
 
@@ -1100,6 +1117,34 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             }
         }
         return state;
+    }
+
+    /**
+     * An entity that died stays dead when it is loaded again, otherwise everybody would see it alive and could only
+     * loot it. Its time goes on while it is not loaded.
+     *
+     * @return true if it is still dead
+     */
+    private boolean restoreDeath(WorldId worldId, SimulationState state) {
+        String entityId = state.getEntity().getName();
+        EntityStateRedisService.Death death =
+                entityStateRedisService.findDeath(worldId.getId(), entityId).orElse(null);
+        if (death == null) {
+            return false;
+        }
+        long now = System.currentTimeMillis();
+        long goneAt = death.gone() ? death.since() : death.since() + state.getFadeTimeMs();
+        if (now >= goneAt + state.getRespawnTimeMs()) {
+            entityStateRedisService.removeAll(worldId.getId(), entityId);
+            return false;
+        }
+        boolean gone = now >= goneAt;
+        if (gone && !death.gone()) {
+            entityStateRedisService.setLifecycle(worldId.getId(), entityId, EntityStateRedisService.LIFECYCLE_GONE);
+        }
+        state.setLifecycleState(gone ? SimulationState.LifecycleState.GONE : SimulationState.LifecycleState.DEAD);
+        state.setLifecycleTimestamp(gone ? goneAt : death.since());
+        return true;
     }
 
     /**
