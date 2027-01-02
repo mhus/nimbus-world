@@ -129,7 +129,7 @@ public class AdventureGameplay extends BasicGameplay {
         actions.put("increase.skill", new IncreaseSkillAction(this));
         actions.put("dialog", new DialogAction(this));
         actions.put(DropItemAction.NAME, dropItemAction);
-        actions.put("buff", new BuffAction(this));
+        actions.put(BuffAction.NAME, new BuffAction(this));
         actions.put("revive", new ReviveAction(this));
     }
 

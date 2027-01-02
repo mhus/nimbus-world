@@ -42,6 +42,8 @@ import tools.jackson.databind.JsonNode;
 @Slf4j
 public class BuffAction implements GameplayAction {
 
+    public static final String NAME = "buff";
+
     private static final List<String> INSTANT_EFFECTS = List.of("thirst", "hunger", "health", "mana", "stamina");
 
     /** Stats by parameter */
@@ -61,6 +63,12 @@ public class BuffAction implements GameplayAction {
         this.adventure = adventure;
     }
 
+    /** An item that is eaten in front of a block does nothing to it */
+    @Override
+    public boolean usesBlock() {
+        return false;
+    }
+
     @Override
     public boolean handleBlockAction(
             PlayerSession session,
@@ -74,7 +82,7 @@ public class BuffAction implements GameplayAction {
             String userAction,
             String shortcutKey,
             Map<String, String> serverInfo) {
-        if (shortcutKey != null) return false;
+        if (shortcutKey != null) return useShortcutItem(session, shortcutKey, params);
         return applyBuff(session, serverInfo, null, null, describeParams(serverInfo));
     }
 
@@ -86,7 +94,7 @@ public class BuffAction implements GameplayAction {
             String entityAction,
             String shortcutKey,
             JsonNode params) {
-        if (shortcutKey != null) return false;
+        if (shortcutKey != null) return useShortcutItem(session, shortcutKey, params);
         if (entity == null || entity.getServer() == null) return false;
         return applyBuff(session, entity.getServer(), null, null, describeParams(entity.getServer()));
     }
@@ -115,7 +123,21 @@ public class BuffAction implements GameplayAction {
             String shortcutKey,
             Long timestamp,
             JsonNode params) {
-        return false;
+        return useShortcutItem(session, shortcutKey, params);
+    }
+
+    /** The player eats or drinks it, no matter what they look at. */
+    private boolean useShortcutItem(PlayerSession session, String shortcutKey, JsonNode params) {
+        String itemId = adventure.resolveShortcutItemId(session, shortcutKey, params);
+        if (itemId == null
+                || !(session.getGameplayData() instanceof AdventureData data)
+                || data.getCachedItems() == null
+                || !adventure.getInventoryHandler().hasItem(data, itemId)) return false;
+        WItem item = data.getCachedItems().get(itemId);
+        return item != null
+                && item.getServer() != null
+                && NAME.equals(item.getServer().get("action"))
+                && handleItemAction(session, item, NAME, params);
     }
 
     private static boolean hasEffect(Map<String, String> params) {
