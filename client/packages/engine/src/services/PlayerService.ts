@@ -34,6 +34,7 @@ const THIRD_PERSON_DISTANCE = 5;
 const THIRD_PERSON_HEIGHT = 1.5;
 /** The camera looks over the right shoulder, the figure does not hide the target */
 const THIRD_PERSON_SIDE = 2;
+const PLAYER_WIDTH = 0.6;
 
 /** What an effect keeps the player from, counterpart of Paralysis on the server */
 export interface Paralysis {
@@ -101,6 +102,7 @@ export class PlayerService {
   private overlayFromEgoView = false;
   /** Height of the overlay model in blocks, 0 without one */
   private overlayHeight = 0;
+  private overlayWidth = 0;
   private overlayChange: Promise<void> = Promise.resolve();
   /** Movement before a mount or vehicle, undefined without one */
   private savedMovementState?: {
@@ -442,6 +444,7 @@ export class PlayerService {
       const additionalHeight = Math.max(0, this.overlayHeight - PLAYER_HEIGHT);
       this.cameraService.setThirdPersonPosition(
         this.playerEntity.position,
+        this.playerEntity.cachedEyeHeight,
         THIRD_PERSON_DISTANCE + additionalHeight * 1.5,
         THIRD_PERSON_HEIGHT + additionalHeight * 0.75,
         THIRD_PERSON_SIDE + additionalHeight * 0.5
@@ -471,11 +474,25 @@ export class PlayerService {
       { y: cameraYaw, p: 0 }
     );
 
+    if (!this.isEgoView()) {
+      this.entityRenderService.setEntityVisibility(this.playerAvatarEntityId, !this.isCameraInAvatar());
+    }
+
     // Update pose (EntityRenderService checks if it changed internally)
     this.entityRenderService.updateEntityPose(
       this.playerAvatarEntityId,
       currentPose,
       this.getPlayerSpeed()
+    );
+  }
+
+  /** A wall can push the third-person camera into the figure, which would hide everything else then */
+  private isCameraInAvatar(): boolean {
+    const camera = this.cameraService.getPosition();
+    const { x, y, z } = this.playerEntity.position;
+    return (
+      Math.hypot(camera.x - x, camera.z - z) < Math.max(PLAYER_WIDTH, this.overlayWidth) / 2 + 0.2 &&
+      camera.y < y + Math.max(PLAYER_HEIGHT, this.overlayHeight) + 0.2
     );
   }
 
@@ -1886,6 +1903,7 @@ export class PlayerService {
     this.overlayModelId = modelId;
     this.overlayFromEgoView = wasEgoView;
     this.overlayHeight = entityModel.dimensions?.walk?.height ?? 0;
+    this.overlayWidth = entityModel.dimensions?.walk?.width ?? 0;
     if (entityModel.overlayMovement) this.lockMovement(entityModel.overlayMovement);
 
     // Switch to third-person view automatically
@@ -1917,6 +1935,7 @@ export class PlayerService {
     this.overlayModelId = undefined;
     this.overlayFromEgoView = false;
     this.overlayHeight = 0;
+    this.overlayWidth = 0;
     this.syncCameraToPlayer();
 
     // Restore original third-person model

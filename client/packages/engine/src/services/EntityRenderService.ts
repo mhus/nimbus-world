@@ -217,7 +217,7 @@ export class EntityRenderService {
   setEntityVisibility(entityId: string, visible: boolean): void {
     try {
       const rendered = this.renderedEntities.get(entityId);
-      if (!rendered) {
+      if (!rendered || rendered.mesh.isEnabled(false) === visible) {
         return;
       }
 

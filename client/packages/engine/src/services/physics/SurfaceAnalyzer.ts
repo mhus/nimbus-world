@@ -24,56 +24,61 @@ function isPlayerEntity(entity: PhysicsEntity): entity is PlayerEntity {
 }
 
 /**
+ * Get corner heights for a block from auto-derived offsets.
+ *
+ * Auto-derives corner heights from:
+ * - Block.offsets (Y values of top 4 corners)
+ * - VisibilityModifier.offsets (fallback)
+ *
+ * Only works if shape == CUBE (shape === 1).
+ *
+ * @param block ClientBlock to get corner heights from
+ * @returns Corner heights array [NW, NE, SE, SW] or undefined
+ */
+export function getCornerHeights(block: ClientBlock): [number, number, number, number] | undefined {
+  let cornerHeights: [number, number, number, number] | undefined;
+
+  // Auto-derive from offsets (only if shape == CUBE)
+  if (block.currentModifier?.visibility?.shape === 1) { // Shape.CUBE = 1
+    // Try Block.offsets first
+    // Minimum length must be 24 for all 8 corners (3 values per corner)
+    if (block.block.offsets && block.block.offsets.length >= 23) {
+      // Extract Y-offsets from top 4 corners
+      // Offsets order: [bottom 4 corners (0-11), top 4 corners (12-23)]
+      // Top corners: [4]=SW(12-14), [5]=SE(15-17), [6]=NW(18-20), [7]=NE(21-23)
+      // cornerHeights order: [NW, NE, SE, SW]
+      const yNW = block.block.offsets[19] ?? 0; // Corner 6 Y
+      const yNE = block.block.offsets[22] ?? 0; // Corner 7 Y
+      const ySE = block.block.offsets[16] ?? 0; // Corner 5 Y
+      const ySW = block.block.offsets[13] ?? 0; // Corner 4 Y
+      cornerHeights = [yNW, yNE, ySE, ySW];
+    }
+    // Try VisibilityModifier.offsets
+    else if (
+      block.currentModifier?.visibility?.offsets &&
+      block.currentModifier.visibility.offsets.length >= 23
+    ) {
+      const offsets = block.currentModifier.visibility.offsets;
+      const yNW = offsets[19] ?? 0;
+      const yNE = offsets[22] ?? 0;
+      const ySE = offsets[16] ?? 0;
+      const ySW = offsets[13] ?? 0;
+      cornerHeights = [yNW, yNE, ySE, ySW];
+    }
+  }
+
+  return cornerHeights;
+}
+
+/**
  * SurfaceAnalyzer - Analyzes surfaces and slopes
  */
 export class SurfaceAnalyzer {
   constructor(private chunkService: ChunkService) {}
 
-  /**
-   * Get corner heights for a block from auto-derived offsets.
-   *
-   * Auto-derives corner heights from:
-   * - Block.offsets (Y values of top 4 corners)
-   * - VisibilityModifier.offsets (fallback)
-   *
-   * Only works if shape == CUBE (shape === 1).
-   *
-   * @param block ClientBlock to get corner heights from
-   * @returns Corner heights array [NW, NE, SE, SW] or undefined
-   */
+  /** @see getCornerHeights */
   getCornerHeights(block: ClientBlock): [number, number, number, number] | undefined {
-    let cornerHeights: [number, number, number, number] | undefined;
-
-    // Auto-derive from offsets (only if shape == CUBE)
-    if (block.currentModifier?.visibility?.shape === 1) { // Shape.CUBE = 1
-      // Try Block.offsets first
-      // Minimum length must be 24 for all 8 corners (3 values per corner)
-      if (block.block.offsets && block.block.offsets.length >= 23) {
-        // Extract Y-offsets from top 4 corners
-        // Offsets order: [bottom 4 corners (0-11), top 4 corners (12-23)]
-        // Top corners: [4]=SW(12-14), [5]=SE(15-17), [6]=NW(18-20), [7]=NE(21-23)
-        // cornerHeights order: [NW, NE, SE, SW]
-        const yNW = block.block.offsets[19] ?? 0; // Corner 6 Y
-        const yNE = block.block.offsets[22] ?? 0; // Corner 7 Y
-        const ySE = block.block.offsets[16] ?? 0; // Corner 5 Y
-        const ySW = block.block.offsets[13] ?? 0; // Corner 4 Y
-        cornerHeights = [yNW, yNE, ySE, ySW];
-      }
-      // Try VisibilityModifier.offsets
-      else if (
-        block.currentModifier?.visibility?.offsets &&
-        block.currentModifier.visibility.offsets.length >= 23
-      ) {
-        const offsets = block.currentModifier.visibility.offsets;
-        const yNW = offsets[19] ?? 0;
-        const yNE = offsets[22] ?? 0;
-        const ySE = offsets[16] ?? 0;
-        const ySW = offsets[13] ?? 0;
-        cornerHeights = [yNW, yNE, ySE, ySW];
-      }
-    }
-
-    return cornerHeights;
+    return getCornerHeights(block);
   }
 
   /**

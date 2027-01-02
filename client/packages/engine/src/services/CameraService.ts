@@ -21,8 +21,13 @@ import { getLogger, ExceptionHandler, getStateValues } from '@nimbus/shared';
 import type { AppContext } from '../AppContext';
 import type { PlayerService } from './PlayerService';
 import { RENDERING_GROUPS } from '../config/renderingGroups';
+import { getFreeDistance } from '../utils/cameraCollision';
+import { getCornerHeights } from './physics/SurfaceAnalyzer';
 
 const logger = getLogger('CameraService');
+
+/** Blocks per second the third-person camera moves back to its place when nothing is in the way any more */
+const CAMERA_RECOVERY_SPEED = 8;
 
 /**
  * CameraService - Manages camera
@@ -49,6 +54,9 @@ export class CameraService {
   // Independent camera rotation (for third-person mode)
   private cameraYaw: number = 0; // Degrees
   private cameraPitch: number = 0; // Degrees
+
+  /** How far the third-person camera got in the last frame, undefined in ego view */
+  private thirdPersonPlace?: { shoulder: number; back: number; time: number };
 
   // Underwater effects
   private waterSphereMesh?: Mesh;
@@ -210,6 +218,7 @@ export class CameraService {
     }
 
     this.camera.position.set(x, y, z);
+    this.thirdPersonPlace = undefined;
   }
 
   /**
@@ -226,12 +235,22 @@ export class CameraService {
   /**
    * Set camera position for third-person view (orbiting around player)
    *
+   * The camera starts at the eyes, moves to the shoulder and from there back. A solid block stops it on both ways, so it
+   * is closer to the player in front of a wall and never in the ground.
+   *
    * @param playerPosition Player's position
+   * @param eyeHeight Height of the eyes, there is always room for the camera
    * @param distance Distance from player
    * @param height Height of the point the camera orbits around
    * @param side Distance of the camera to the right of the player
    */
-  setThirdPersonPosition(playerPosition: Vector3, distance: number, height: number, side: number): void {
+  setThirdPersonPosition(
+    playerPosition: Vector3,
+    eyeHeight: number,
+    distance: number,
+    height: number,
+    side: number
+  ): void {
     if (!this.camera) {
       logger.warn('Cannot set third-person position: camera not initialized');
       return;
@@ -241,23 +260,60 @@ export class CameraService {
     const yawRad = this.cameraYaw * (Math.PI / 180);
     const pitchRad = this.cameraPitch * (Math.PI / 180);
 
-    // Calculate offset from player based on camera rotation
-    // Camera orbits around player
-    const horizontalDistance = distance * Math.cos(pitchRad);
-    const offsetX = -Math.sin(yawRad) * horizontalDistance + Math.cos(yawRad) * side;
-    const offsetZ = -Math.cos(yawRad) * horizontalDistance - Math.sin(yawRad) * side;
-    const offsetY = distance * Math.sin(pitchRad) + height; // Height based on pitch + base height
+    const now = performance.now();
+    const last = this.thirdPersonPlace;
+    const recovery = last ? ((now - last.time) / 1000) * CAMERA_RECOVERY_SPEED : 0;
 
-    // Set camera position
-    this.camera.position.set(
-      playerPosition.x + offsetX,
-      playerPosition.y + offsetY,
-      playerPosition.z + offsetZ
+    const position = playerPosition.clone();
+    position.y += eyeHeight;
+
+    const toShoulder = new Vector3(Math.cos(yawRad) * side, height - eyeHeight, -Math.sin(yawRad) * side);
+    const shoulder = this.moveCamera(position, toShoulder, last?.shoulder, recovery);
+
+    const toBack = new Vector3(
+      -Math.sin(yawRad) * Math.cos(pitchRad) * distance,
+      Math.sin(pitchRad) * distance,
+      -Math.cos(yawRad) * Math.cos(pitchRad) * distance
     );
+    const back = this.moveCamera(position, toBack, last?.back, recovery);
+
+    this.thirdPersonPlace = { shoulder, back, time: now };
+    this.camera.position.copyFrom(position);
 
     // Camera rotation is already set in rotate() method
     // No need to call setTarget() - rotation is independent
   }
+
+  /**
+   * Move a position until a solid block is in the way
+   *
+   * It gives way to a block at once, but returns slowly when the way is free again. Otherwise the view would jump at
+   * every tree trunk.
+   *
+   * @param position Is changed
+   * @param way Wanted movement
+   * @param last Distance of the last frame, undefined = go the whole way at once
+   * @param recovery How much further than in the last frame it may go
+   * @returns Distance of the movement
+   */
+  private moveCamera(position: Vector3, way: Vector3, last: number | undefined, recovery: number): number {
+    const wanted = way.length();
+    if (wanted === 0) return 0;
+
+    const direction = way.scale(1 / wanted);
+    const reachable = last === undefined ? wanted : Math.min(wanted, last + recovery);
+    const distance = getFreeDistance(position, direction, reachable, this.getSolidTop);
+    position.addInPlace(direction.scale(distance));
+    return distance;
+  }
+
+  /** A raised corner counts for the whole block, the camera rather stays a bit too high than in the ground */
+  private getSolidTop = (x: number, y: number, z: number): number | undefined => {
+    const block = this.appContext.services.chunk?.getBlockAt(x, y, z);
+    if (!block?.currentModifier?.physics?.solid) return undefined;
+    const cornerHeights = getCornerHeights(block);
+    return y + 1 + (cornerHeights ? Math.max(...cornerHeights) : 0);
+  };
 
   /**
    * Set camera rotation
