@@ -287,17 +287,19 @@ public class BasicGameplay implements Gameplay {
             if (!SHORTCUT_INTERACT_ACTION.equals(
                     itemAction)) { // in case of interact shortcut do the same as regular interaction, skip item action
                 // routing
-                if (!checkLogicCondition(session, serverInfo)) return;
                 var handler = actions.get(itemAction);
                 if (handler == null) {
                     log.trace("No handler for item action '{}' on block at ({}, {}, {})", itemAction, x, y, z);
                     return;
                 }
+                if (handler.usesBlock() && !checkLogicCondition(session, serverInfo)) return;
                 boolean success = handler.handleBlockAction(
                         session, x, y, z, blockId, groupId, itemAction, params, userAction, shortcutKey, serverInfo);
                 if (success) {
                     sendItemUseFeedback(session, shortcutKey);
-                    if (!handler.firesLogic()) fireLogicEffect(session, serverInfo, Map.of());
+                    if (firesLogicOfBlock(session, x, y, z, serverInfo, itemAction, handler)) {
+                        fireLogicEffect(session, serverInfo, Map.of());
+                    }
                 }
                 return;
             }
@@ -334,6 +336,25 @@ public class BasicGameplay implements Gameplay {
         if (success && !handler.firesLogic()) {
             fireLogicEffect(session, serverInfo, Map.of());
         }
+    }
+
+    /**
+     * The logic of a block belongs to what the block does. An item only sets it off if it does the same or the block
+     * has no action of its own, and never on a locked block.
+     */
+    private boolean firesLogicOfBlock(
+            PlayerSession session,
+            int x,
+            int y,
+            int z,
+            Map<String, String> serverInfo,
+            String itemAction,
+            GameplayAction handler) {
+        String blockAction = serverInfo.get("action");
+        return handler.usesBlock()
+                && !handler.firesLogic()
+                && (Strings.isBlank(blockAction) || blockAction.equals(itemAction))
+                && canUseBlock(session, x, y, z, serverInfo);
     }
 
     @Override

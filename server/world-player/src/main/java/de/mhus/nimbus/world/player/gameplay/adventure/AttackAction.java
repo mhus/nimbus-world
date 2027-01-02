@@ -45,6 +45,11 @@ public class AttackAction implements GameplayAction {
     }
 
     @Override
+    public boolean usesBlock() {
+        return false;
+    }
+
+    @Override
     public boolean handleBlockAction(
             PlayerSession session,
             int x,

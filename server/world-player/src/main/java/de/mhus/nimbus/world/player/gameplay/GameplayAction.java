@@ -16,6 +16,14 @@ public interface GameplayAction {
         return false;
     }
 
+    /**
+     * @return false if the action only happens at a block and does nothing to it, like throwing a flask at a door.
+     *         Then neither the condition nor the logic of the block counts when an item is used on it.
+     */
+    default boolean usesBlock() {
+        return true;
+    }
+
     boolean handleBlockAction(
             PlayerSession session,
             int x,
