@@ -80,10 +80,8 @@ public class AccessControlAspect {
         }
 
         // Everybody may read public assets (p: and rp: prefixes), changing them needs the usual role
-        String requestUri = request.getRequestURI();
-        if (requestUri != null
-                && READ_ONLY_METHODS.contains(request.getMethod())
-                && PUBLIC_ASSET_PATTERN.matcher(requestUri).matches()) {
+        if (READ_ONLY_METHODS.contains(request.getMethod())
+                && PUBLIC_ASSET_PATTERN.matcher(RequestPaths.of(request)).matches()) {
             return joinPoint.proceed();
         }
 

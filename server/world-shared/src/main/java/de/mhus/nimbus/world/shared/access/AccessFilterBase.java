@@ -52,6 +52,11 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
 
     private static final String METRIC_NAME = "access.filter.denied";
 
+    private static final String ATTR_SERVER_TO_SERVER = "serverToServer";
+
+    /** Commands the servers send to each other, see WorldCommandController. */
+    private static final String SERVER_PATH_PREFIX = "/world/world/";
+
     private final JwtService jwtService;
     private final WSessionService sessionService;
     private final RegionSettings regionProperties;
@@ -76,7 +81,7 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
      * Determines if the given request path requires authentication.
      * Subclasses can override this to define path-specific authentication rules.
      *
-     * @param requestUri The request URI
+     * @param requestUri Path of the request, see {@link RequestPaths}
      * @param method The HTTP method
      * @return true if authentication is required, false if the path is exempt
      */
@@ -86,7 +91,7 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
      * Determines if CLOSED sessions should be accepted for the given request path.
      * Subclasses can override this to allow CLOSED sessions for specific paths (e.g., logout, teleport).
      *
-     * @param requestUri The request URI
+     * @param requestUri Path of the request, see {@link RequestPaths}
      * @return true if CLOSED sessions are acceptable, false if they should be rejected
      */
     protected boolean shouldAcceptClosedSessions(String requestUri) {
@@ -110,7 +115,7 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
      * Validates if the request path is allowed for the authenticated user's role.
      * Subclasses can override this to implement role-based path restrictions.
      *
-     * @param requestUri The request URI
+     * @param requestUri Path of the request, see {@link RequestPaths}
      * @param claims The validated session token claims
      * @return true if the path is allowed for this role, false if access should be denied
      */
@@ -137,6 +142,7 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
             return;
         }
 
+        String path = RequestPaths.of(request);
         boolean authenticated = false;
         SessionTokenClaims validatedClaims = null;
 
@@ -180,7 +186,7 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
                         } else {
                             // 5. If session login (agent=false), validate Redis session
                             if (!claims.agent() && claims.sessionId() != null) {
-                                boolean sessionValid = validateRedisSession(claims, request.getRequestURI());
+                                boolean sessionValid = validateRedisSession(claims, path);
                                 if (!sessionValid) {
                                     denyMetric("session_invalid");
                                     log.warn("Redis session validation failed - sessionId={}", claims.sessionId());
@@ -225,9 +231,9 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
         }
 
         // Allow access to actuator health endpoint
-        if (request.getRequestURI().startsWith("/actuator/")) {
+        if (path.startsWith("/actuator/")) {
             logger.debug("Allowing access to /actuator/ endpoint");
-        } else if (!authenticated && shouldRequireAuthentication(request.getRequestURI(), request.getMethod())) {
+        } else if (!authenticated && shouldRequireAuthentication(path, request.getMethod())) {
             // Check if authentication is required for this path
             denyMetric("auth_required");
             log.warn(
@@ -236,9 +242,16 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
             return;
         }
 
+        if (path.startsWith(SERVER_PATH_PREFIX) && !Boolean.TRUE.equals(request.getAttribute(ATTR_SERVER_TO_SERVER))) {
+            denyMetric("server_only");
+            log.warn("Access denied - only for servers: {} {}", request.getMethod(), request.getRequestURI());
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return;
+        }
+
         // Check role-based path restrictions for authenticated users
         if (authenticated && validatedClaims != null) {
-            if (!isPathAllowedForRole(request.getRequestURI(), validatedClaims)) {
+            if (!isPathAllowedForRole(path, validatedClaims)) {
                 denyMetric("role_forbidden");
                 log.warn(
                         "Access denied - path not allowed for role={}: {} {}",
@@ -532,7 +545,7 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
 
             // Set server-to-server attributes
             request.setAttribute(ATTR_IS_AUTHENTICATED, true);
-            request.setAttribute("serverToServer", true);
+            request.setAttribute(ATTR_SERVER_TO_SERVER, true);
             request.setAttribute("serviceName", serviceName);
 
             log.info("Bearer token validated - serviceName={}", serviceName);

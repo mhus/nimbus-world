@@ -71,6 +71,14 @@ class AccessControlAspectTest {
     }
 
     @Test
+    void worldIdsMayBeEncoded() throws Throwable {
+        when(editorAccess.hasWorldAccess("hero", "ymir:Mist")).thenReturn(true);
+
+        assertThat(call("editor", "POST", "/control/worlds/ymir%3AMist/settings", "hero"))
+                .isEqualTo("done");
+    }
+
+    @Test
     void anAssetPathInsideAnotherPathIsNotPublic() {
         assertDenied("editor", "GET", "/control/worlds/ymir:Mist/settings/assets/p:x", "hero");
     }
@@ -80,6 +88,7 @@ class AccessControlAspectTest {
         lenient().when(editorAccess.hasWorldAccess("hero", "ymir:Mine")).thenReturn(true);
 
         assertDenied("editor", "DELETE", "/control/worlds/ymir:Mist/assets/textures/world/ymir:Mine/x.png", "hero");
+        assertDenied("editor", "DELETE", "/control/%77orlds/ymir:Mist/assets/textures/world/ymir:Mine/x.png", "hero");
     }
 
     @Test

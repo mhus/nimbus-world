@@ -41,14 +41,16 @@ public class AccessValidator {
      * chosen freely, e.g. the path of an asset, and must not decide about the world.
      * EDITOR_PATH_PATTERN: matches /control/editor/{worldId}/... for EditorController.
      */
-    private static final Pattern WORLD_PATH_PATTERN = Pattern.compile(".*?/worlds?/([^/]+)(?:/.*)?$");
+    private static final Pattern WORLD_PATH_PATTERN = Pattern.compile(".*?/worlds?/([^/]+)(?:/.*)?$", Pattern.DOTALL);
 
-    private static final Pattern EDITOR_PATH_PATTERN = Pattern.compile("^/control/editor/([^/]+)(?:/.*)?$");
+    private static final Pattern EDITOR_PATH_PATTERN =
+            Pattern.compile("^/control/editor/([^/]+)(?:/.*)?$", Pattern.DOTALL);
 
     /**
      * Pattern to extract regionId from URL path: /control/regions/{regionId}/...
      */
-    private static final Pattern REGION_PATH_PATTERN = Pattern.compile("^/control/regions/([^/]+)(?:/.*)?$");
+    private static final Pattern REGION_PATH_PATTERN =
+            Pattern.compile("^/control/regions/([^/]+)(?:/.*)?$", Pattern.DOTALL);
 
     private final RUserService userService;
     private final WWorldService worldService;
@@ -428,7 +430,7 @@ public class AccessValidator {
      * Tries multiple patterns: /worlds/{worldId}, /world/{worldId}, /control/editor/{worldId}
      */
     public Optional<String> extractWorldIdFromPath(HttpServletRequest request) {
-        String uri = request.getRequestURI();
+        String uri = RequestPaths.of(request);
 
         Matcher matcher = WORLD_PATH_PATTERN.matcher(uri);
         if (matcher.matches()) {
@@ -448,7 +450,7 @@ public class AccessValidator {
      * Pattern: /control/regions/{regionId}/...
      */
     public Optional<String> extractRegionIdFromPath(HttpServletRequest request) {
-        Matcher matcher = REGION_PATH_PATTERN.matcher(request.getRequestURI());
+        Matcher matcher = REGION_PATH_PATTERN.matcher(RequestPaths.of(request));
         if (matcher.matches()) {
             return Optional.of(matcher.group(1));
         }

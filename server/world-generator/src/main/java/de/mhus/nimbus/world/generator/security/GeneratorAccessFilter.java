@@ -6,6 +6,7 @@ import de.mhus.nimbus.shared.service.SSettingsService;
 import de.mhus.nimbus.shared.settings.SettingString;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.access.AccessSettings;
+import de.mhus.nimbus.world.shared.access.RequestPaths;
 import de.mhus.nimbus.world.shared.region.RegionSettings;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import jakarta.annotation.PostConstruct;
@@ -32,7 +33,7 @@ import org.springframework.stereotype.Component;
  *   ("mcp.token" from SSettingsService, presented as {@code Authorization: Bearer <token>}).
  *   If no token is configured in that case, access is denied (fail-closed).
  *
- * All other endpoints require standard session authentication.
+ * All other endpoints are only for the other servers, users have no access with their session.
  */
 @Component
 @Slf4j
@@ -101,7 +102,7 @@ public class GeneratorAccessFilter extends AccessFilterBase {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
 
-        String requestUri = request.getRequestURI();
+        String requestUri = RequestPaths.of(request);
 
         // MCP endpoints: gated like dev-login, not by session auth.
         if (isMcpPath(requestUri)) {
@@ -130,7 +131,7 @@ public class GeneratorAccessFilter extends AccessFilterBase {
             return;
         }
 
-        // All other endpoints: standard session/JWT authentication
+        // All other endpoints: token of another server
         super.doFilterInternal(request, response, filterChain);
     }
 
@@ -138,6 +139,12 @@ public class GeneratorAccessFilter extends AccessFilterBase {
     protected boolean shouldRequireAuthentication(String requestUri, String method) {
         // All non-MCP endpoints require authentication (MCP is handled in doFilterInternal)
         return true;
+    }
+
+    @Override
+    protected boolean isClaimsAcceptable(SessionTokenClaims claims) {
+        // There is nothing here for users, they work with world-control and world-player
+        return false;
     }
 
     @Override

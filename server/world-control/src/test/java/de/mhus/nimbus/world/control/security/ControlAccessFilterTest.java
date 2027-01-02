@@ -1,33 +1,48 @@
 package de.mhus.nimbus.world.control.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.shared.security.JwtService;
+import de.mhus.nimbus.shared.security.KeyType;
 import de.mhus.nimbus.shared.service.MetricService;
 import de.mhus.nimbus.shared.service.SSettingsService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.access.AccessSettings;
 import de.mhus.nimbus.world.shared.region.RegionSettings;
 import de.mhus.nimbus.world.shared.session.WSessionService;
+import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.Jws;
+import io.jsonwebtoken.Jwts;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
 
 /** Unit tests for the dev-only Bearer authentication of {@link ControlAccessFilter}. */
 class ControlAccessFilterTest {
 
     private final AccessSettings settings = mock(AccessSettings.class);
+    private final JwtService jwtService = mock(JwtService.class);
+    private final RegionSettings regionSettings = mock(RegionSettings.class);
 
     private ControlAccessFilter filter(boolean devLoginEnvEnabled) {
+        when(regionSettings.getSectorServerId()).thenReturn("sector");
         return new ControlAccessFilter(
-                mock(JwtService.class),
+                jwtService,
                 mock(WSessionService.class),
                 settings,
-                mock(RegionSettings.class),
+                regionSettings,
                 mock(SSettingsService.class),
-                mock(MetricService.class),
+                mock(MetricService.class, RETURNS_DEEP_STUBS),
                 devLoginEnvEnabled);
     }
 
@@ -97,5 +112,49 @@ class ControlAccessFilterTest {
         assertThat(filter.isPlayerPath("/control/public/teleport-login")).isTrue();
         assertThat(filter.isPlayerPath("/control/player/skills")).isTrue();
         assertThat(filter.isPlayerPath("/control/worlds")).isFalse();
+    }
+
+    @Test
+    void commandsAreForServers() throws Exception {
+        token(
+                "user",
+                Jwts.claims()
+                        .add("agent", true)
+                        .add("worldId", "ymir:Mist")
+                        .add("userId", "hero")
+                        .build());
+        token(
+                "server",
+                Jwts.claims()
+                        .add("serverToServer", true)
+                        .add("serviceName", "world-life")
+                        .build());
+
+        assertThat(call("/control/worlds", new Cookie("sessionToken", "user"), null))
+                .isEqualTo(200);
+        assertThat(call("/world/world/command/x", new Cookie("sessionToken", "user"), null))
+                .isEqualTo(403);
+        assertThat(call("/world/world/command/x", null, "Bearer server")).isEqualTo(200);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void token(String token, Claims claims) {
+        Jws<Claims> jws = mock(Jws.class);
+        when(jws.getPayload()).thenReturn(claims);
+        when(jwtService.validateTokenWithPublicKey(eq(token), eq(KeyType.SECTOR), any()))
+                .thenReturn(Optional.of(jws));
+    }
+
+    private int call(String uri, Cookie cookie, String authorization) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", uri);
+        if (cookie != null) {
+            request.setCookies(cookie);
+        }
+        if (authorization != null) {
+            request.addHeader("Authorization", authorization);
+        }
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        filter(false).doFilter(request, response, new MockFilterChain());
+        return response.getStatus();
     }
 }

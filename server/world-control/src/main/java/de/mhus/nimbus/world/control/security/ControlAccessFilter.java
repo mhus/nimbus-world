@@ -7,6 +7,7 @@ import de.mhus.nimbus.shared.service.MetricService;
 import de.mhus.nimbus.shared.service.SSettingsService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.access.AccessSettings;
+import de.mhus.nimbus.world.shared.access.RequestPaths;
 import de.mhus.nimbus.world.shared.region.RegionSettings;
 import de.mhus.nimbus.world.shared.session.WSessionService;
 import io.jsonwebtoken.Claims;
@@ -82,7 +83,7 @@ public class ControlAccessFilter extends AccessFilterBase {
             return;
         }
         // Universe-to-sector communication: validate Universe Bearer token separately
-        if (request.getRequestURI().startsWith("/control/universe/") && !"OPTIONS".equals(request.getMethod())) {
+        if (RequestPaths.of(request).startsWith("/control/universe/") && !"OPTIONS".equals(request.getMethod())) {
             if (validateUniverseBearer(request)) {
                 filterChain.doFilter(request, response);
                 return;
