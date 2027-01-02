@@ -69,6 +69,7 @@ public class DuplicateWorldJobExecutor implements JobExecutor {
                     .append(targetWorldId)
                     .append(":\n");
 
+            boolean complete = true;
             for (DuplicateToWorld service : duplicateServices) {
                 log.info("Executing duplication service: {}", service.name());
 
@@ -77,6 +78,7 @@ public class DuplicateWorldJobExecutor implements JobExecutor {
                     resultMessage.append("- ").append(service.name()).append(": OK\n");
 
                 } catch (Exception e) {
+                    complete = false;
                     String errorMsg = String.format("Failed to duplicate %s: %s", service.name(), e.getMessage());
                     log.error(errorMsg, e);
                     resultMessage
@@ -92,9 +94,9 @@ public class DuplicateWorldJobExecutor implements JobExecutor {
             }
 
             String finalMessage = resultMessage.toString();
-            log.info("World duplication completed:\n{}", finalMessage);
+            log.info("World duplication {}:\n{}", complete ? "completed" : "is incomplete", finalMessage);
 
-            return JobResult.success(finalMessage);
+            return complete ? JobResult.success(finalMessage) : JobResult.failure(finalMessage);
 
         } catch (JobExecutionException e) {
             throw e;

@@ -395,22 +395,9 @@ public class WItemService implements SyncDocumentStore {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        List<WItem> sourceItems = repository.findByWorldId(sourceWorldId);
-        int duplicatedCount = 0;
-        for (WItem source : sourceItems) {
-            WItem target = WItem.builder()
-                    .worldId(targetWorldId)
-                    .name(source.getName())
-                    .publicData(source.getPublicData())
-                    .server(source.getServer() != null ? new HashMap<>(source.getServer()) : null)
-                    .enabled(source.isEnabled())
-                    .build();
-            target.touchCreate();
-            repository.save(target);
-            duplicatedCount++;
-        }
-        log.info("Duplicated {} items from world {} to {}", duplicatedCount, sourceWorldId, targetWorldId);
-        return duplicatedCount;
+        int count = WorldCopyHelper.copy(mongoTemplate, WItem.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} items from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     private List<WItem> filterByQuery(List<WItem> items, String query) {

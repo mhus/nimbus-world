@@ -59,14 +59,14 @@ public class McpWorkspaceService {
                 ? find(context).orElseThrow(() -> new McpToolException("worldId is required, no workspace selected"))
                 : newWorkspace(requireWorld(worldId));
 
+        Integer selectedEpoch = epoch == null ? current.epoch() : epoch;
         String layerId = current.layerId();
         String layerName = current.layerName();
         if (StringUtils.isNotBlank(layer)) {
-            WLayer found = findLayer(current.worldId(), layer);
+            WLayer found = findLayer(current.worldId(), layer, selectedEpoch);
             layerId = found.getId();
             layerName = found.getName();
         }
-        Integer selectedEpoch = epoch == null ? current.epoch() : epoch;
         requireVisible(layerId, layerName, selectedEpoch);
         McpWorkspace selected = new McpWorkspace(
                 current.worldId(),
@@ -118,9 +118,10 @@ public class McpWorkspaceService {
         }
     }
 
-    private WLayer findLayer(String worldId, String layer) {
-        return layerService
-                .findByWorldIdAndName(worldId, layer)
+    private WLayer findLayer(String worldId, String layer, Integer epoch) {
+        return Optional.ofNullable(epoch)
+                .flatMap(number -> layerService.findByWorldIdAndName(worldId, layer, number))
+                .or(() -> layerService.findByWorldIdAndName(worldId, layer))
                 .or(() -> layerService.findById(layer).filter(l -> worldId.equals(l.getWorldId())))
                 .orElseThrow(() -> new McpToolException("Layer not found in " + worldId + ": " + layer));
     }

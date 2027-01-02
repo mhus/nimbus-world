@@ -4,8 +4,9 @@ import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
 import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
 import de.mhus.nimbus.world.shared.world.DuplicateRepairHelper;
 import de.mhus.nimbus.world.shared.world.DuplicateRepairResult;
-import java.time.Instant;
+import de.mhus.nimbus.world.shared.world.WorldCopyHelper;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -236,32 +237,17 @@ public class WFlatService implements SyncDocumentStore {
      *
      * @param sourceWorldId world id to copy flats from
      * @param targetWorldId world id to copy flats to (must already exist)
+     * @param layerDataIds  layerDataId of each layer with the one of its copy, flats belong to a layer
      * @return number of duplicated flats
      */
     @Transactional
-    public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        log.info("Duplicating flats from world {} to {}", sourceWorldId, targetWorldId);
-
-        Query query = new Query(Criteria.where("worldId").is(sourceWorldId));
-        List<Document> sourceDocuments = mongoTemplate.find(query, Document.class, COLLECTION_NAME);
-        log.info("Found {} flats in source world {}", sourceDocuments.size(), sourceWorldId);
-
-        int duplicatedCount = 0;
-        Instant now = Instant.now();
-
-        for (Document source : sourceDocuments) {
-            Document target = new Document(source);
-            target.remove("_id");
-            target.put("worldId", targetWorldId);
-            target.put("createdAt", now);
-            target.put("updatedAt", now);
-
-            mongoTemplate.save(target, COLLECTION_NAME);
-            duplicatedCount++;
-        }
-
-        log.info("Duplicated {} flats from world {} to {}", duplicatedCount, sourceWorldId, targetWorldId);
-        return duplicatedCount;
+    public int duplicateToWorld(String sourceWorldId, String targetWorldId, Map<String, String> layerDataIds) {
+        int count = WorldCopyHelper.copy(mongoTemplate, WFlat.class, sourceWorldId, targetWorldId, flat -> {
+            String layerDataId = flat.getString("layerDataId");
+            flat.put("layerDataId", layerDataIds.getOrDefault(layerDataId, layerDataId));
+        });
+        log.info("Duplicated {} flats from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     /**

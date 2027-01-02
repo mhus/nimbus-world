@@ -259,25 +259,9 @@ public class WEntityModelService implements SyncDocumentStore {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        List<WEntityModel> sourceModels = repository.findByWorldId(sourceWorldId);
-        log.info("Found {} entity models in source world {}", sourceModels.size(), sourceWorldId);
-
-        int modelCount = 0;
-        for (WEntityModel sourceModel : sourceModels) {
-            WEntityModel targetModel = WEntityModel.builder()
-                    .name(sourceModel.getName())
-                    .publicData(sourceModel.getPublicData())
-                    .worldId(targetWorldId)
-                    .enabled(sourceModel.isEnabled())
-                    .build();
-
-            targetModel.touchCreate();
-            repository.save(targetModel);
-            modelCount++;
-        }
-
-        log.info("Duplicated {} entity models from world {} to {}", modelCount, sourceWorldId, targetWorldId);
-        return modelCount;
+        int count = WorldCopyHelper.copy(mongoTemplate, WEntityModel.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} entity models from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     /**

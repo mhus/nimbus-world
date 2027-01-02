@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.control.service.duplicate.impl;
 
 import de.mhus.nimbus.world.control.service.duplicate.DuplicateToWorld;
 import de.mhus.nimbus.world.shared.generator.WFlatService;
+import de.mhus.nimbus.world.shared.layer.WLayerService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Service;
 public class DuplicateFlatsService implements DuplicateToWorld {
 
     private final WFlatService flatService;
+    private final WLayerService layerService;
 
     @Override
     public String name() {
@@ -24,6 +26,7 @@ public class DuplicateFlatsService implements DuplicateToWorld {
 
     @Override
     public void duplicate(String sourceWorldId, String targetWorldId) throws Exception {
-        flatService.duplicateToWorld(sourceWorldId, targetWorldId);
+        flatService.duplicateToWorld(
+                sourceWorldId, targetWorldId, layerService.mapLayerDataIds(sourceWorldId, targetWorldId));
     }
 }

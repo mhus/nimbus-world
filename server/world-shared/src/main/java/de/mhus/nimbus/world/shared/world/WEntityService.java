@@ -459,33 +459,9 @@ public class WEntityService implements SyncDocumentStore {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        List<WEntity> sourceEntities = repository.findByWorldId(sourceWorldId);
-        log.info("Found {} entity instances in source world {}", sourceEntities.size(), sourceWorldId);
-
-        int entityCount = 0;
-        for (WEntity sourceEntity : sourceEntities) {
-            WEntity targetEntity = WEntity.builder()
-                    .worldId(targetWorldId)
-                    .name(sourceEntity.getName())
-                    .publicData(sourceEntity.getPublicData())
-                    .chunks(sourceEntity.getChunks())
-                    .modelId(sourceEntity.getModelId())
-                    .position(sourceEntity.getPosition())
-                    .rotation(sourceEntity.getRotation())
-                    .middlePoint(sourceEntity.getMiddlePoint())
-                    .speed(sourceEntity.getSpeed())
-                    .behaviorModel(sourceEntity.getBehaviorModel())
-                    .behaviorConfig(sourceEntity.getBehaviorConfig())
-                    .enabled(sourceEntity.isEnabled())
-                    .build();
-
-            targetEntity.touchCreate();
-            repository.save(targetEntity);
-            entityCount++;
-        }
-
-        log.info("Duplicated {} entity instances from world {} to {}", entityCount, sourceWorldId, targetWorldId);
-        return entityCount;
+        int count = WorldCopyHelper.copy(mongoTemplate, WEntity.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} entity instances from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     // ==================== EPOCH MANAGEMENT (data ownership) ====================

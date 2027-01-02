@@ -68,6 +68,10 @@ class BlockOriginEpochTest {
                     .when(layerRepository.findByWorldIdAndName(WORLD, layer.getName()))
                     .thenReturn(Optional.of(layer));
             lenient()
+                    .when(layerRepository.findByWorldIdAndEpochesContainingOrderByOrderAsc(
+                            WORLD, layer.getEpoches().getFirst()))
+                    .thenReturn(List.of(layer));
+            lenient()
                     .when(modelRepository.findByLayerDataIdAndName(layer.getLayerDataId(), "gate"))
                     .thenReturn(Optional.of(model));
             lenient().when(modelResolver.findBlock(model, 4, 70, 5)).thenReturn(Optional.of(block));

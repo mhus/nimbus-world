@@ -1133,39 +1133,15 @@ public class WChunkService implements StorageProvider {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        List<WChunk> sourceChunks = repository.findByWorldId(sourceWorldId);
-        log.info("Found {} chunks in source world {}", sourceChunks.size(), sourceWorldId);
-
-        int duplicatedCount = 0;
-        int storageCount = 0;
-
-        for (WChunk sourceChunk : sourceChunks) {
-            WChunk targetChunk = WChunk.builder()
-                    .worldId(targetWorldId)
-                    .chunk(sourceChunk.getChunk())
-                    .compressed(sourceChunk.isCompressed())
-                    .infoServer(sourceChunk.getInfoServer())
-                    .build();
-
-            // Duplicate storage data if present
-            if (sourceChunk.getStorageId() != null) {
-                String newStorageId = storageService.duplicate(sourceChunk.getStorageId(), targetWorldId);
-                targetChunk.setStorageId(newStorageId);
-                storageCount++;
+        int count = WorldCopyHelper.copy(mongoTemplate, WChunk.class, sourceWorldId, targetWorldId, chunk -> {
+            String storageId = chunk.getString("storageId");
+            if (storageId != null) {
+                chunk.put("storageId", storageService.duplicate(storageId, targetWorldId));
             }
-
-            targetChunk.touchCreate();
-            repository.save(targetChunk);
-            duplicatedCount++;
-        }
-
-        log.info(
-                "Duplicated {} chunks (including {} storage items) from world {} to {}",
-                duplicatedCount,
-                storageCount,
-                sourceWorldId,
-                targetWorldId);
-        return duplicatedCount;
+        });
+        int infos = WorldCopyHelper.copy(mongoTemplate, WChunkInfo.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} chunks and {} infos from world {} to {}", count, infos, sourceWorldId, targetWorldId);
+        return count;
     }
 
     /**

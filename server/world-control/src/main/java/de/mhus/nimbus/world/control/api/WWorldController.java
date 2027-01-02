@@ -663,6 +663,7 @@ public class WWorldController extends BaseEditorController {
                     w.setPublicData(publicData);
                 }
                 publicData.setTitle(targetWorldTitle);
+                publicData.setWorldId(targetWorldId);
                 w.setDescription(source.getDescription());
                 w.setEnabled(source.isEnabled());
                 w.setGroundLevel(source.getGroundLevel());
@@ -679,6 +680,8 @@ public class WWorldController extends BaseEditorController {
                 w.setPlayer(source.getPlayer());
                 w.setPublicFlag(source.isPublicFlag());
                 w.setWeatherEffects(source.getWeatherEffects());
+                w.setGameplay(source.getGameplay());
+                w.setEpoches(source.getEpoches());
             });
 
             // Create duplication job

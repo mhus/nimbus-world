@@ -584,24 +584,9 @@ public class WHexGridService implements SyncDocumentStore {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        List<WHexGrid> sourceHexGrids = repository.findByWorldId(sourceWorldId);
-        int duplicatedCount = 0;
-        for (WHexGrid sourceHexGrid : sourceHexGrids) {
-            WHexGrid targetHexGrid = WHexGrid.builder()
-                    .worldId(targetWorldId)
-                    .position(sourceHexGrid.getPosition())
-                    .publicData(sourceHexGrid.getPublicData())
-                    .parameters(sourceHexGrid.getParameters())
-                    .areas(sourceHexGrid.getAreas())
-                    .enabled(sourceHexGrid.isEnabled())
-                    .build();
-
-            targetHexGrid.touchCreate();
-            repository.save(targetHexGrid);
-            duplicatedCount++;
-        }
-        log.info("Duplicated {} hex grids from world {} to {}", duplicatedCount, sourceWorldId, targetWorldId);
-        return duplicatedCount;
+        int count = WorldCopyHelper.copy(mongoTemplate, WHexGrid.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} hex grids from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     /**

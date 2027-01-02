@@ -205,9 +205,36 @@ public class WEditCacheDirtyService {
      * that are cached now would be drafts nobody has committed.
      */
     private void processIfStillDirty(String worldId, String layerDataId) {
-        if (isDirty(worldId, layerDataId)) {
-            processLayer(worldId, layerDataId);
+        if (!isDirty(worldId, layerDataId)) {
+            return;
         }
+        try {
+            requireEpoch(worldId, layerDataId);
+        } catch (IllegalArgumentException e) {
+            log.error("Blocks stay uncommitted: {}", e.getMessage());
+            clearDirty(worldId, layerDataId);
+            return;
+        }
+        processLayer(worldId, layerDataId);
+    }
+
+    /**
+     * Blocks that were drafted in an epoch must not get into a layer of other epochs.
+     *
+     * @throws IllegalArgumentException if the layer does not belong to the epoch of the editors
+     */
+    private void requireEpoch(String worldId, String layerDataId) {
+        WorldId world = WorldId.of(worldId).orElse(null);
+        if (world == null || !world.isEditorInstance()) {
+            return;
+        }
+        layerService
+                .findByWorldIdAndLayerDataId(world.toBaseWorldId().getId(), layerDataId)
+                .filter(layer -> !WLayerService.isOpenInEpoch(layer, world.getEditorEpoch()))
+                .ifPresent(layer -> {
+                    throw new IllegalArgumentException("Layer " + layer.getName() + " does not belong to epoch "
+                            + world.getEditorEpoch() + ", only to " + layer.getEpoches());
+                });
     }
 
     private static String baseWorldIdOf(String worldId) {
@@ -270,23 +297,6 @@ public class WEditCacheDirtyService {
             return;
         }
         WLayer layer = layerOpt.get();
-        String layerName = layer.getName();
-
-        // Validate epoch: editor instance epoch should match the layer's epoches
-        WorldId parsedWorldId = WorldId.of(worldId).orElse(null);
-        if (parsedWorldId != null && parsedWorldId.isEditorInstance()) {
-            int editorEpoch = parsedWorldId.getEditorEpoch();
-            List<Integer> layerEpoches = layer.getEpoches();
-            if (layerEpoches != null && !layerEpoches.isEmpty() && !layerEpoches.contains(editorEpoch)) {
-                log.warn(
-                        "Epoch mismatch: editor instance epoch {} not in layer epoches {} for layer '{}' (layerDataId={}). "
-                                + "Blocks from a different epoch are being merged into this layer!",
-                        editorEpoch,
-                        layerEpoches,
-                        layerName,
-                        layerDataId);
-            }
-        }
 
         // Write blocks based on layer type (use base worldId)
         if (layer.getLayerType() == LayerType.MODEL) {
@@ -329,6 +339,7 @@ public class WEditCacheDirtyService {
         log.info("Apply changes requested: worldId={}, layerDataId={}", worldId, layerDataId);
         // The scheduler of another pod finds the dirty marker at once, so the lock comes first
         writeLock.call(baseWorldIdOf(worldId), layerDataId, () -> {
+            requireEpoch(worldId, layerDataId);
             applyLocked(worldId, layerDataId);
             return null;
         });
@@ -342,6 +353,7 @@ public class WEditCacheDirtyService {
     @Transactional
     public void applyChanges(String worldId, String layerDataId, String modelName, Set<Vector3Int> positions) {
         writeLock.call(baseWorldIdOf(worldId), layerDataId, () -> {
+            requireEpoch(worldId, layerDataId);
             // Without a dirty marker, the scheduler would commit all blocks of the layer
             List<WEditCache> cachedBlocks = cacheService.findBlocks(worldId, layerDataId, modelName, positions);
             if (!cachedBlocks.isEmpty()) {

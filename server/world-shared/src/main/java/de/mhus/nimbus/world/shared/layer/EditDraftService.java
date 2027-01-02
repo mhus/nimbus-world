@@ -61,7 +61,7 @@ public class EditDraftService {
      * @return what was written
      */
     public List<DraftInfo> commit(String worldId, String layerName, int epoch) {
-        WLayer layer = requireLayer(worldId, layerName);
+        WLayer layer = requireLayer(worldId, layerName, epoch);
         List<DraftInfo> drafts = list(layer, epoch);
         if (drafts.isEmpty()) {
             throw nothingToDo(layer, epoch);
@@ -82,7 +82,7 @@ public class EditDraftService {
      * @return number of dropped blocks
      */
     public long discard(String worldId, String layerName, String model, int epoch) {
-        WLayer layer = requireLayer(worldId, layerName);
+        WLayer layer = requireLayer(worldId, layerName, epoch);
         String instance = instanceOf(layer, epoch);
         long discarded = StringUtils.isBlank(model)
                 ? dirtyService.discardChanges(instance, layer.getLayerDataId())
@@ -179,9 +179,11 @@ public class EditDraftService {
         return cacheService.findByWorldIdAndLayerDataId(instanceOf(layer, epoch), layer.getLayerDataId());
     }
 
-    private WLayer requireLayer(String worldId, String layerName) {
+    /** The layer of the epoch, or one of other epochs: its drafts can still be discarded. */
+    private WLayer requireLayer(String worldId, String layerName, int epoch) {
         return layerService
-                .findByWorldIdAndName(worldId, layerName)
+                .findByWorldIdAndName(worldId, layerName, epoch)
+                .or(() -> layerService.findByWorldIdAndName(worldId, layerName))
                 .filter(layer -> layer.getLayerDataId() != null)
                 .orElseThrow(() -> new IllegalArgumentException("Layer not found in " + worldId + ": " + layerName));
     }

@@ -33,7 +33,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
     @CompoundIndex(name = "world_layerDataId_idx", def = "{ 'worldId': 1, 'layerDataId': 1 }", unique = true)
 })
 @Data
-@Builder
+@Builder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 @GenerateTypeScript("entities")

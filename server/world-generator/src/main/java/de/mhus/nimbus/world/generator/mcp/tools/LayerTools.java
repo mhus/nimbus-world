@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.generator.mcp.tools;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.generator.mcp.McpToolBean;
 import de.mhus.nimbus.world.generator.mcp.McpToolException;
+import de.mhus.nimbus.world.shared.layer.LayerDetachService;
 import de.mhus.nimbus.world.shared.layer.WLayer;
 import de.mhus.nimbus.world.shared.layer.WLayerService;
 import java.util.*;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
 public class LayerTools implements McpToolBean {
 
     private final WLayerService layerService;
+    private final LayerDetachService detachService;
 
     @Tool(
             name = "list_layers",
@@ -143,7 +145,7 @@ public class LayerTools implements McpToolBean {
                 .sorted()
                 .toList();
         try {
-            return toLayerDto(layerService.detachEpoches(baseWorldId, source.getName(), later, origin + "-" + epoch));
+            return toLayerDto(detachService.detach(baseWorldId, source.getName(), later, origin + "-" + epoch));
         } catch (IllegalArgumentException e) {
             throw new McpToolException(e.getMessage(), e);
         }

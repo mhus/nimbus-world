@@ -373,21 +373,9 @@ public class WBlockTypeService implements SyncDocumentStore {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        List<WBlockType> sourceBlockTypes = repository.findByWorldId(sourceWorldId);
-        int duplicatedCount = 0;
-        for (WBlockType sourceBlockType : sourceBlockTypes) {
-            WBlockType targetBlockType = WBlockType.builder()
-                    .name(sourceBlockType.getName())
-                    .publicData(sourceBlockType.getPublicData())
-                    .worldId(targetWorldId)
-                    .enabled(sourceBlockType.isEnabled())
-                    .build();
-            targetBlockType.touchCreate();
-            repository.save(targetBlockType);
-            duplicatedCount++;
-        }
-        log.info("Duplicated {} block types from world {} to {}", duplicatedCount, sourceWorldId, targetWorldId);
-        return duplicatedCount;
+        int count = WorldCopyHelper.copy(mongoTemplate, WBlockType.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} block types from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     /**

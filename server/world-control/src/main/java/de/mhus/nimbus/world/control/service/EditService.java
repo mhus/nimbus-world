@@ -625,6 +625,10 @@ public class EditService {
         }
 
         WLayer layer = layerOpt.get();
+        if (!isOpenFor(worldId, layer)) {
+            log.error("Selected layer does not belong to the epoch: world={} layer={}", worldId, layer.getName());
+            return;
+        }
         String layerDataId = layer.getLayerDataId();
 
         // Determine modelName for MODEL layers
@@ -715,6 +719,12 @@ public class EditService {
     }
 
     // ===== PRIVATE HELPERS =====
+
+    /** An editor instance works in one epoch, blocks for a layer of other epochs could never be committed. */
+    private static boolean isOpenFor(String worldId, WLayer layer) {
+        WorldId world = WorldId.of(worldId).orElseThrow();
+        return !world.isEditorInstance() || WLayerService.isOpenInEpoch(layer, world.getEditorEpoch());
+    }
 
     private String editStateKey(String sessionId) {
         return EDIT_STATE_PREFIX + sessionId + ":";
@@ -921,6 +931,10 @@ public class EditService {
         }
 
         WLayer layer = layerOpt.get();
+        if (!isOpenFor(worldId, layer)) {
+            log.error("Selected layer does not belong to the epoch: world={} layer={}", worldId, layer.getName());
+            return false;
+        }
         String layerDataId = layer.getLayerDataId();
 
         // Determine modelName for MODEL layers

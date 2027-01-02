@@ -156,8 +156,16 @@ public class WLayerService implements StorageProvider {
                 .findFirst();
     }
 
+    /** True if editors of an epoch may write into the layer. One without epochs is not shown yet, but open to all. */
+    public static boolean isOpenInEpoch(WLayer layer, int epoch) {
+        return layer.getEpoches() == null
+                || layer.getEpoches().isEmpty()
+                || layer.getEpoches().contains(epoch);
+    }
+
     /**
-     * Let a layer go on separately in some of its epochs. They get a copy with the same content, from now on changes
+     * Let a layer go on separately in some of its epochs. Uncommitted blocks are not part of it, see
+     * {@link LayerDetachService}. They get a copy with the same content, from now on changes
      * of one do not touch the other. The chunks stay as they are because nothing looks different yet.
      *
      * @param epoches epochs that leave the layer, at least one has to stay
@@ -165,7 +173,7 @@ public class WLayerService implements StorageProvider {
      * @throws IllegalArgumentException if the layer does not belong to these epochs or the name is taken
      */
     @Transactional
-    public WLayer detachEpoches(String worldId, String layerName, List<Integer> epoches, String newName) {
+    WLayer detachEpoches(String worldId, String layerName, List<Integer> epoches, String newName) {
         String baseWorldId = WorldId.of(worldId).orElseThrow().toBaseWorldId().getId();
         WLayer source = layerRepository
                 .findByWorldIdAndName(baseWorldId, layerName)
@@ -225,6 +233,7 @@ public class WLayerService implements StorageProvider {
         List<WLayerModel> copies = modelRepository.findByLayerDataIdOrderByOrder(source.getLayerDataId()).stream()
                 .map(model -> model.toBuilder()
                         .id(null)
+                        .worldId(target.getWorldId())
                         .layerDataId(target.getLayerDataId())
                         .build())
                 .toList();
@@ -334,13 +343,16 @@ public class WLayerService implements StorageProvider {
     }
 
     /**
-     * Find a layer by world and name.
+     * Find a layer by world and name. An editor instance works in an epoch, there the name may mean a layer that was
+     * detached from the one with this name.
      */
     @Transactional(readOnly = true)
     public Optional<WLayer> findLayer(String worldId, String layerName) {
         WorldId parsedWorldId = WorldId.of(worldId).orElseThrow();
-        return layerRepository.findByWorldIdAndName(
-                parsedWorldId.toBaseWorldId().getId(), layerName);
+        Optional<WLayer> ofEpoch = parsedWorldId.isEditorInstance()
+                ? findByWorldIdAndName(worldId, layerName, parsedWorldId.getEditorEpoch())
+                : Optional.empty();
+        return ofEpoch.or(() -> findByWorldIdAndName(worldId, layerName));
     }
 
     /**
@@ -2042,7 +2054,8 @@ public class WLayerService implements StorageProvider {
                             layerEntry,
                             info.getBlockGroups() != null
                                     ? info.getBlockGroups().get(coord)
-                                    : null);
+                                    : null,
+                            epoch);
                     if (origin != null) {
                         return origin;
                     }
@@ -2070,7 +2083,7 @@ public class WLayerService implements StorageProvider {
      * Layer entry is either "layerName" (terrain) or "layerName:modelName" (model).
      */
     private BlockOrigin resolveBlockOriginFromInfo(
-            String worldId, String chunkKey, int x, int y, int z, String layerEntry, String group) {
+            String worldId, String chunkKey, int x, int y, int z, String layerEntry, String group, Integer epoch) {
         String layerName;
         String modelName = null;
 
@@ -2082,8 +2095,9 @@ public class WLayerService implements StorageProvider {
             layerName = layerEntry;
         }
 
-        // Find layer by name
-        WLayer layer = findByWorldIdAndName(worldId, layerName).orElse(null);
+        // Chunks made before a layer was detached still have its old name
+        WLayer layer = (epoch == null ? findLayer(worldId, layerName) : findByWorldIdAndName(worldId, layerName, epoch))
+                .orElse(null);
         if (layer == null) {
             return null;
         }
@@ -2587,13 +2601,8 @@ public class WLayerService implements StorageProvider {
     }
 
     /**
-     * Duplicate ALL layers of a source world into a target world, including their
-     * associated layer-type data (WLayerModel for MODEL layers, WLayerTerrain plus
-     * external storage for GROUND layers). Owner-level bulk operation so callers do
-     * not touch the WLayer/WLayerModel/WLayerTerrain repositories directly
-     * (data ownership).
-     *
-     * The layerDataId values are re-mapped to the newly created documents.
+     * Duplicate ALL layers of a source world into a target world with their models and terrain. Owner-level bulk
+     * operation so callers do not touch the repositories directly (data ownership).
      *
      * @param sourceWorldId source world identifier (used as-is, no instance normalization)
      * @param targetWorldId target world identifier (must already exist)
@@ -2601,157 +2610,40 @@ public class WLayerService implements StorageProvider {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        log.info("Duplicating layers from world {} to {}", sourceWorldId, targetWorldId);
-
-        List<WLayer> sourceLayers = layerRepository.findByWorldIdOrderByOrderAsc(sourceWorldId);
-        log.info("Found {} layers in source world {}", sourceLayers.size(), sourceWorldId);
-
-        // Track old layerDataId -> new layerDataId mapping
-        Map<String, String> layerDataIdMapping = new HashMap<>();
-
-        int layerCount = 0;
-        int modelCount = 0;
-        int terrainCount = 0;
-        int storageCount = 0;
-
-        for (WLayer sourceLayer : sourceLayers) {
-            String oldLayerDataId = sourceLayer.getLayerDataId();
-            String newLayerDataId = null;
-
-            // Duplicate layer-specific data based on type
-            if (sourceLayer.getLayerType() == LayerType.MODEL) {
-                // Duplicate WLayerModel entities
-                List<WLayerModel> sourceModels = modelRepository.findByLayerDataIdOrderByOrder(oldLayerDataId);
-                log.debug("Duplicating {} model entities for layer {}", sourceModels.size(), sourceLayer.getName());
-
-                for (WLayerModel sourceModel : sourceModels) {
-                    WLayerModel targetModel = WLayerModel.builder()
-                            .worldId(targetWorldId)
-                            .name(sourceModel.getName())
-                            .title(sourceModel.getTitle())
-                            .layerDataId(oldLayerDataId) // Keep same for now
-                            .mountX(sourceModel.getMountX())
-                            .mountY(sourceModel.getMountY())
-                            .mountZ(sourceModel.getMountZ())
-                            .rotation(sourceModel.getRotation())
-                            .referenceModelId(sourceModel.getReferenceModelId())
-                            .order(sourceModel.getOrder())
-                            .content(sourceModel.getContent())
-                            .groups(sourceModel.getGroups())
-                            .terrainChunks(new ArrayList<>()) // terrain of MODEL layers is not duplicated
-                            .build();
-
-                    targetModel.touchCreate();
-                    modelRepository.save(targetModel);
-
-                    // Use the new MongoDB id as the new layerDataId
-                    if (newLayerDataId == null) {
-                        newLayerDataId = targetModel.getId();
-                        layerDataIdMapping.put(oldLayerDataId, newLayerDataId);
-                    }
-
-                    modelCount++;
-                }
-
-            } else if (sourceLayer.getLayerType() == LayerType.GROUND) {
-                // Duplicate WLayerTerrain entities
-                List<WLayerTerrain> sourceTerrains =
-                        terrainRepository.findByWorldIdAndLayerDataId(sourceWorldId, oldLayerDataId);
-                log.debug("Duplicating {} terrain chunks for layer {}", sourceTerrains.size(), sourceLayer.getName());
-
-                for (WLayerTerrain sourceTerrain : sourceTerrains) {
-                    WLayerTerrain targetTerrain = WLayerTerrain.builder()
-                            .worldId(targetWorldId)
-                            .layerDataId(oldLayerDataId) // Keep same for now
-                            .chunkKey(sourceTerrain.getChunkKey())
-                            .compressed(sourceTerrain.isCompressed())
-                            .build();
-
-                    // Duplicate storage data if present
-                    if (sourceTerrain.getStorageId() != null) {
-                        String newStorageId = storageService.duplicate(sourceTerrain.getStorageId(), targetWorldId);
-                        targetTerrain.setStorageId(newStorageId);
-                        storageCount++;
-                    }
-
-                    targetTerrain.touchCreate();
-                    terrainRepository.save(targetTerrain);
-
-                    // Use the new MongoDB id as the new layerDataId
-                    if (newLayerDataId == null) {
-                        newLayerDataId = targetTerrain.getId();
-                        layerDataIdMapping.put(oldLayerDataId, newLayerDataId);
-                    }
-
-                    terrainCount++;
-                }
-            }
-
-            // Duplicate WLayer entity
-            WLayer targetLayer = WLayer.builder()
+        int models = 0;
+        int chunks = 0;
+        List<WLayer> sources = layerRepository.findByWorldIdOrderByOrderAsc(sourceWorldId);
+        for (WLayer source : sources) {
+            WLayer target = source.toBuilder()
+                    .id(null)
                     .worldId(targetWorldId)
-                    .name(sourceLayer.getName())
-                    .title(sourceLayer.getTitle())
-                    .layerType(sourceLayer.getLayerType())
-                    .layerDataId(newLayerDataId != null ? newLayerDataId : oldLayerDataId)
-                    .allChunks(sourceLayer.isAllChunks())
-                    .affectedChunks(sourceLayer.getAffectedChunks())
-                    .order(sourceLayer.getOrder())
-                    .enabled(sourceLayer.isEnabled())
-                    .groups(sourceLayer.getGroups())
-                    .baseGround(sourceLayer.isBaseGround())
+                    .layerDataId(UUID.randomUUID().toString())
                     .build();
-
-            targetLayer.touchCreate();
-            layerRepository.save(targetLayer);
-            layerCount++;
+            target.touchCreate();
+            models += copyModels(source, target);
+            chunks += copyTerrain(source, target);
+            layerRepository.save(target);
         }
-
-        // Update layerDataId references in duplicated models/terrains
-        updateDuplicatedLayerDataIdReferences(targetWorldId, layerDataIdMapping);
-
         log.info(
-                "Duplicated {} layers ({} models, {} terrains, {} storage items) from world {} to {}",
-                layerCount,
-                modelCount,
-                terrainCount,
-                storageCount,
+                "Duplicated {} layers ({} models, {} terrain chunks) from world {} to {}",
+                sources.size(),
+                models,
+                chunks,
                 sourceWorldId,
                 targetWorldId);
-        return layerCount;
+        return sources.size();
     }
 
-    /**
-     * Update layerDataId references in duplicated WLayerModel and WLayerTerrain
-     * entities to use the new layerDataId values.
-     */
-    private void updateDuplicatedLayerDataIdReferences(String targetWorldId, Map<String, String> layerDataIdMapping) {
-        // Update WLayerModel layerDataId
-        // Note: WLayerModelRepository doesn't have findByWorldId(), so we need to iterate through all layers
-        List<WLayer> targetLayers = layerRepository.findByWorldIdOrderByOrderAsc(targetWorldId);
-        for (WLayer layer : targetLayers) {
-            if (layer.getLayerType() != LayerType.MODEL) continue;
-            List<WLayerModel> targetModels = modelRepository.findByLayerDataIdOrderByOrder(layer.getLayerDataId());
-            for (WLayerModel model : targetModels) {
-                String newLayerDataId = layerDataIdMapping.get(model.getLayerDataId());
-                if (newLayerDataId != null) {
-                    model.setLayerDataId(newLayerDataId);
-                    model.touchUpdate();
-                    modelRepository.save(model);
-                }
-            }
+    /** The layerDataIds of a world with the ones of the layers with the same name in another world. */
+    @Transactional(readOnly = true)
+    public Map<String, String> mapLayerDataIds(String sourceWorldId, String targetWorldId) {
+        Map<String, String> result = new HashMap<>();
+        for (WLayer source : layerRepository.findByWorldIdOrderByOrderAsc(sourceWorldId)) {
+            layerRepository
+                    .findByWorldIdAndName(targetWorldId, source.getName())
+                    .ifPresent(target -> result.put(source.getLayerDataId(), target.getLayerDataId()));
         }
-
-        // Update WLayerTerrain layerDataId
-        List<WLayerTerrain> targetTerrains = terrainRepository.findByWorldId(targetWorldId);
-        for (WLayerTerrain terrain : targetTerrains) {
-            String newLayerDataId = layerDataIdMapping.get(terrain.getLayerDataId());
-            if (newLayerDataId != null) {
-                terrain.setLayerDataId(newLayerDataId);
-                terrain.touchUpdate();
-                terrainRepository.save(terrain);
-            }
-        }
+        return result;
     }
 
     // ==================== EPOCH MANAGEMENT (data ownership) ====================

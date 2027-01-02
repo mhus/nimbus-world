@@ -195,9 +195,32 @@ public class WEditCacheService {
         if (entries.isEmpty()) {
             return 0;
         }
-        String source = layerDataId + ":" + newName;
+        reassign(world, entries, layerDataId, newName);
+        return entries.size();
+    }
+
+    /**
+     * Give all cached blocks of a layer to another one and tell it the editors.
+     *
+     * @return number of changed blocks
+     */
+    @Transactional
+    public int moveToLayer(WWorld world, String layerDataId, String newLayerDataId) {
+        requireInstance(world);
+        List<WEditCache> entries = repository.findByWorldIdAndLayerDataId(world.getWorldId(), layerDataId);
+        // A map with groupingBy does not take the blocks without a model
+        Map<String, List<WEditCache>> byModel = new HashMap<>();
+        entries.forEach(cache -> byModel.computeIfAbsent(cache.getModelName(), name -> new ArrayList<>())
+                .add(cache));
+        byModel.forEach((modelName, blocks) -> reassign(world, blocks, newLayerDataId, modelName));
+        return entries.size();
+    }
+
+    private void reassign(WWorld world, List<WEditCache> entries, String layerDataId, String modelName) {
+        String source = layerDataId + ":" + (modelName == null ? "" : modelName);
         for (WEditCache cache : entries) {
-            cache.setModelName(newName);
+            cache.setLayerDataId(layerDataId);
+            cache.setModelName(modelName);
             cache.getBlock().getBlock().setSource(source);
             cache.touchUpdate();
         }
@@ -206,7 +229,6 @@ public class WEditCacheService {
                 world,
                 entries.stream().map(cache -> cache.getBlock().getBlock()).toList(),
                 source);
-        return entries.size();
     }
 
     /**

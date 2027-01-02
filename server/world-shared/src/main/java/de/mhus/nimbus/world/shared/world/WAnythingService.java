@@ -3,7 +3,6 @@ package de.mhus.nimbus.world.shared.world;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.sync.SyncDocumentHelper;
 import de.mhus.nimbus.world.shared.sync.SyncDocumentStore;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -278,28 +277,9 @@ public class WAnythingService implements SyncDocumentStore {
      */
     @Transactional
     public int duplicateToWorld(String sourceWorldId, String targetWorldId) {
-        String collectionName = mongoTemplate.getCollectionName(WAnything.class);
-
-        Query query = new Query(Criteria.where("worldId").is(sourceWorldId));
-        List<Document> sourceDocuments = mongoTemplate.find(query, Document.class, collectionName);
-        log.info("Found {} anythings in source world {}", sourceDocuments.size(), sourceWorldId);
-
-        int duplicatedCount = 0;
-        Instant now = Instant.now();
-
-        for (Document source : sourceDocuments) {
-            Document target = new Document(source);
-            target.remove("_id");
-            target.put("worldId", targetWorldId);
-            target.put("createdAt", now);
-            target.put("updatedAt", now);
-
-            mongoTemplate.save(target, collectionName);
-            duplicatedCount++;
-        }
-
-        log.info("Duplicated {} anythings from world {} to {}", duplicatedCount, sourceWorldId, targetWorldId);
-        return duplicatedCount;
+        int count = WorldCopyHelper.copy(mongoTemplate, WAnything.class, sourceWorldId, targetWorldId);
+        log.info("Duplicated {} anythings from world {} to {}", count, sourceWorldId, targetWorldId);
+        return count;
     }
 
     /**
