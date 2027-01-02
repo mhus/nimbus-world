@@ -65,11 +65,10 @@ public class ResourceSyncService {
                 removeOvertaken);
 
         try {
-            // Confine the caller-supplied path to the configured base directory and
-            // write the normalized absolute form back, so git and all sync types
-            // operate on a path that cannot escape the sandbox (path-traversal guard).
+            // Confine the caller-supplied path to the configured base directory, so it cannot
+            // escape the sandbox (path-traversal guard). The definition keeps its own path:
+            // callers store it again, and it has to stay valid when the base directory moves.
             Path dataPath = pathValidator.confine(definition.getLocalPath());
-            definition.setLocalPath(dataPath.toString());
 
             // Initialize or clone repository if needed
             if (definition.isAutoGit()) {
@@ -138,7 +137,9 @@ public class ResourceSyncService {
                             "Export world %s (%d exported, %d deleted)", worldId.getId(), totalExported, totalDeleted);
                     gitHelper.commitAndPush(definition, message);
                 } catch (Exception e) {
-                    log.warn("Git commit/push failed: {}", e.getMessage());
+                    log.error("Git commit/push failed: {}", dataPath, e);
+                    return ExportResult.notPushed(
+                            totalExported, totalDeleted, exportedByType, deletedByType, e.getMessage());
                 }
             }
 
@@ -170,11 +171,10 @@ public class ResourceSyncService {
                 removeOvertaken);
 
         try {
-            // Confine the caller-supplied path to the configured base directory and
-            // write the normalized absolute form back, so git and all sync types
-            // operate on a path that cannot escape the sandbox (path-traversal guard).
+            // Confine the caller-supplied path to the configured base directory, so it cannot
+            // escape the sandbox (path-traversal guard). The definition keeps its own path:
+            // callers store it again, and it has to stay valid when the base directory moves.
             Path dataPath = pathValidator.confine(definition.getLocalPath());
-            definition.setLocalPath(dataPath.toString());
 
             // Initialize or clone repository if needed
             if (definition.isAutoGit()) {
@@ -272,6 +272,25 @@ public class ResourceSyncService {
                 Map<String, Integer> deletedByType) {
             return new ExportResult(
                     true, entityCount, deletedCount, exportedByType, deletedByType, null, Instant.now());
+        }
+
+        /** The files are written, but they did not reach the remote repository. */
+        public static ExportResult notPushed(
+                int entityCount,
+                int deletedCount,
+                Map<String, Integer> exportedByType,
+                Map<String, Integer> deletedByType,
+                String reason) {
+            return new ExportResult(
+                    false,
+                    entityCount,
+                    deletedCount,
+                    exportedByType,
+                    deletedByType,
+                    String.format(
+                            "%d entities exported and %d files deleted locally, but git commit/push failed: %s",
+                            entityCount, deletedCount, reason),
+                    Instant.now());
         }
 
         public static ExportResult failure(String errorMessage) {

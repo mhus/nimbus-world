@@ -5,11 +5,17 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.eclipse.jgit.api.Git;
 import org.eclipse.jgit.api.ResetCommand;
 import org.eclipse.jgit.api.errors.GitAPIException;
+import org.eclipse.jgit.lib.Constants;
+import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.lib.Repository;
+import org.eclipse.jgit.revwalk.RevWalk;
 import org.eclipse.jgit.storage.file.FileRepositoryBuilder;
+import org.eclipse.jgit.transport.PushResult;
+import org.eclipse.jgit.transport.RemoteRefUpdate;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 import org.springframework.stereotype.Service;
 
@@ -104,30 +110,78 @@ public class RepositoryControlWithJGit implements RepositoryControl {
             // Add all changes
             git.add().addFilepattern(".").call();
 
-            // Check if there are changes to commit
-            var status = git.status().call();
-            if (status.isClean()) {
+            if (git.status().call().isClean()) {
                 log.info("No changes to commit: {}", localPath);
+            } else {
+                git.commit().setMessage(message).setAllowEmpty(false).call();
+                log.info("Changes committed: {}", localPath);
+            }
+
+            if (git.remoteList().call().isEmpty()) {
+                log.info("No remote configured, nothing to push to: {}", localPath);
+                return;
+            }
+            if (!hasUnpushedCommits(git)) {
+                log.info("Nothing to push: {}", localPath);
                 return;
             }
 
-            // Commit
-            git.commit().setMessage(message).setAllowEmpty(false).call();
-
-            log.info("Changes committed: {}", localPath);
-
-            // Push
-            var pushCommand = git.push();
-
-            if (username != null && !username.isBlank() && password != null) {
-                pushCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(username, password));
-            }
-
-            pushCommand.call();
+            push(git, username, password);
             log.info("Changes pushed to remote: {}", localPath);
 
         } catch (GitAPIException e) {
             throw new IOException("Failed to commit/push: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Compares HEAD with the last known state of the remote branch.
+     */
+    private boolean hasUnpushedCommits(Git git) throws IOException {
+        // PMD: closing the Git object also closes the underlying Repository
+        @SuppressWarnings("PMD.CloseResource")
+        Repository repo = git.getRepository();
+        ObjectId head = repo.resolve(Constants.HEAD);
+        if (head == null) {
+            return false;
+        }
+        ObjectId remoteHead =
+                repo.resolve(Constants.R_REMOTES + Constants.DEFAULT_REMOTE_NAME + "/" + repo.getBranch());
+        if (remoteHead == null) {
+            return true;
+        }
+        try (RevWalk walk = new RevWalk(repo)) {
+            return !walk.isMergedInto(walk.parseCommit(head), walk.parseCommit(remoteHead));
+        }
+    }
+
+    /**
+     * Pushes the current branch. JGit reports a rejected push only in the result, not as an exception.
+     */
+    private void push(Git git, String username, String password) throws IOException, GitAPIException {
+        String branch = git.getRepository().getFullBranch();
+        if (branch == null || !branch.startsWith(Constants.R_HEADS)) {
+            throw new IOException("No branch checked out, cannot push");
+        }
+
+        var pushCommand = git.push().add(branch);
+        if (username != null && !username.isBlank() && password != null) {
+            pushCommand.setCredentialsProvider(new UsernamePasswordCredentialsProvider(username, password));
+        }
+
+        for (PushResult result : pushCommand.call()) {
+            for (RemoteRefUpdate update : result.getRemoteUpdates()) {
+                if (update.getStatus() != RemoteRefUpdate.Status.OK
+                        && update.getStatus() != RemoteRefUpdate.Status.UP_TO_DATE) {
+                    throw new IOException(String.format(
+                                    "Push of %s rejected: %s %s %s",
+                                    branch,
+                                    update.getStatus(),
+                                    StringUtils.defaultString(update.getMessage()),
+                                    result.getMessages())
+                            .trim());
+                }
+            }
         }
     }
 

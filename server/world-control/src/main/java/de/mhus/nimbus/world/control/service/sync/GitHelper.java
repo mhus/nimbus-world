@@ -4,7 +4,6 @@ import de.mhus.nimbus.shared.service.SSettingsService;
 import de.mhus.nimbus.world.shared.dto.ExternalResourceDTO;
 import java.io.IOException;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -12,6 +11,7 @@ import org.springframework.stereotype.Service;
 /**
  * Helper service for Git operations using RepositoryControl.
  * Handles Git sync based on ExternalResourceDTO configuration.
+ * The configured local path is resolved against the base directory for external resources.
  * Credentials must be provided in the DTO or stored in SSettingsService.
  */
 @Service
@@ -23,6 +23,7 @@ public class GitHelper {
 
     private final RepositoryControl repositoryControl;
     private final SSettingsService settingsService;
+    private final ExternalResourcePathValidator pathValidator;
 
     /**
      * Initialize or clone repository if needed.
@@ -35,7 +36,7 @@ public class GitHelper {
             return;
         }
 
-        Path localPath = Paths.get(definition.getLocalPath());
+        Path localPath = pathValidator.confine(definition.getLocalPath());
 
         repositoryControl.initOrClone(
                 localPath,
@@ -57,7 +58,7 @@ public class GitHelper {
             return;
         }
 
-        Path localPath = Paths.get(definition.getLocalPath());
+        Path localPath = pathValidator.confine(definition.getLocalPath());
 
         // Ensure repository exists
         if (!repositoryControl.isGitRepository(localPath)) {
@@ -73,19 +74,18 @@ public class GitHelper {
      *
      * @param definition ExternalResource configuration
      * @param message    Commit message
-     * @throws IOException if commit/push fails
+     * @throws IOException if commit/push fails or there is no repository to commit to
      */
     public void commitAndPush(ExternalResourceDTO definition, String message) throws IOException {
         if (!definition.isAutoGit()) {
             return;
         }
 
-        Path localPath = Paths.get(definition.getLocalPath());
+        Path localPath = pathValidator.confine(definition.getLocalPath());
 
         // Ensure repository exists
         if (!repositoryControl.isGitRepository(localPath)) {
-            log.warn("Not a git repository, skipping commit/push: {}", localPath);
-            return;
+            throw new IOException("Not a git repository: " + localPath);
         }
 
         repositoryControl.commitAndPush(
@@ -103,7 +103,7 @@ public class GitHelper {
             return;
         }
 
-        Path localPath = Paths.get(definition.getLocalPath());
+        Path localPath = pathValidator.confine(definition.getLocalPath());
 
         if (!repositoryControl.isGitRepository(localPath)) {
             log.warn("Not a git repository, skipping reset: {}", localPath);
@@ -120,7 +120,7 @@ public class GitHelper {
      * @return Validation result message
      */
     public String validate(ExternalResourceDTO definition) {
-        Path localPath = Paths.get(definition.getLocalPath());
+        Path localPath = pathValidator.confine(definition.getLocalPath());
 
         String result = repositoryControl.validate(
                 localPath,

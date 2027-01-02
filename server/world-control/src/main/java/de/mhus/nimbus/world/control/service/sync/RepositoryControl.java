@@ -38,13 +38,14 @@ public interface RepositoryControl {
 
     /**
      * Commit all changes and push to remote.
-     * Adds all changes, commits with message, and pushes.
+     * Adds all changes, commits with message, and pushes. Commits left over from an earlier failed
+     * push are pushed too, even if there is nothing new to commit. Without a remote it only commits.
      *
      * @param localPath Local repository path
      * @param message   Commit message
      * @param username  Git username for authentication (optional)
      * @param password  Git password/token for authentication (optional)
-     * @throws IOException if commit/push fails
+     * @throws IOException if commit/push fails or the remote rejects the push
      */
     void commitAndPush(Path localPath, String message, String username, String password) throws IOException;
 
