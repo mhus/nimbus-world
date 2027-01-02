@@ -9,6 +9,8 @@ import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * Represents an active effect (buff/debuff) applied to an entity.
@@ -21,10 +23,13 @@ import lombok.NoArgsConstructor;
  * <ul>
  *   <li>Vitals: health.max, health.regen, health.current, hunger.max, hunger.regen, etc.</li>
  *   <li>Combat: physical.damage, physical.accuracy, physical.defense, physical.evasion, etc.</li>
+ *   <li>Resistance: resistance.poison, resistance.physical etc., share of damage over time that is taken away
+ *       (0.0-1.0)</li>
  *   <li>Percent modifiers: health.maxPercent, physical.damagePercent, etc.</li>
  *   <li>Simple stats: attackSpeed, critChance, critMultiplier</li>
  * </ul>
  */
+@Slf4j
 @Data
 @Builder
 @NoArgsConstructor
@@ -37,6 +42,9 @@ public class ActiveEffect {
 
     /** Source identifier: "item:sword_01", "env:campfire", "skill:strength", "consumable:health_potion" */
     private String source;
+
+    /** Effects with the same key replace each other, see {@link EntityCombatData#renewEffects} */
+    private String key;
 
     /** Target stat identifier: "health.regen", "physical.damage", etc. */
     private String stat;
@@ -96,6 +104,11 @@ public class ActiveEffect {
      */
     public boolean isInstant() {
         return stat != null && stat.endsWith(".current");
+    }
+
+    /** Whether it happens when something is used. Without a duration it only belongs to what is worn. */
+    public boolean isUsable() {
+        return isInstant() || !isPermanent();
     }
 
     /**
@@ -197,19 +210,20 @@ public class ActiveEffect {
     }
 
     /**
-     * Parse a list of effect definition strings.
+     * Parse a comma-separated list of effect definitions, invalid ones are left out.
      *
-     * @param definitions List of effect strings
+     * @param definitions e.g. "physical.defense:3:10,resistance.poison:0.5:60", may be null
      * @param source      Source identifier
-     * @return List of parsed ActiveEffects
      */
-    public static List<ActiveEffect> parseAll(List<String> definitions, String source) {
-        if (definitions == null || definitions.isEmpty()) {
-            return List.of();
-        }
-        List<ActiveEffect> effects = new ArrayList<>(definitions.size());
-        for (String def : definitions) {
-            effects.add(parse(def, source));
+    public static List<ActiveEffect> parseAll(String definitions, String source) {
+        List<ActiveEffect> effects = new ArrayList<>();
+        for (String definition : StringUtils.split(StringUtils.defaultString(definitions), ',')) {
+            if (StringUtils.isBlank(definition)) continue;
+            try {
+                effects.add(parse(definition.trim(), source));
+            } catch (IllegalArgumentException e) {
+                log.debug("Invalid effect '{}' of {}: {}", definition, source, e.getMessage());
+            }
         }
         return effects;
     }
@@ -221,6 +235,7 @@ public class ActiveEffect {
         var map = new java.util.LinkedHashMap<String, Object>();
         map.put("id", id);
         map.put("source", source);
+        map.put("key", key);
         map.put("stat", stat);
         map.put("value", value);
         map.put("duration", duration);
@@ -244,6 +259,7 @@ public class ActiveEffect {
         return ActiveEffect.builder()
                 .id(stringVal(map.get("id"), UUID.randomUUID().toString()))
                 .source(stringVal(map.get("source"), ""))
+                .key(stringVal(map.get("key"), null))
                 .stat(stringVal(map.get("stat"), ""))
                 .value(doubleVal(map.get("value"), 0))
                 .duration(doubleVal(map.get("duration"), 0))

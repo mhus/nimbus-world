@@ -32,6 +32,10 @@ export interface PlayerItemValues {
   physicalDefense?: number;
   magicalDefense?: number;
   evasion?: number;
+  /** Share of the damage over time that is taken away, by its type, e.g. poison */
+  resistances?: Record<string, number>;
+  /** How long it works after it has been used, missing if it works while it is worn */
+  seconds?: number;
 }
 
 /** Whether it is the id of a unique item, counterpart of ItemIds.isInstance on the server */

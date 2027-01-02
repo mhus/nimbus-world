@@ -1505,11 +1505,30 @@ export class NotificationService {
 
     // Load and display texture
     this.loadStatusEffectItem(slot, effect);
+    this.addStatusEffectTimeBar(slot, effect);
 
     // Add hover tooltip
     this.addStatusEffectTooltip(slot, effect);
 
     return slot;
+  }
+
+  /** A bar that gets shorter until the effect ends, the mouse cannot reach the tooltip while playing */
+  private addStatusEffectTimeBar(slot: HTMLElement, effect: any): void {
+    if (!effect.duration) return;
+    const bar = document.createElement('div');
+    bar.style.cssText = `
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 3px;
+      width: 0;
+      background: rgba(255, 255, 255, 0.9);
+    `;
+    const animation = bar.animate([{ width: '100%' }, { width: '0%' }], { duration: effect.duration });
+    // the slots are drawn anew with every change
+    animation.currentTime = Date.now() - effect.appliedAt;
+    slot.appendChild(bar);
   }
 
   /**

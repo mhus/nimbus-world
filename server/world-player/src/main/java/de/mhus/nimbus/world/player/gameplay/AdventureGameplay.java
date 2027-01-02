@@ -16,6 +16,7 @@ import de.mhus.nimbus.world.player.gameplay.adventure.RepairAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.ReviveAction;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.CombatHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.ConditionHandler;
+import de.mhus.nimbus.world.player.gameplay.adventure.handler.EffectHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.ExplorationHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.InventoryHandler;
 import de.mhus.nimbus.world.player.gameplay.adventure.handler.PlaceTriggerHandler;
@@ -26,7 +27,6 @@ import de.mhus.nimbus.world.player.service.ClientService;
 import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.ws.SessionManager;
-import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.HexMathUtil;
@@ -36,7 +36,6 @@ import de.mhus.nimbus.world.shared.world.WHexGridService;
 import de.mhus.nimbus.world.shared.world.WItem;
 import jakarta.annotation.PostConstruct;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import lombok.Getter;
@@ -97,6 +96,9 @@ public class AdventureGameplay extends BasicGameplay {
 
     @Getter
     private final CombatHandler combatHandler = new CombatHandler(this);
+
+    @Getter
+    private final EffectHandler effectHandler = new EffectHandler(this);
 
     @Getter
     private final InventoryHandler inventoryHandler = new InventoryHandler(this);
@@ -287,59 +289,6 @@ public class AdventureGameplay extends BasicGameplay {
         statsHandler.onSkillsModified(session);
     }
 
-    // --- Effect handling ---
-
-    @Override
-    public boolean useEffect(PlayerSession session, Map<String, String> parameters, String targetEntityId) {
-        if (!(session.getGameplayData() instanceof AdventureData data)) return false;
-        if (parameters == null) return false;
-
-        // Extract effects from comma-separated string
-        String effectsStr = parameters.get("effects");
-        if (effectsStr == null || effectsStr.isBlank()) return false;
-
-        List<String> effectDefs = Arrays.stream(effectsStr.split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .toList();
-
-        if (effectDefs.isEmpty()) return false;
-
-        String source = "consumable:" + parameters.getOrDefault("name", "unknown");
-
-        String texture = parameters.get("texture");
-        if (texture == null || texture.isBlank()) {
-            texture = parameters.get("icon");
-        }
-
-        for (String def : effectDefs) {
-            try {
-                ActiveEffect effect = ActiveEffect.parse(def, source);
-                if (targetEntityId != null) {
-                    effect.setTargetEntityId(targetEntityId);
-                }
-                data.addEffect(effect);
-
-                // Send timed effects to client for UI display
-                if (!effect.isPermanent() && !effect.isRemote() && texture != null) {
-                    long durationMs = (long) (effect.getMaxDuration() * 1000);
-                    clientService.sendCommand(session, "effect", List.of("add", texture, String.valueOf(durationMs)));
-                }
-
-                log.debug(
-                        "Applied effect {} to {} (source: {}, target: {})",
-                        def,
-                        session.getEntityId(),
-                        source,
-                        targetEntityId != null ? targetEntityId : "self");
-            } catch (Exception e) {
-                log.warn("Failed to parse effect definition '{}': {}", def, e.getMessage());
-            }
-        }
-
-        return true;
-    }
-
     // --- Simple interaction delegation ---
 
     @Override
@@ -509,8 +458,7 @@ public class AdventureGameplay extends BasicGameplay {
         // Restore vitals (partial — same as old death reset)
         vitalsHandler.resetVitalsToDefaults(data);
 
-        // Remove all non-permanent effects
-        data.getActiveEffects().removeIf(e -> !e.isPermanent());
+        effectHandler.endAll(session, data);
         data.setMovementState("WALK");
 
         // Send vitals update and notification to client

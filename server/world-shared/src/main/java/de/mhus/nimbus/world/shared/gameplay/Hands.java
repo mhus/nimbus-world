@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import lombok.experimental.UtilityClass;
+import org.apache.commons.lang3.StringUtils;
 
 /**
  * A player has two pairs of hands, only one of them is in use. What the other one holds does nothing.
@@ -69,6 +70,20 @@ public class Hands {
     /** Whether the item can only be used when a hand holds it. Others, e.g. a flask, are used out of the backpack. */
     public static boolean needsHand(WItem item) {
         return WEARING_SLOT_HAND.equals(parameter(item, PARAMETER_WEARING_SLOT));
+    }
+
+    /** Whether the item is made to be worn or held */
+    public static boolean isWearable(WItem item) {
+        return StringUtils.isNotBlank(parameter(item, PARAMETER_WEARING_SLOT));
+    }
+
+    /** Whether the item is worn where it has an effect */
+    public static boolean isInUse(PlayerBackpack backpack, String itemId) {
+        return itemId != null
+                && backpack != null
+                && backpack.getWearingItemIds() != null
+                && backpack.getWearingItemIds().entrySet().stream()
+                        .anyMatch(worn -> isInUse(backpack, worn.getKey()) && itemId.equals(worn.getValue()));
     }
 
     /** Whether one of the hands in use holds the item */

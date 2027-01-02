@@ -23,6 +23,8 @@ public class AdventureData extends EntityCombatData {
     /** Seconds without a combat action after which a fight is over */
     public static final double COMBAT_SECONDS = 10;
 
+    private static final long NOTICE_INTERVAL_MS = 3000;
+
     /** Seconds since last combat action, an own attack or a hit taken. A new player has not fought yet */
     private double combatIdleTimer = COMBAT_SECONDS;
 
@@ -56,8 +58,8 @@ public class AdventureData extends EntityCombatData {
     /** Timestamp until which the hands cannot be switched again (transient, not persisted) */
     private transient long nextHandSwitchAllowed;
 
-    /** Timestamp until which the player is not told again why an attack is not possible (transient, not persisted) */
-    private transient long nextAttackNotice;
+    /** Timestamp until which the player is not told again why an item cannot be used (transient, not persisted) */
+    private transient long nextNotice;
 
     /** Last stamina speed override sent to client (0 = no override, >0 = speed factor) */
     private transient double lastStaminaSpeed;
@@ -159,6 +161,14 @@ public class AdventureData extends EntityCombatData {
     }
 
     private String lastVitalisData;
+
+    /** The button may be pressed many times, the player is told once in a while why nothing happens */
+    public boolean isNoticeDue() {
+        long now = System.currentTimeMillis();
+        if (now < nextNotice) return false;
+        nextNotice = now + NOTICE_INTERVAL_MS;
+        return true;
+    }
 
     public boolean isInCombat() {
         return combatIdleTimer < COMBAT_SECONDS;

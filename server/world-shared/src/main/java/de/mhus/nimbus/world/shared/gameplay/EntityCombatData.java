@@ -1,11 +1,12 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
 import de.mhus.nimbus.world.shared.region.ItemIds;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import lombok.Data;
+import org.apache.commons.lang3.Strings;
 
 /**
  * Shared combat data container for any entity (players and NPCs).
@@ -18,6 +19,8 @@ import lombok.Data;
 public class EntityCombatData extends GameplayData {
 
     private static final String SOURCE_DOT = "dot:";
+    private static final String STAT_RESISTANCE = "resistance.";
+    private static final String PROPERTY_RESISTANCE = "combat_resistance_";
 
     /** All vital values keyed by type (health, stamina, mana, etc.) */
     private Map<String, VitalValue> vitals = new LinkedHashMap<>();
@@ -25,8 +28,8 @@ public class EntityCombatData extends GameplayData {
     /** All combat stats keyed by type (physical.damage, physical.defense, etc.) */
     private Map<String, CombatStat> combatStats = new LinkedHashMap<>();
 
-    /** Active effects (buffs, debuffs, DoTs) */
-    private List<ActiveEffect> activeEffects = new ArrayList<>();
+    /** Active effects (buffs, debuffs, DoTs), changed by the tick, by attacks and by what the player does */
+    private List<ActiveEffect> activeEffects = new CopyOnWriteArrayList<>();
 
     /** Timestamp of last tick for delta calculation */
     private long lastTickTimestamp;
@@ -55,14 +58,65 @@ public class EntityCombatData extends GameplayData {
     }
 
     /**
-     * Add an active effect. Instant effects (.current) are applied immediately.
+     * Start effects that take the place of those with the same key, so the same thing never counts twice: a shield that
+     * is raised again starts anew, another one replaces it with its own values. They count at once, not only from the
+     * next tick on.
+     *
+     * @param key     what the effects belong to, e.g. shield
+     * @param effects new effects, nothing to only end the former ones
      */
-    public void addEffect(ActiveEffect effect) {
-        if (effect.isInstant()) {
-            applyInstantEffect(effect);
-        } else {
-            activeEffects.add(effect);
+    public synchronized void renewEffects(String key, List<ActiveEffect> effects) {
+        List<ActiveEffect> former =
+                activeEffects.stream().filter(e -> key.equals(e.getKey())).toList();
+        activeEffects.removeIf(e -> key.equals(e.getKey()));
+        former.forEach(effect -> addToCombatStat(effect, -1));
+        for (ActiveEffect effect : effects) {
+            effect.setKey(key);
+            if (effect.isInstant()) {
+                applyInstantEffect(effect);
+            } else {
+                activeEffects.add(effect);
+                addToCombatStat(effect, 1);
+            }
         }
+        combatStats.values().forEach(CombatStat::recalculate);
+    }
+
+    private void addToCombatStat(ActiveEffect effect, int sign) {
+        if (!effect.isRemote()) {
+            addToCombatStat(effect.getStat(), sign * effect.getValue() * effect.getStacks());
+        }
+    }
+
+    /** Add a buff to a combat stat, e.g. physical.defense or physical.defensePercent. Others are ignored. */
+    public void addToCombatStat(String statName, double value) {
+        if (statName == null) return;
+        CombatStat stat = combatStats.get(statName);
+        if (stat != null) {
+            stat.setBuffFlat(stat.getBuffFlat() + value);
+            return;
+        }
+        CombatStat percentOf = combatStats.get(Strings.CS.removeEnd(statName, "Percent"));
+        if (percentOf != null) percentOf.setBuffPercent(percentOf.getBuffPercent() + value);
+    }
+
+    /**
+     * How much of the damage over time of a type is taken away: by nature, by what is worn and by effects.
+     *
+     * @param type e.g. poison
+     * @return 0 = nothing, 1 = immune
+     */
+    public double getResistance(String type) {
+        String statName = STAT_RESISTANCE + type;
+        CombatStat nature = combatStats.get(statName);
+        double resistance = nature == null ? 0 : nature.getBase();
+        if (passiveStats != null) resistance += passiveStats.getResistance(statName);
+        for (ActiveEffect effect : activeEffects) {
+            if (statName.equals(effect.getStat()) && !effect.isRemote()) {
+                resistance += effect.getValue() * effect.getStacks();
+            }
+        }
+        return Math.clamp(resistance, 0, 1);
     }
 
     /**
@@ -70,21 +124,14 @@ public class EntityCombatData extends GameplayData {
      *
      * @param definition see {@link ActiveEffect#parseDot}, nothing happens if it is blank
      * @param weaponId   what has caused it, e.g. poison
-     * @return the new effect, null if there is none
+     * @return the new effect, null if there is none or the entity is immune to it
      */
     public ActiveEffect addDot(String definition, String weaponId) {
         if (definition == null || definition.isBlank()) return null;
         ActiveEffect dot = ActiveEffect.parseDot(definition, SOURCE_DOT + ItemIds.templateOf(weaponId));
-        removeEffectsBySource(dot.getSource());
-        addEffect(dot);
+        if (getResistance(dot.getModifierType()) >= 1) return null;
+        renewEffects(dot.getSource(), List.of(dot));
         return dot;
-    }
-
-    /**
-     * Remove all effects from a specific source.
-     */
-    public void removeEffectsBySource(String source) {
-        activeEffects.removeIf(e -> source.equals(e.getSource()));
     }
 
     /**
@@ -131,6 +178,7 @@ public class EntityCombatData extends GameplayData {
      *   <li>vital_mana=50, vital_stamina=80</li>
      *   <li>combat_physical_damage=10, combat_physical_accuracy=0.7</li>
      *   <li>combat_attackSpeed=1.2, combat_critChance=0.05</li>
+     *   <li>combat_resistance_poison=1 (any type of damage over time, 1 = immune)</li>
      *   <li>combat_range=c (c=close, f=far, cf=both)</li>
      * </ul>
      *
@@ -164,6 +212,12 @@ public class EntityCombatData extends GameplayData {
         overrideCombatStat(data, server, "attackSpeed", "attackSpeed");
         overrideCombatStat(data, server, "critChance", "critChance");
         overrideCombatStat(data, server, "critMultiplier", "critMultiplier");
+        server.forEach((property, value) -> {
+            if (property.startsWith(PROPERTY_RESISTANCE)) {
+                String stat = STAT_RESISTANCE + property.substring(PROPERTY_RESISTANCE.length());
+                data.getCombatStats().put(stat, CombatStat.of(stat, parseDouble(value, 0)));
+            }
+        });
 
         data.setLastTickTimestamp(System.currentTimeMillis());
 

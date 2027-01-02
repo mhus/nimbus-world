@@ -29,9 +29,11 @@ const props = defineProps<{
 }>();
 
 interface ValueDefinition {
-  key: keyof PlayerItemValues;
+  key: Exclude<keyof PlayerItemValues, 'resistances'>;
   label: string;
   percent?: boolean;
+  /** Shown after the number, a value with a unit is no bonus */
+  unit?: string;
 }
 
 const DEFINITIONS: ValueDefinition[] = [
@@ -43,20 +45,24 @@ const DEFINITIONS: ValueDefinition[] = [
   { key: 'physicalDefense', label: 'Defense' },
   { key: 'magicalDefense', label: 'Magic defense' },
   { key: 'evasion', label: 'Evasion', percent: true },
+  { key: 'seconds', label: 'Lasts after use', unit: 's' },
 ];
 
 const format = (value: number, definition: ValueDefinition): string => {
   const rounded = Math.round((definition.percent ? value * 100 : value) * 10) / 10;
-  return `${rounded}${definition.percent ? '%' : ''}`;
+  return `${rounded}${definition.percent ? '%' : definition.unit ?? ''}`;
 };
 
-/** Everything but the range is a bonus for the one who uses the item */
+const formatValue = (value: number, definition: ValueDefinition): string =>
+  definition.key === 'range' || definition.unit ? format(value, definition) : formatSigned(value, definition);
+
+/** Most values are a bonus for the one who uses the item */
 const formatSigned = (value: number, definition: ValueDefinition): string =>
   (value > 0 ? '+' : '') + format(value, definition);
 
 const rows = computed(() => {
   const other = props.compareWith?.values;
-  return DEFINITIONS
+  const values = DEFINITIONS
     .filter(({ key }) => props.item.values[key] !== undefined || other?.[key] !== undefined)
     .map(definition => {
       const value = props.item.values[definition.key] ?? 0;
@@ -64,11 +70,18 @@ const rows = computed(() => {
       const difference = formatSigned(delta, definition);
       return {
         label: definition.label,
-        text: definition.key === 'range' ? format(value, definition) : formatSigned(value, definition),
+        text: formatValue(value, definition),
         // what is rounded away is no difference
         difference: parseFloat(difference) === 0 ? '' : difference,
         better: delta > 0,
       };
     });
+  const resistances = Object.entries(props.item.values.resistances ?? {}).map(([type, value]) => ({
+    label: `Resistance: ${type}`,
+    text: `${value > 0 ? '+' : ''}${Math.round(value * 100)}%`,
+    difference: '',
+    better: false,
+  }));
+  return [...values, ...resistances];
 });
 </script>

@@ -2,10 +2,12 @@ package de.mhus.nimbus.world.shared.gameplay;
 
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import lombok.experimental.UtilityClass;
 import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.Strings;
 
 /**
  * What an item does for the one who wears or uses it, depending on its condition.
@@ -16,6 +18,9 @@ public class ItemValues {
     public static final String CATEGORY_WEAPON = "weapon";
 
     private static final String ACTION_ATTACK = "attack";
+    private static final String ACTION_EFFECT = "effect";
+
+    private static final String SOURCE_ITEM = "item:";
 
     /** What is left of an item shortly before it breaks */
     private static final double MIN_FACTOR = 0.5;
@@ -38,24 +43,49 @@ public class ItemValues {
             "magical.defense",
             "magical.evasion");
 
-    /** Lasting effects of an item by stat, nothing if it is broken. Damage and defense get lower when it is worn. */
+    /** What an item does as long as it is worn, by stat: the effects without a duration, nothing if it is broken. Damage and defense get lower when it is worn. */
     public static Map<String, Double> effects(WItem item) {
         Map<String, Double> effects = new LinkedHashMap<>();
         if (item == null || item.getServer() == null || item.broken()) return effects;
-        for (String definition :
-                StringUtils.split(StringUtils.defaultString(item.getServer().get("effects")), ',')) {
-            if (StringUtils.isBlank(definition)) continue;
-            ActiveEffect effect;
-            try {
-                effect = ActiveEffect.parse(definition.trim(), "item:" + item.getName());
-            } catch (IllegalArgumentException e) {
-                continue; // e.g. the name of an effect without a value
-            }
-            if (!effect.isPermanent() || effect.isInstant()) continue;
-            double factor = WORN_STATS.contains(effect.getStat()) ? conditionFactor(item) : 1;
-            effects.merge(effect.getStat(), effect.getValue() * factor, Double::sum);
+        for (ActiveEffect effect : ActiveEffect.parseAll(item.getServer().get("effects"), sourceOf(item))) {
+            if (effect.isUsable()) continue;
+            effects.merge(effect.getStat(), effect.getValue() * factorOf(item, effect.getStat()), Double::sum);
         }
         return effects;
+    }
+
+    /**
+     * What happens to the one who uses the item, e.g. raises a shield: the effects that have a duration or that are
+     * instant. Nothing if it is broken. Damage and defense get lower when it is worn.
+     */
+    public static List<ActiveEffect> useEffects(WItem item) {
+        if (item == null || item.getServer() == null || item.broken()) return List.of();
+        List<ActiveEffect> effects = ActiveEffect.parseAll(item.getServer().get("effects"), sourceOf(item)).stream()
+                .filter(ActiveEffect::isUsable)
+                .toList();
+        effects.forEach(effect -> effect.setValue(effect.getValue() * factorOf(item, effect.getStat())));
+        return effects;
+    }
+
+    /** Source of the effects of an item, see {@link ActiveEffect#getSource()} */
+    public static String sourceOf(WItem item) {
+        return SOURCE_ITEM + item.getName();
+    }
+
+    /** @return id of the item that has caused the effect, null if it was something else */
+    public static String itemIdOf(ActiveEffect effect) {
+        return Strings.CS.startsWith(effect.getSource(), SOURCE_ITEM)
+                ? effect.getSource().substring(SOURCE_ITEM.length())
+                : null;
+    }
+
+    /** Whether the stat protects against attacks */
+    public static boolean isDefenseStat(String stat) {
+        return Strings.CS.containsAny(stat, ".defense", ".evasion");
+    }
+
+    private static double factorOf(WItem item, String stat) {
+        return WORN_STATS.contains(stat) ? conditionFactor(item) : 1;
     }
 
     /** Whether the stat belongs to an attack, a weapon gives it only to the attacks made with it */
@@ -64,17 +94,26 @@ public class ItemValues {
     }
 
     public static boolean isWeapon(WItem item) {
+        return hasAction(item, ACTION_ATTACK);
+    }
+
+    /** Whether using the item starts effects instead of an attack */
+    public static boolean hasUseEffect(WItem item) {
+        return hasAction(item, ACTION_EFFECT);
+    }
+
+    private static boolean hasAction(WItem item, String action) {
         return item != null
                 && item.getServer() != null
-                && ACTION_ATTACK.equals(item.getServer().get("action"));
+                && action.equals(item.getServer().get("action"));
     }
 
     /**
-     * Whether the item attacks without being held, e.g. a flask that is thrown or a scroll. Every use takes one of the
-     * stack, the condition of a unique one is its charge.
+     * Whether the item attacks or has an effect without being worn, e.g. a flask that is thrown, a potion or a scroll.
+     * Every use takes one of the stack, the condition of a unique one is its charge.
      */
     public static boolean isUsedUp(WItem item) {
-        return isWeapon(item) && !Hands.needsHand(item);
+        return (isWeapon(item) || hasUseEffect(item)) && !Hands.isWearable(item);
     }
 
     /**

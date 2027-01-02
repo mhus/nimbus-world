@@ -16,6 +16,7 @@ import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WItem;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -90,7 +91,8 @@ public class CombatHandler {
         double defMagEvasion = getEffectiveStat(data, "magical.evasion") * magDefSkill;
 
         // Resolve damage
-        double damage = CombatResolver.resolve(msg, defPhysDef, defPhysEvasion, defMagDef, defMagEvasion);
+        var result = CombatResolver.resolve(msg, defPhysDef, defPhysEvasion, defMagDef, defMagEvasion);
+        double damage = result.damage();
 
         // A player learns whether the attack has hit, NPCs do not care
         if (Strings.CS.startsWith(msg.getSourceEntityId(), "@")) {
@@ -99,7 +101,7 @@ public class CombatHandler {
 
         if (damage == 0) {
             log.debug(
-                    "Attack from {} on {} missed (phyDef={}, phyEva={}, magDef={}, magEva={})",
+                    "Attack from {} on {} missed or was blocked (phyDef={}, phyEva={}, magDef={}, magEva={})",
                     msg.getSourceEntityId(),
                     msg.getTargetEntityId(),
                     defPhysDef,
@@ -116,6 +118,8 @@ public class CombatHandler {
             if (data.getCachedCharacterDocId() != null) {
                 gameplay.getCharacterService().addSkillExperience(data.getCachedCharacterDocId(), 1);
             }
+            // What has taken the whole damage wears out too
+            if (result.hit()) wearArmor(session, data, msg.getPhysicalDamage() > 0, msg.getMagicalDamage() > 0);
             return;
         }
 
@@ -154,8 +158,7 @@ public class CombatHandler {
             // Reset all vitals to their default values (full revive)
             gameplay.getVitalsHandler().resetVitalsToDefaults(data);
 
-            // Remove all non-permanent effects
-            data.getActiveEffects().removeIf(e -> !e.isPermanent());
+            gameplay.getEffectHandler().endAll(session, data);
 
             data.setMovementState("WALK");
 
@@ -188,31 +191,54 @@ public class CombatHandler {
     }
 
     /**
-     * Every worn piece of armor that protects against the damage wears out on its own.
-     * Of the items in the active hands only shields are armor.
+     * Everything that protects against the damage wears out on its own: what is worn and what has been used to get an
+     * effect, e.g. a raised shield.
      */
     private void wearArmor(PlayerSession session, AdventureData data, boolean physicalHit, boolean magicalHit) {
-        var backpack = data.getCachedBackpack();
         var items = data.getCachedItems();
-        if (backpack == null || backpack.getWearingItemIds() == null || items == null) return;
+        if (items == null) return;
 
         boolean worn = false;
-        for (var entry : backpack.getWearingItemIds().entrySet()) {
-            if (!Hands.isInUse(backpack, entry.getKey())) continue;
-            WItem item = items.get(entry.getValue());
-            boolean armor = BODY_ARMOR_SLOTS.contains(entry.getKey())
-                    || Hands.isHand(entry.getKey()) && "shield".equals(getServerProp(item, "type"));
-            if (!armor || !matchesDamageType(item, physicalHit, magicalHit)) continue;
+        for (String itemId : findProtectingItemIds(data)) {
+            WItem item = items.get(itemId);
+            // the charge of what is not worn was taken when it was used
+            if (ItemValues.isUsedUp(item) || !matchesDamageType(item, physicalHit, magicalHit)) continue;
             worn |= wear(session, data, item, DEFAULT_ARMOR_WEAR, AdventureSkills.COMBAT_ARMOR_CARE);
+            if (item != null && item.broken()) gameplay.getEffectHandler().endEffectsOf(session, data, item);
         }
         if (worn) gameplay.getStatsHandler().recalculatePassiveStats(data);
+    }
+
+    private Set<String> findProtectingItemIds(AdventureData data) {
+        Set<String> itemIds = new LinkedHashSet<>();
+        var backpack = data.getCachedBackpack();
+        if (backpack != null && backpack.getWearingItemIds() != null) {
+            backpack.getWearingItemIds().forEach((slot, itemId) -> {
+                if (itemId != null
+                        && Hands.isInUse(backpack, slot)
+                        && (BODY_ARMOR_SLOTS.contains(slot)
+                                || protectsInHand(data.getCachedItems().get(itemId)))) {
+                    itemIds.add(itemId);
+                }
+            });
+        }
+        for (ActiveEffect effect : data.getActiveEffects()) {
+            String itemId = ItemValues.itemIdOf(effect);
+            if (itemId != null && ItemValues.isDefenseStat(effect.getStat())) itemIds.add(itemId);
+        }
+        return itemIds;
+    }
+
+    /** A weapon wears out by its own attacks only */
+    private static boolean protectsInHand(WItem item) {
+        return !ItemValues.isWeapon(item)
+                && ItemValues.effects(item).keySet().stream().anyMatch(ItemValues::isDefenseStat);
     }
 
     private void addDot(PlayerSession session, AdventureData data, VitalDeltaBroadcastMessage msg) {
         ActiveEffect dot = data.addDot(msg.getDot(), msg.getWeaponItemId());
         if (dot == null) return;
-        gameplay.getClientService().sendCommand(session, "effect", List.of("add", TEXTURE_POISON, String.valueOf((long)
-                (dot.getMaxDuration() * 1000))));
+        gameplay.getEffectHandler().show(session, dot.getKey(), TEXTURE_POISON, "", dot.getMaxDuration());
     }
 
     /**

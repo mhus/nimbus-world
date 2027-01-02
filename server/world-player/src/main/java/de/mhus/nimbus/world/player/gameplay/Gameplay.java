@@ -144,16 +144,6 @@ public interface Gameplay {
     void onSkillsModified(PlayerSession session);
 
     /**
-     * Apply effects from an item's parameters to the player (or a target entity).
-     *
-     * @param session       The player session
-     * @param parameters    The item's parameters map (contains "effects" list etc.)
-     * @param targetEntityId Target entity ID, or null for self-application
-     * @return true if effects were applied successfully
-     */
-    boolean useEffect(PlayerSession session, Map<String, String> parameters, String targetEntityId);
-
-    /**
      * Maximum number of items (distinct slots and per-item amount) allowed in the backpack.
      * Will be derived from player skills in the future.
      */

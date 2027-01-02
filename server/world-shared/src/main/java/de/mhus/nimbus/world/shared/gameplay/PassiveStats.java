@@ -1,5 +1,7 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.Data;
 
 /**
@@ -45,10 +47,18 @@ public class PassiveStats {
     private double staminaMaxPercent;
     private double manaMaxPercent;
 
+    /** Resistances by stat, e.g. resistance.poison */
+    private final Map<String, Double> resistances = new ConcurrentHashMap<>();
+
+    public double getResistance(String stat) {
+        return resistances.getOrDefault(stat, 0.0);
+    }
+
     /**
      * Reset all passive stats to zero.
      */
     public void reset() {
+        resistances.clear();
         healthMax = 0;
         healthRegen = 0;
         staminaMax = 0;
@@ -115,7 +125,7 @@ public class PassiveStats {
             case "magical.damagePercent" -> magicalDamagePercent += value;
             case "magical.defensePercent" -> magicalDefensePercent += value;
             default -> {
-                /* unknown stat, ignore */
+                if (stat.startsWith("resistance.")) resistances.merge(stat, value, Double::sum);
             }
         }
     }

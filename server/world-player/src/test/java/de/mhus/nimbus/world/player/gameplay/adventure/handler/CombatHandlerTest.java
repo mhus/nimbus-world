@@ -20,6 +20,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -147,6 +148,49 @@ class CombatHandlerTest {
             assertThat(effect.getSource()).isEqualTo("dot:flask");
             assertThat(effect.getValue()).isEqualTo(-2);
         });
+    }
+
+    @Test
+    void aRaisedShieldWearsOutEvenIfItTakesTheWholeDamageOrIsNoLongerHeld() {
+        raise("old~a", 100);
+
+        attack();
+
+        verify(items).wear(eq("r1"), eq("old~a"), anyDouble());
+        assertThat(data.getHealth()).isEqualTo(100);
+        assertThat(data.getActiveEffects()).hasSize(1);
+    }
+
+    @Test
+    void aShieldThatBreaksProtectsNoLonger() {
+        raise("old~a", 1);
+        when(items.wear(anyString(), anyString(), anyDouble())).thenReturn(Optional.of(0.0));
+
+        attack();
+
+        assertThat(data.getActiveEffects()).isEmpty();
+        assertThat(data.getCombatStat("physical.defense").getEffective()).isZero();
+        verify(gameplay.getClientService()).sendCommand(session, "effect", List.of("remove", "shield"));
+    }
+
+    private void raise(String itemId, double defense) {
+        when(gameplay.getEffectHandler()).thenReturn(new EffectHandler(gameplay));
+        data.setCachedItems(Map.of(itemId, item(itemId, 1)));
+        data.setCachedSkills(Map.of());
+        data.renewEffects("shield", ActiveEffect.parseAll("physical.defense:" + defense + ":10", "item:" + itemId));
+    }
+
+    private void attack() {
+        combat.handleIncomingAttack(
+                session,
+                data,
+                VitalDeltaBroadcastMessage.builder()
+                        .sourceEntityId("fox")
+                        .targetEntityId("@p:c1")
+                        .physicalDamage(5)
+                        .physicalAccuracy(1000)
+                        .critMultiplier(1)
+                        .build());
     }
 
     private static WItem attacking(String itemId, Double condition) {

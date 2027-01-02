@@ -33,7 +33,6 @@ public class AttackAction implements GameplayAction {
 
     private static final double STAMINA_COST = 5.0;
     private static final double ATTACK_ADRENALINE = 5.0;
-    private static final long NOTICE_INTERVAL_MS = 3000;
 
     /** The position of the player on the server is a bit older than that of the client */
     private static final double RANGE_TOLERANCE = 3.0;
@@ -128,7 +127,7 @@ public class AttackAction implements GameplayAction {
             return false;
         }
         if (weaponItem != null && weaponItem.broken()) {
-            if (isNoticeDue(data)) basic.getCombatHandler().notifyBroken(session, weaponItem);
+            if (data.isNoticeDue()) basic.getCombatHandler().notifyBroken(session, weaponItem);
             return false;
         }
         double areaRadius = WeaponUtil.getAreaRadius(weaponItem);
@@ -158,7 +157,7 @@ public class AttackAction implements GameplayAction {
                     session.getEntityId(),
                     stamina.getCurrent(),
                     STAMINA_COST);
-            if (isNoticeDue(data)) {
+            if (data.isNoticeDue()) {
                 basic.getClientService()
                         .sendNotification(
                                 session,
@@ -340,13 +339,5 @@ public class AttackAction implements GameplayAction {
         if (stat == null) return 0;
         double percent = stat.getBuffPercent() + weapon.getOrDefault(statName + "Percent", 0.0);
         return Math.max(0, (stat.getBase() + stat.getBuffFlat() + weapon.getOrDefault(statName, 0.0)) * (1 + percent));
-    }
-
-    /** The button may be pressed many times, the player is told once in a while why nothing happens */
-    private boolean isNoticeDue(AdventureData data) {
-        long now = System.currentTimeMillis();
-        if (now < data.getNextAttackNotice()) return false;
-        data.setNextAttackNotice(now + NOTICE_INTERVAL_MS);
-        return true;
     }
 }

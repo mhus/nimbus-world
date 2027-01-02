@@ -1457,11 +1457,13 @@ export class PlayerService {
    * @param texture Texture path for the effect icon (e.g. "n:/textures/items/potion_heal.png")
    * @param duration Duration in milliseconds (optional)
    * @param title Display title for tooltip (optional)
-   * @returns Generated effect ID
+   * @param id An effect with the same ID is replaced and starts anew (optional, default is a generated one)
+   * @returns Effect ID
    */
-  addStatusEffect(texture: string, duration?: number, title?: string): string {
-    // Generate unique ID
-    const effectId = `effect_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+  addStatusEffect(texture: string, duration?: number, title?: string, id?: string): string {
+    const effectId = id || `effect_${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+    clearTimeout(this.effectTimers.get(effectId));
+    this.effectTimers.delete(effectId);
 
     const effect: StatusEffect = {
       id: effectId,

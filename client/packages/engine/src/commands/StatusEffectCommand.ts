@@ -2,7 +2,7 @@
  * StatusEffectCommand - Manage player status effects
  *
  * Usage:
- * - /effect add <texture> [duration] [title] - Add status effect
+ * - /effect add <texture> [duration] [title] [id] - Add status effect, one with the same id is replaced
  * - /effect remove <effectId> - Remove status effect by ID
  * - /effect clear - Remove all status effects
  * - /effect list - List all active status effects
@@ -52,16 +52,17 @@ export class StatusEffectCommand extends CommandHandler {
   }
 
   /**
-   * Handle /effect add <texture> [duration] [title]
+   * Handle /effect add <texture> [duration] [title] [id]
    */
   private async handleAdd(args: any[]): Promise<string> {
     if (args.length === 0) {
-      return 'Usage: /effect add <texture> [duration] [title]\n\nExample: /effect add n:/textures/items/potion_heal.png 5000 Healing';
+      return 'Usage: /effect add <texture> [duration] [title] [id]\n\nExample: /effect add n:/textures/items/potion_heal.png 5000 Healing';
     }
 
     const texture = String(args[0]);
     const duration = args[1] ? parseInt(String(args[1]), 10) : undefined;
     const title = args[2] ? String(args[2]) : undefined;
+    const id = args[3] ? String(args[3]) : undefined;
 
     if (duration !== undefined && (isNaN(duration) || duration <= 0)) {
       return 'Error: duration must be a positive number (milliseconds)';
@@ -73,7 +74,7 @@ export class StatusEffectCommand extends CommandHandler {
     }
 
     try {
-      const effectId = playerService.addStatusEffect(texture, duration, title);
+      const effectId = playerService.addStatusEffect(texture, duration, title, id);
 
       let message = `Status effect added: ${effectId}\n`;
       message += `Texture: ${texture}\n`;
@@ -174,7 +175,7 @@ export class StatusEffectCommand extends CommandHandler {
     return `StatusEffect Command - Manage player status effects
 
 Usage:
-  /effect add <texture> [duration] [title]  - Add status effect
+  /effect add <texture> [duration] [title] [id]  - Add status effect, one with the same id is replaced
   /effect remove <effectId>                 - Remove status effect
   /effect clear                             - Remove all status effects
   /effect list                              - List active status effects

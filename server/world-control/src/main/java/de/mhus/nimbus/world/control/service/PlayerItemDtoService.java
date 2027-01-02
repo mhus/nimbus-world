@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.region.ItemIds;
@@ -13,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -29,6 +31,7 @@ public class PlayerItemDtoService {
     private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
     private static final String PARAMETER_SHORTCUT = "shortcut";
     private static final String PARAMETER_RANGE = "range";
+    private static final String STAT_RESISTANCE = "resistance.";
 
     private final RItemService playerItemService;
 
@@ -88,6 +91,16 @@ public class PlayerItemDtoService {
 
     private static PlayerItemDto.Values values(WItem item) {
         Map<String, Double> effects = ItemValues.effects(item);
+        List<ActiveEffect> useEffects = ItemValues.useEffects(item);
+        useEffects.forEach(effect -> effects.merge(effect.getStat(), effect.getValue(), Double::sum));
+        double seconds = useEffects.stream()
+                .mapToDouble(ActiveEffect::getMaxDuration)
+                .max()
+                .orElse(0);
+        Map<String, Double> resistances = new TreeMap<>();
+        effects.forEach((stat, value) -> {
+            if (stat.startsWith(STAT_RESISTANCE)) resistances.put(stat.substring(STAT_RESISTANCE.length()), value);
+        });
         double range = ItemValues.isWeapon(item) && item.getPublicData() != null
                 ? NumberUtils.toDouble(parameter(item.getPublicData(), PARAMETER_RANGE))
                 : 0;
@@ -100,6 +113,8 @@ public class PlayerItemDtoService {
                 .physicalDefense(effects.get("physical.defense"))
                 .magicalDefense(effects.get("magical.defense"))
                 .evasion(best(effects, "physical.evasion", "magical.evasion"))
+                .resistances(resistances.isEmpty() ? null : resistances)
+                .seconds(seconds > 0 ? seconds : null)
                 .build();
     }
 

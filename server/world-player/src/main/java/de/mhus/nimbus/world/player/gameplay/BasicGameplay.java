@@ -611,11 +611,6 @@ public class BasicGameplay implements Gameplay {
     @Override
     public void onSkillsModified(PlayerSession session) {}
 
-    @Override
-    public boolean useEffect(PlayerSession session, Map<String, String> parameters, String targetEntityId) {
-        return false;
-    }
-
     /**
      * Send visual feedback to the client after a successful item use.
      * Override in subclasses to resolve the item texture and send flashImage.

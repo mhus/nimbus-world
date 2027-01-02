@@ -1,7 +1,6 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
-import java.util.Iterator;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import lombok.extern.slf4j.Slf4j;
@@ -119,14 +118,10 @@ public class BaseEffectProcessor {
      * Remove expired effects from the active effects list.
      */
     protected void removeExpiredEffects(EntityCombatData data) {
-        Iterator<ActiveEffect> it = data.getActiveEffects().iterator();
-        while (it.hasNext()) {
-            ActiveEffect effect = it.next();
-            if (effect.isExpired()) {
-                log.debug("Effect expired: {} from {}", effect.getStat(), effect.getSource());
-                it.remove();
-            }
-        }
+        data.getActiveEffects().removeIf(effect -> {
+            if (effect.isExpired()) log.debug("Effect expired: {} from {}", effect.getStat(), effect.getSource());
+            return effect.isExpired();
+        });
     }
 
     /**
@@ -163,20 +158,7 @@ public class BaseEffectProcessor {
             return;
         }
 
-        // Check if this targets a combat stat
-        if (modifier.endsWith("Percent")) {
-            String baseStat = group + "." + modifier.replace("Percent", "");
-            CombatStat combatStat = data.getCombatStat(baseStat);
-            if (combatStat != null) {
-                combatStat.setBuffPercent(combatStat.getBuffPercent() + value);
-                return;
-            }
-        }
-
-        CombatStat combatStat = data.getCombatStat(stat);
-        if (combatStat != null) {
-            combatStat.setBuffFlat(combatStat.getBuffFlat() + value);
-        }
+        data.addToCombatStat(stat, value);
     }
 
     /**
@@ -222,6 +204,7 @@ public class BaseEffectProcessor {
                     }
                 } else {
                     // Local periodic effect: apply directly to own health
+                    if (damage < 0) damage *= 1 - data.getResistance(effect.getModifierType());
                     if (health != null) {
                         health.setCurrent(health.getCurrent() + damage);
                         log.debug(

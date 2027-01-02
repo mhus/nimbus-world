@@ -21,19 +21,24 @@ public final class CombatResolver {
     private CombatResolver() {}
 
     /**
+     * @param hit    whether the attack has hit, the defense may still have taken all of its damage
+     * @param damage negative value = damage to health, 0 = missed or fully blocked
+     */
+    public record Result(boolean hit, double damage) {}
+
+    /**
      * Resolve an attack message against a defender. Nobody evades an attack that is a sure hit,
      * the defense reduces its damage as usual.
      *
-     * @return Negative value = damage to health, 0 = complete miss
      */
-    public static double resolve(
+    public static Result resolve(
             VitalDeltaBroadcastMessage attack,
             double defPhysDef,
             double defPhysEvasion,
             double defMagDef,
             double defMagEvasion) {
         boolean sure = attack.isSureHit();
-        return resolve(
+        return resolveHit(
                 attack.getPhysicalDamage(),
                 sure ? 1 : attack.getPhysicalAccuracy(),
                 attack.getMagicalDamage(),
@@ -72,6 +77,31 @@ public final class CombatResolver {
             double defPhysEvasion,
             double defMagDef,
             double defMagEvasion) {
+        return resolveHit(
+                        physDmg,
+                        physAcc,
+                        magDmg,
+                        magAcc,
+                        critChance,
+                        critMult,
+                        defPhysDef,
+                        defPhysEvasion,
+                        defMagDef,
+                        defMagEvasion)
+                .damage();
+    }
+
+    private static Result resolveHit(
+            double physDmg,
+            double physAcc,
+            double magDmg,
+            double magAcc,
+            double critChance,
+            double critMult,
+            double defPhysDef,
+            double defPhysEvasion,
+            double defMagDef,
+            double defMagEvasion) {
 
         var rng = ThreadLocalRandom.current();
 
@@ -82,7 +112,7 @@ public final class CombatResolver {
         boolean magHit = magDmg > 0 && rng.nextDouble() < magAcc * (1.0 - defMagEvasion);
 
         if (!physHit && !magHit) {
-            return 0; // Complete miss
+            return new Result(false, 0);
         }
 
         // 3. Crit check (applies to all damage that hit)
@@ -103,6 +133,6 @@ public final class CombatResolver {
 
         // 6. Total damage (negative = damage on health)
         double total = resolvedPhys + resolvedMag;
-        return total > 0 ? -total : 0;
+        return new Result(true, total > 0 ? -total : 0);
     }
 }

@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.control.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.List;
+import java.util.Map;
 import lombok.Builder;
 
 /**
@@ -35,7 +36,12 @@ public record PlayerItemDto(
         Long buyPrice,
         Long sellPrice) {
 
-    /** Values that the item does not have are null. */
+    /**
+     * Values that the item does not have are null.
+     *
+     * @param resistances share of the damage over time that is taken away, by its type, e.g. poison
+     * @param seconds how long it works after it has been used, e.g. a raised shield, null if it works while it is worn
+     */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Values(
@@ -46,5 +52,7 @@ public record PlayerItemDto(
             Double range,
             Double physicalDefense,
             Double magicalDefense,
-            Double evasion) {}
+            Double evasion,
+            Map<String, Double> resistances,
+            Double seconds) {}
 }
