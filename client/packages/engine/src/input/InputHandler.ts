@@ -49,11 +49,13 @@ export abstract class InputHandler {
 
   /**
    * Handle input deactivation
+   *
+   * @param value Which one of several inputs has ended, like for activate(). Without it all have.
    */
-  deactivate(): void {
+  deactivate(value?: number): void {
     this.state.active = false;
     this.state.value = 0;
-    this.onDeactivate();
+    this.onDeactivate(value);
   }
 
   /**
@@ -82,7 +84,7 @@ export abstract class InputHandler {
   /**
    * Called when input is deactivated
    */
-  protected abstract onDeactivate(): void;
+  protected abstract onDeactivate(value?: number): void;
 
   /**
    * Called each frame while input is active

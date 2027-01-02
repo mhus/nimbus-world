@@ -548,8 +548,7 @@ export class WebInputController implements InputController {
 
     // Use ClickInputHandler from InputService
     if (this.clickHandler) {
-      logger.debug('Calling clickHandler.deactivate()');
-      this.clickHandler.deactivate();
+      this.clickHandler.deactivate(event.button);
       event.preventDefault();
     } else {
       logger.warn('Click handler not available for mouse up');
@@ -566,6 +565,8 @@ export class WebInputController implements InputController {
       logger.debug('Pointer locked');
     } else {
       logger.debug('Pointer unlocked');
+      // From now on nobody tells when a button is released
+      this.clickHandler?.deactivate();
     }
   };
 

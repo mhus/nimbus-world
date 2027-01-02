@@ -34,8 +34,8 @@ import { getLogger, ExceptionHandler } from '@nimbus/shared';
 const logger = getLogger('ClickInputHandler');
 
 export class ClickInputHandler extends InputHandler {
-  private activeButtonNumber: number | null = null;
-  private activeShortcutKey: string | null = null;
+  /** Pressed buttons, one for each hand can be held at the same time */
+  private readonly activeButtons = new Set<number>();
 
   constructor(playerService: PlayerService, appContext: AppContext) {
     super(playerService, appContext);
@@ -97,12 +97,8 @@ export class ClickInputHandler extends InputHandler {
       if (shortcutService) {
         shortcutService.fireShortcut(buttonNumber, shortcutKey);
 
-        // Mark handler as active for continuous updates
-        this.state.active = true;
-
         // Track active shortcut for deactivation and continuous updates
-        this.activeButtonNumber = buttonNumber;
-        this.activeShortcutKey = shortcutKey;
+        this.activeButtons.add(buttonNumber);
 
         logger.debug('Click shortcut activated for continuous updates', {
           buttonNumber,
@@ -119,22 +115,20 @@ export class ClickInputHandler extends InputHandler {
 
   /**
    * Handle click deactivation
-   * Called when mouse button is released
+   *
+   * @param buttonNumber Released button, without it all pressed buttons are released
    */
-  protected onDeactivate(): void {
-    logger.debug('ClickInputHandler.onDeactivate() called', {
-      activeButtonNumber: this.activeButtonNumber,
-      activeShortcutKey: this.activeShortcutKey
-    });
-
-    // Mark handler as inactive
-    this.state.active = false;
-
-    if (!this.activeButtonNumber && this.activeButtonNumber !== 0) {
-      logger.debug('No active button to deactivate');
-      return;
+  protected onDeactivate(buttonNumber?: number): void {
+    const released = [...this.activeButtons].filter((button) => buttonNumber === undefined || button === buttonNumber);
+    for (const button of released) {
+      this.activeButtons.delete(button);
+      this.endShortcut(button);
     }
+    // The other hand goes on
+    this.state.active = this.activeButtons.size > 0;
+  }
 
+  private endShortcut(buttonNumber: number): void {
     try {
       const shortcutService = this.appContext?.services.shortcut;
       if (!shortcutService) {
@@ -142,45 +136,20 @@ export class ClickInputHandler extends InputHandler {
         return;
       }
 
-      // Get shortcut data before ending
-      const shortcut = shortcutService.endShortcut(this.activeButtonNumber);
-
-      logger.debug('Shortcut ended', {
-        buttonNumber: this.activeButtonNumber,
-        shortcutKey: this.activeShortcutKey,
-        found: !!shortcut
-      });
-
-      // Emit ended event
-      if (shortcut) {
-        const duration = (Date.now() - shortcut.startTime) / 1000;
-
-        this.playerService.emitShortcutEnded({
-          shortcutNr: this.activeButtonNumber,
-          shortcutKey: this.activeShortcutKey!,
-          executorId: shortcut.executorId,
-          duration,
-        });
-
-        logger.debug('Click shortcut ended event emitted', {
-          buttonNumber: this.activeButtonNumber,
-          shortcutKey: this.activeShortcutKey,
-          executorId: shortcut.executorId,
-          duration,
-        });
-      } else {
-        logger.debug('No active shortcut found to end', {
-          buttonNumber: this.activeButtonNumber
-        });
+      const shortcut = shortcutService.endShortcut(buttonNumber);
+      if (!shortcut) {
+        logger.debug('No active shortcut found to end', { buttonNumber });
+        return;
       }
 
-      // Reset tracking
-      this.activeButtonNumber = null;
-      this.activeShortcutKey = null;
-    } catch (error) {
-      ExceptionHandler.handle(error, 'ClickInputHandler.onDeactivate', {
-        buttonNumber: this.activeButtonNumber,
+      this.playerService.emitShortcutEnded({
+        shortcutNr: buttonNumber,
+        shortcutKey: `click${buttonNumber}`,
+        executorId: shortcut.executorId,
+        duration: (Date.now() - shortcut.startTime) / 1000,
       });
+    } catch (error) {
+      ExceptionHandler.handle(error, 'ClickInputHandler.endShortcut', { buttonNumber });
     }
   }
 
@@ -189,13 +158,6 @@ export class ClickInputHandler extends InputHandler {
    * Updates target position for continuous effects (like beam:follow)
    */
   protected onUpdate(deltaTime: number, value: number): void {
-    if (!this.activeButtonNumber && this.activeButtonNumber !== 0) {
-      logger.debug('onUpdate skipped - no active button', {
-        activeButtonNumber: this.activeButtonNumber,
-      });
-      return;
-    }
-
     const shortcutService = this.appContext?.services.shortcut;
     const selectService = this.appContext?.services.select;
     if (!shortcutService || !selectService) {
@@ -227,12 +189,9 @@ export class ClickInputHandler extends InputHandler {
 
     // Update shortcut position data
     if (targetPos) {
-      shortcutService.updateShortcut(this.activeButtonNumber, playerPos, targetPos);
-
-      logger.debug('Click handler updated shortcut position', {
-        buttonNumber: this.activeButtonNumber,
-        targetPos,
-      });
+      for (const buttonNumber of this.activeButtons) {
+        shortcutService.updateShortcut(buttonNumber, playerPos, targetPos);
+      }
     }
   }
 }
