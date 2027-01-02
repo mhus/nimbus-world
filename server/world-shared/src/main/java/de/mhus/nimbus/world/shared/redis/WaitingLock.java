@@ -13,13 +13,22 @@ public record WaitingLock(WorldRedisLockService lockService, Duration ttl, Durat
 
     private static final long RETRY_MS = 200;
 
+    /** Others did not finish in time, the action has not been started. */
+    public static class BusyException extends IllegalStateException {
+        private static final long serialVersionUID = 1L;
+
+        public BusyException(String message) {
+            super(message);
+        }
+    }
+
     /** Run the action, wait until others have finished. */
     public <T> T call(String key, Supplier<T> action) {
         Instant deadline = Instant.now().plus(maxWait);
         String token = lockService.acquireGenericLock(key, ttl);
         while (token == null) {
-            if (Instant.now().isAfter(deadline)) {
-                throw new IllegalStateException(busy);
+            if (!Instant.now().isBefore(deadline)) {
+                throw new BusyException(busy);
             }
             try {
                 Thread.sleep(RETRY_MS);

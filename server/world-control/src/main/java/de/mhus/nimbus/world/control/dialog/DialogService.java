@@ -256,15 +256,7 @@ public class DialogService {
 
         ctx.setCurrentNodeId(nodeId);
 
-        // Filter options by conditions
-        List<OptionView> visibleOptions = new ArrayList<>();
-        List<DialogOption> allOptions = node.options();
-        for (int i = 0; i < allOptions.size(); i++) {
-            DialogOption opt = allOptions.get(i);
-            if (conditionEvaluator.evaluateAll(opt.conditions(), ctx)) {
-                visibleOptions.add(new OptionView(i, opt.text()));
-            }
-        }
+        List<OptionView> visibleOptions = visibleOptions(ctx, node);
 
         // Resolve text: AI generation with cache, fallback to textPrompt
         String language = ctx.getLanguage() != null ? ctx.getLanguage() : "de";
@@ -285,6 +277,18 @@ public class DialogService {
                 finished,
                 buildVoiceInfo(ctx),
                 ctx.getNavigate());
+    }
+
+    /** Options whose conditions are fulfilled, with their index in the node. */
+    List<OptionView> visibleOptions(DialogContext ctx, DialogNode node) {
+        List<OptionView> visible = new ArrayList<>();
+        List<DialogOption> options = node.options();
+        for (int i = 0; i < options.size(); i++) {
+            if (conditionEvaluator.evaluateAll(options.get(i).conditions(), ctx)) {
+                visible.add(new OptionView(i, options.get(i).text()));
+            }
+        }
+        return visible;
     }
 
     /**
@@ -498,7 +502,8 @@ public class DialogService {
         return new VoiceInfo(lang, gender, voiceIndex, rate, pitch);
     }
 
-    private boolean isFreeTextEnabled(DialogContext ctx, DialogNode node) {
+    /** Whether the node or the NPC allow it, an AI may be missing. */
+    boolean isFreeTextEnabled(DialogContext ctx, DialogNode node) {
         // Node level override
         if (node.freeTextAllowed() != null) {
             return node.freeTextAllowed();

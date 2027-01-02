@@ -22,6 +22,15 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class DialogFreeTextService {
 
+    /** There is no AI that could answer a free text. */
+    public static class AiUnavailableException extends DialogService.DialogException {
+        private static final long serialVersionUID = 1L;
+
+        public AiUnavailableException() {
+            super("AI not available");
+        }
+    }
+
     private static final int MAX_INPUT_LENGTH = 500;
     private static final int DEFAULT_MAX_HISTORY = 10;
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
@@ -52,7 +61,8 @@ public class DialogFreeTextService {
      * Process a free text input from the player.
      *
      * @return DialogNodeResponse with the NPC's response
-     * @throws DialogService.DialogException if input is invalid or AI unavailable
+     * @throws DialogService.DialogException if input is invalid or not possible here
+     * @throws AiUnavailableException if there is no AI
      */
     public DialogNodeResponse processInput(DialogContext ctx, String playerInput, String currentNodeId) {
         // Validate input
@@ -72,6 +82,10 @@ public class DialogFreeTextService {
             throw new DialogService.DialogException("Current node not found: " + currentNodeId);
         }
 
+        if (!dialogService.isFreeTextEnabled(ctx, currentNode)) {
+            throw new DialogService.DialogException("Free text is not possible here");
+        }
+
         // Check rate limit
         checkRateLimit(ctx);
 
@@ -87,7 +101,7 @@ public class DialogFreeTextService {
                         .build());
 
         if (chatOpt.isEmpty()) {
-            throw new DialogService.DialogException("AI not available");
+            throw new AiUnavailableException();
         }
 
         String userPrompt = buildFreeTextUserPrompt(ctx, sanitized, currentNode);
@@ -109,11 +123,11 @@ public class DialogFreeTextService {
             // Check if intent matched
             if (aiResponse.matchedIntent() != null
                     && !aiResponse.matchedIntent().isBlank()) {
-                return handleIntentMatch(ctx, currentNode, currentNodeId, aiResponse);
+                return handleIntentMatch(ctx, currentNode, aiResponse);
             }
 
             // No intent match: stay on current node, return AI text with same options
-            return buildFreeTextResponse(ctx, currentNode, currentNodeId, aiResponse.npcText());
+            return buildFreeTextResponse(ctx, currentNode, aiResponse.npcText());
 
         } catch (DialogService.DialogException e) {
             throw e;
@@ -177,7 +191,8 @@ public class DialogFreeTextService {
 
         // Available intents
         sb.append("\nVERFUEGBARE OPTIONEN (Intents):\n");
-        for (DialogOption opt : currentNode.options()) {
+        for (OptionView visible : dialogService.visibleOptions(ctx, currentNode)) {
+            DialogOption opt = currentNode.options().get(visible.index());
             if (opt.intent() != null) {
                 sb.append("- \"").append(opt.intent()).append("\" -> ").append(opt.text());
                 if (opt.next() == null) sb.append(" (beendet Dialog)");
@@ -255,68 +270,31 @@ public class DialogFreeTextService {
     // --- Intent matching ---
 
     private DialogNodeResponse handleIntentMatch(
-            DialogContext ctx, DialogNode currentNode, String currentNodeId, FreeTextAiResponse aiResponse) {
+            DialogContext ctx, DialogNode currentNode, FreeTextAiResponse aiResponse) {
         String matchedIntent = aiResponse.matchedIntent();
 
-        // Find the option with matching intent
-        for (int i = 0; i < currentNode.options().size(); i++) {
-            DialogOption opt = currentNode.options().get(i);
-            if (matchedIntent.equals(opt.intent())) {
-                // Clear history on node transition
-                clearHistory(ctx);
-
-                // Advance dialog via the matched option
-                if (opt.next() == null) {
-                    dialogService.closeDialog(ctx);
-                    return new DialogNodeResponse(
-                            ctx.getDialogLease().getLeaseId(),
-                            ctx.getNpcTitle(),
-                            ctx.getNpcPortrait(),
-                            aiResponse.npcText(),
-                            List.of(),
-                            false,
-                            true,
-                            null,
-                            ctx.getNavigate());
-                }
-
-                // Execute target node effects
-                DialogNode targetNode = ctx.getActiveSituation().nodes().get(opt.next());
-                if (targetNode != null && !effectExecutor.executeAll(targetNode.effects(), ctx)) {
-                    return dialogService.evaluateNode(ctx, currentNodeId);
-                }
-
-                leaseService.setLeaseDataValue(ctx.getDialogLease().getLeaseId(), "currentNode", opt.next());
-
-                // Return the AI-generated text for the transition, then evaluate new node
-                DialogNodeResponse nextNode = dialogService.evaluateNode(ctx, opt.next());
-                // Use AI-generated text for the response instead of cached/generated node text
-                return new DialogNodeResponse(
-                        nextNode.progressId(),
-                        nextNode.npcTitle(),
-                        nextNode.npcPortrait(),
-                        aiResponse.npcText(),
-                        nextNode.options(),
-                        nextNode.freeTextEnabled(),
-                        nextNode.finished(),
-                        nextNode.voice(),
-                        nextNode.navigate());
-            }
+        // The AI may name an option the player can not see
+        Optional<OptionView> matching = dialogService.visibleOptions(ctx, currentNode).stream()
+                .filter(visible -> matchedIntent.equals(
+                        currentNode.options().get(visible.index()).intent()))
+                .findFirst();
+        if (matching.isPresent()) {
+            clearHistory(ctx);
+            DialogNodeResponse next =
+                    dialogService.advanceDialog(ctx, matching.get().index());
+            String target = currentNode.options().get(matching.get().index()).next();
+            // If the step was refused, the AI has promised something that did not happen
+            boolean advanced = target == null || target.equals(ctx.getCurrentNodeId());
+            return advanced ? next.withText(aiResponse.npcText()) : next;
         }
 
         // Intent didn't match any option: treat as free response
-        log.warn("AI returned intent '{}' that doesn't match any option", matchedIntent);
-        return buildFreeTextResponse(ctx, currentNode, ctx.getCurrentNodeId(), aiResponse.npcText());
+        log.warn("AI returned intent '{}' that doesn't match any visible option", matchedIntent);
+        return buildFreeTextResponse(ctx, currentNode, aiResponse.npcText());
     }
 
-    private DialogNodeResponse buildFreeTextResponse(
-            DialogContext ctx, DialogNode currentNode, String nodeId, String npcText) {
-        // Same options as current node (re-evaluate conditions)
-        List<OptionView> options = new ArrayList<>();
-        for (int i = 0; i < currentNode.options().size(); i++) {
-            DialogOption opt = currentNode.options().get(i);
-            options.add(new OptionView(i, opt.text()));
-        }
+    private DialogNodeResponse buildFreeTextResponse(DialogContext ctx, DialogNode currentNode, String npcText) {
+        List<OptionView> options = dialogService.visibleOptions(ctx, currentNode);
 
         boolean freeTextEnabled = isFreeTextEnabled(ctx, currentNode);
 

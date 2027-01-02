@@ -194,7 +194,13 @@ public final class DialogDtos {
             boolean freeTextEnabled,
             boolean finished,
             VoiceInfo voice,
-            String navigate) {}
+            String navigate) {
+
+        public DialogNodeResponse withText(String other) {
+            return new DialogNodeResponse(
+                    progressId, npcTitle, npcPortrait, other, options, freeTextEnabled, finished, voice, navigate);
+        }
+    }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record VoiceInfo(String lang, String gender, int voiceIndex, double rate, double pitch) {}
