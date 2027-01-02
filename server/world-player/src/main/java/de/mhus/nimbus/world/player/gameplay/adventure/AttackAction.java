@@ -38,6 +38,9 @@ public class AttackAction implements GameplayAction {
     /** The position of the player on the server is a bit older than that of the client */
     private static final double RANGE_TOLERANCE = 3.0;
 
+    /** In addition the client aims at the body, the big ones are wide */
+    private static final double BODY_TOLERANCE = 3.0;
+
     private final AdventureGameplay basic;
 
     public AttackAction(AdventureGameplay basic) {
@@ -237,6 +240,8 @@ public class AttackAction implements GameplayAction {
             basic.getVitalDeltaPublisher()
                     .publishAreaAttack(attack, WeaponUtil.getAreaDelay(weaponItem), playersAllowed, entitiesAllowed);
         } else {
+            attack.setSourcePosition(session.getLastPosition());
+            attack.setReach(WeaponUtil.getRange(weaponItem) + RANGE_TOLERANCE + BODY_TOLERANCE);
             basic.getVitalDeltaPublisher().publishAttack(attack);
         }
 

@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.shared.gameplay;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -43,6 +44,20 @@ class WeaponUtilTest {
         assertThat(WeaponUtil.isInArea(center, 1, at(0, 62, 0))).isTrue();
         assertThat(WeaponUtil.isInArea(center, 1, at(0, 60, 0))).isFalse();
         assertThat(WeaponUtil.isInArea(center, 1, null)).isFalse();
+    }
+
+    @Test
+    void reach_isOnlyLimitedForAttacksThatHaveOne() {
+        var attack = VitalDeltaBroadcastMessage.builder()
+                .sourcePosition(at(0, 64, 0))
+                .reach(5)
+                .build();
+
+        assertThat(WeaponUtil.isInReach(attack, at(5, 64, 0))).isTrue();
+        assertThat(WeaponUtil.isInReach(attack, at(6, 64, 0))).isFalse();
+        assertThat(WeaponUtil.isInReach(attack, null)).isTrue();
+        assertThat(WeaponUtil.isInReach(VitalDeltaBroadcastMessage.builder().build(), at(600, 64, 0)))
+                .isTrue();
     }
 
     private static WItem weapon(String radius) {

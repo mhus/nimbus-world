@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
 import lombok.experimental.UtilityClass;
@@ -71,6 +72,18 @@ public class WeaponUtil {
             log.warn("Invalid dot of item {}: {}", weapon.getName(), e.getMessage());
             return null;
         }
+    }
+
+    /**
+     * Whether the target of an attack is near enough. This is checked where the target is simulated, only there its
+     * position is known.
+     *
+     * @param target position, null if it is not known, then it can be hit
+     */
+    public static boolean isInReach(VitalDeltaBroadcastMessage attack, Vector3 target) {
+        return attack.getReach() <= 0
+                || target == null
+                || isInArea(attack.getSourcePosition(), attack.getReach(), target);
     }
 
     /** Whether somebody who stands at the position is hit by an attack on the area */

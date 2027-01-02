@@ -56,6 +56,18 @@ class AttackActionTest {
     }
 
     @Test
+    void theTargetLearnsHowFarTheAttackReaches() {
+        Vector3 position = Vector3.builder().x(1.0).y(64.0).z(2.0).build();
+        when(session.getLastPosition()).thenReturn(position);
+        when(gameplay.resolveShortcutItemId(session, "key1", null)).thenReturn(AdventureGameplay.FIST_ITEM_ID);
+
+        attack();
+
+        assertThat(published().getSourcePosition()).isEqualTo(position);
+        assertThat(published().getReach()).isBetween(8.0, 12.0);
+    }
+
+    @Test
     void theWeaponInTheHandCounts() {
         sword(1.0);
 

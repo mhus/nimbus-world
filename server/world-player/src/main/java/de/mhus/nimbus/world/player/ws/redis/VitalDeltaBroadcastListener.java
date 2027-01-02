@@ -79,6 +79,10 @@ public class VitalDeltaBroadcastListener {
                     msg.getTargetEntityId(),
                     msg.getSourceEntityId());
             if (VitalDeltaBroadcastMessage.TYPE_ATTACK.equals(type)) {
+                if (!WeaponUtil.isInReach(msg, targetSession.getLastPosition())) {
+                    log.debug("{} is out of reach of {}", msg.getTargetEntityId(), msg.getSourceEntityId());
+                    return;
+                }
                 adventureGameplay.handleIncomingAttack(targetSession, data, msg);
             } else if (VitalDeltaBroadcastMessage.TYPE_ATTACK_RESULT.equals(type)) {
                 handleAttackResult(targetSession, data, adventureGameplay, msg);

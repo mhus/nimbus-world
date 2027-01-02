@@ -86,6 +86,12 @@ public class VitalDeltaBroadcastMessage {
     /** Identifies the attack, an area attack has a result for each target */
     private String attackId;
 
+    /** Position of the attacker if the attack has a limited reach */
+    private Vector3 sourcePosition;
+
+    /** How far away the target may be in blocks, 0 if it does not matter */
+    private double reach;
+
     // --- AREA_ATTACK fields, there is no targetEntityId ---
 
     /** Center of the attacked area */
