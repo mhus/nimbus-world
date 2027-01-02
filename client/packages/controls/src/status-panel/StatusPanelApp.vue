@@ -105,24 +105,36 @@
           </div>
         </section>
 
-        <!-- Combat Stats (Defense) -->
-        <section v-if="defenseStats.length > 0">
-          <h2 class="text-lg font-bold text-emerald-400 mb-3">Passive Verteidigung</h2>
+        <!-- Combat stats: what an attack without a weapon does and what protects -->
+        <section v-for="section in combatSections" :key="section.title">
+          <h2 class="text-lg font-bold text-emerald-400 mb-3">{{ section.title }}</h2>
           <div class="bg-gray-800 rounded-lg shadow-md border border-gray-700">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-0 divide-y sm:divide-y-0 sm:divide-x divide-gray-700">
-              <div v-for="stat in defenseStats" :key="stat.type" class="p-4">
+              <div v-for="stat in section.stats" :key="stat.type" class="p-4">
                 <div class="flex items-center justify-between">
                   <span class="text-gray-300 text-sm">{{ formatStatName(stat.type) }}</span>
                   <div class="text-right">
-                    <span class="font-bold text-gray-100">{{ formatNum(stat.effective) }}</span>
+                    <span class="font-bold text-gray-100">{{ formatStat(stat.type, stat.effective) }}</span>
                     <span v-if="stat.buffFlat !== 0 || stat.buffPercent !== 0" class="text-xs text-emerald-400 ml-1">
-                      ({{ formatNum(stat.base) }}
-                      <span v-if="stat.buffFlat > 0">+{{ formatNum(stat.buffFlat) }}</span>
+                      ({{ formatStat(stat.type, stat.base) }}
+                      <span v-if="stat.buffFlat > 0">+{{ formatStat(stat.type, stat.buffFlat) }}</span>
                       <span v-if="stat.buffPercent !== 0"> x{{ formatNum(1 + stat.buffPercent) }}</span>)
                     </span>
                   </div>
                 </div>
               </div>
+            </div>
+          </div>
+          <p v-if="section.hint" class="text-xs text-gray-500 mt-2">{{ section.hint }}</p>
+        </section>
+
+        <!-- Resistances against damage over time -->
+        <section v-if="resistances.length > 0">
+          <h2 class="text-lg font-bold text-emerald-400 mb-3">Resistenzen</h2>
+          <div class="bg-gray-800 rounded-lg shadow-md border border-gray-700 divide-y divide-gray-700">
+            <div v-for="[type, value] in resistances" :key="type" class="p-4 flex items-center justify-between">
+              <span class="text-gray-300 text-sm">{{ RESISTANCE_NAMES[type] ?? type }}</span>
+              <span class="font-bold text-gray-100">{{ value >= 1 ? 'immun' : Math.round(value * 100) + '%' }}</span>
             </div>
           </div>
         </section>
@@ -314,6 +326,8 @@ interface StatusResponse {
   reputations: ReputationDef[];
   vitals: VitalInfo[];
   combatStats: CombatStatInfo[];
+  /** Share of the damage over time that is taken away, by its type */
+  resistances: Record<string, number>;
   gold: number;
   silver: number;
   username: string;
@@ -346,6 +360,7 @@ const reputations = ref<ReputationDef[]>([]);
 const wornItems = ref<WornItemInfo[]>([]);
 const vitals = ref<VitalInfo[]>([]);
 const combatStats = ref<CombatStatInfo[]>([]);
+const resistances = ref<Array<[string, number]>>([]);
 const gold = ref(0);
 const silver = ref(0);
 const username = ref('');
@@ -386,17 +401,36 @@ const reputationGroups = computed<ReputationGroup[]>(() => {
   return Object.entries(groups).map(([name, reps]) => ({ name, reputations: reps }));
 });
 
-const defenseStats = computed(() =>
-  combatStats.value.filter(s =>
-    s.type.includes('defense') || s.type.includes('evasion')
-  )
-);
+const ELEMENTS = ['heat.', 'cold.', 'lightning.'];
+
+/** The elements are shown only if the player has something of them, physical and magical values always */
+const isShown = (stat: CombatStatInfo): boolean =>
+  stat.effective > 0 || !ELEMENTS.some(element => stat.type.startsWith(element));
+
+const combatSections = computed(() => {
+  const shown = combatStats.value.filter(isShown);
+  const isDefense = (stat: CombatStatInfo) => /\.(defense|evasion)$/.test(stat.type);
+  return [
+    {
+      title: 'Angriff ohne Waffe',
+      hint: 'Die Werte der benutzten Waffe kommen dazu.',
+      stats: shown.filter(stat => !isDefense(stat)),
+    },
+    { title: 'Passive Verteidigung', hint: '', stats: shown.filter(isDefense) },
+  ].filter(section => section.stats.length > 0);
+});
 
 const STAT_NAMES: Record<string, string> = {
   'physical.defense': 'Physische Verteidigung',
   'physical.evasion': 'Physisches Ausweichen',
   'magical.defense': 'Magische Verteidigung',
   'magical.evasion': 'Magisches Ausweichen',
+  'heat.defense': 'Schutz vor Hitze',
+  'cold.defense': 'Schutz vor Kälte',
+  'lightning.defense': 'Schutz vor Blitz',
+  'heat.damage': 'Hitzeschaden',
+  'cold.damage': 'Kälteschaden',
+  'lightning.damage': 'Blitzschaden',
   'physical.damage': 'Physischer Schaden',
   'physical.accuracy': 'Physische Treffsicherheit',
   'magical.damage': 'Magischer Schaden',
@@ -405,6 +439,21 @@ const STAT_NAMES: Record<string, string> = {
   'critChance': 'Kritische Trefferchance',
   'critMultiplier': 'Kritischer Multiplikator',
 };
+
+const RESISTANCE_NAMES: Record<string, string> = {
+  poison: 'Gift',
+  physical: 'Blutung',
+  magical: 'Magie',
+  heat: 'Feuer',
+  cold: 'Frost',
+  lightning: 'Blitz',
+};
+
+/** Chances between 0 and 1 */
+const isChance = (type: string): boolean => /(\.accuracy|\.evasion|^critChance)$/.test(type);
+
+const formatStat = (type: string, value: number): string =>
+  isChance(type) ? `${Math.round(value * 100)}%` : formatNum(value);
 
 const formatStatName = (type: string): string => STAT_NAMES[type] || type;
 
@@ -449,6 +498,7 @@ const loadData = async () => {
     wornItems.value = response.wornItems || [];
     vitals.value = response.vitals || [];
     combatStats.value = response.combatStats || [];
+    resistances.value = Object.entries(response.resistances || {});
     gold.value = response.gold || 0;
     silver.value = response.silver || 0;
     username.value = response.username || '';

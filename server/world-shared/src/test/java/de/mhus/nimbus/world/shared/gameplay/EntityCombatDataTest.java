@@ -50,6 +50,49 @@ class EntityCombatDataTest {
     }
 
     @Test
+    void anEnemyIsResistantByItsProperties() {
+        var giant = EntityCombatData.fromEntityProperties(Map.of(
+                "combat_cold_defense", "20",
+                "combat_cold_damage", "6",
+                "combat_physical_damage", "9",
+                "combat_attackSpeed", "0.5"));
+
+        assertThat(giant.getEffective("cold.defense")).isEqualTo(20);
+        assertThat(giant.getEffective("cold.damage")).isEqualTo(6);
+        assertThat(giant.getEffective("heat.defense")).isZero();
+        assertThat(giant.getEffective("physical.damage")).isEqualTo(9);
+        assertThat(giant.getEffective("attackSpeed")).isEqualTo(0.5);
+        assertThat(giant.getEffective("critMultiplier")).isEqualTo(1.5);
+        assertThat(CombatDefense.of(giant).against(DamageType.COLD)).isEqualTo(20);
+    }
+
+    @Test
+    void whatIsWornProtectsAgainstElements() {
+        var stats = new PassiveStats();
+        stats.addEffect("heat.defense", 4);
+        stats.addEffect("heat.defensePercent", 0.5);
+        data.setPassiveStats(stats);
+
+        tick(1);
+
+        assertThat(data.getEffective("heat.defense")).isEqualTo(6);
+        assertThat(data.getEffective("cold.defense")).isZero();
+    }
+
+    @Test
+    void resistancesOfAllSourcesAreAddedUp() {
+        assertThat(data.getResistances()).isEmpty();
+
+        var stats = new PassiveStats();
+        stats.addEffect("resistance.poison", 0.25);
+        stats.addEffect("heat.defense", 4);
+        data.setPassiveStats(stats);
+        data.renewEffects("potion", ActiveEffect.parseAll("resistance.poison:0.5:60,resistance.heat:1:60", "x"));
+
+        assertThat(data.getResistances()).containsOnly(Map.entry("heat", 1.0), Map.entry("poison", 0.75));
+    }
+
+    @Test
     void resistanceReducesDamageOverTimeOfItsType() {
         data.addDot("10:1:10:1:poison", "flask");
         data.renewEffects("antidote", ActiveEffect.parseAll("resistance.poison:0.5:60", "x"));

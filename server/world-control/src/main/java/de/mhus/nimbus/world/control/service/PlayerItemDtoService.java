@@ -5,16 +5,19 @@ import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dto.PlayerItemDto;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
@@ -105,17 +108,25 @@ public class PlayerItemDtoService {
                 ? NumberUtils.toDouble(parameter(item.getPublicData(), PARAMETER_RANGE))
                 : 0;
         return PlayerItemDto.Values.builder()
-                .physicalDamage(effects.get("physical.damage"))
-                .magicalDamage(effects.get("magical.damage"))
+                .damage(byType(effects, DamageType::damageStat))
                 .accuracy(best(effects, "physical.accuracy", "magical.accuracy"))
                 .critChance(effects.get("critChance"))
                 .range(range > 0 ? range : null)
-                .physicalDefense(effects.get("physical.defense"))
-                .magicalDefense(effects.get("magical.defense"))
+                .defense(byType(effects, DamageType::defenseStat))
                 .evasion(best(effects, "physical.evasion", "magical.evasion"))
                 .resistances(resistances.isEmpty() ? null : resistances)
                 .seconds(seconds > 0 ? seconds : null)
                 .build();
+    }
+
+    /** @return null if there is none, so it is left out of the JSON */
+    private static Map<String, Double> byType(Map<String, Double> effects, Function<DamageType, String> stat) {
+        Map<String, Double> values = new LinkedHashMap<>();
+        for (DamageType type : DamageType.values()) {
+            Double value = effects.get(stat.apply(type));
+            if (value != null) values.put(type.getId(), value);
+        }
+        return values.isEmpty() ? null : values;
     }
 
     private static Double best(Map<String, Double> effects, String... stats) {

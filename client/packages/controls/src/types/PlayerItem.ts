@@ -23,14 +23,15 @@ export interface PlayerItem {
   values: PlayerItemValues;
 }
 
+/** Counterpart of DamageType on the server */
+export type DamageType = 'physical' | 'magical' | 'heat' | 'cold' | 'lightning';
+
 export interface PlayerItemValues {
-  physicalDamage?: number;
-  magicalDamage?: number;
+  damage?: Partial<Record<DamageType, number>>;
   accuracy?: number;
   critChance?: number;
   range?: number;
-  physicalDefense?: number;
-  magicalDefense?: number;
+  defense?: Partial<Record<DamageType, number>>;
   evasion?: number;
   /** Share of the damage over time that is taken away, by its type, e.g. poison */
   resistances?: Record<string, number>;

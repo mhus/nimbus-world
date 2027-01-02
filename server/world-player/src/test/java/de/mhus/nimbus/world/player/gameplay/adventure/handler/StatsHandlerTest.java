@@ -28,14 +28,14 @@ class StatsHandlerTest {
     void everyPieceProtectsWithItsOwnValue() {
         wear(armor("leather~a", 1.0, 1.0), armor("leather~b", 2.0, 1.0));
 
-        assertThat(data.getPassiveStats().getPhysicalDefense()).isCloseTo(3.0, within(0.001));
+        assertThat(data.getPassiveStats().getStat("physical.defense")).isCloseTo(3.0, within(0.001));
     }
 
     @Test
     void wornOutArmorProtectsLessAndBrokenArmorNotAtAll() {
         wear(armor("leather~a", 2.0, 0.5), armor("leather~b", 2.0, 0.0));
 
-        assertThat(data.getPassiveStats().getPhysicalDefense()).isCloseTo(1.5, within(0.001));
+        assertThat(data.getPassiveStats().getStat("physical.defense")).isCloseTo(1.5, within(0.001));
     }
 
     @Test
@@ -51,7 +51,7 @@ class StatsHandlerTest {
 
         stats.recalculatePassiveStats(data);
 
-        assertThat(data.getPassiveStats().getPhysicalDefense()).isCloseTo(2.0, within(0.001));
+        assertThat(data.getPassiveStats().getStat("physical.defense")).isCloseTo(2.0, within(0.001));
     }
 
     @Test
@@ -60,10 +60,10 @@ class StatsHandlerTest {
                 Map.of("combat_melee", 200, "combat_ranged", 200, "combat_magic", 200, "combat_defense", 200));
         wear(armor("leather~a", 1.0, 1.0), armor("leather~b", 1.0, 1.0));
 
-        assertThat(data.getPassiveStats().getPhysicalDefense()).isCloseTo(2.0, within(0.001));
-        assertThat(data.getPassiveStats().getPhysicalDefensePercent()).isZero();
-        assertThat(data.getPassiveStats().getPhysicalDamagePercent()).isZero();
-        assertThat(data.getPassiveStats().getMagicalDamagePercent()).isZero();
+        assertThat(data.getPassiveStats().getStat("physical.defense")).isCloseTo(2.0, within(0.001));
+        assertThat(data.getPassiveStats().getStat("physical.defensePercent")).isZero();
+        assertThat(data.getPassiveStats().getStat("physical.damagePercent")).isZero();
+        assertThat(data.getPassiveStats().getStat("magical.damagePercent")).isZero();
     }
 
     private void wear(WItem head, WItem body) {

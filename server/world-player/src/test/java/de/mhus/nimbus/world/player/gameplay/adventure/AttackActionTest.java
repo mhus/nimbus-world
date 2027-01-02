@@ -20,6 +20,7 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
@@ -52,7 +53,7 @@ class AttackActionTest {
 
         assertThat(attack()).isTrue();
 
-        assertThat(published().getPhysicalDamage()).isEqualTo(5);
+        assertThat(published().damageOf(DamageType.PHYSICAL)).isEqualTo(5);
     }
 
     @Test
@@ -73,7 +74,7 @@ class AttackActionTest {
 
         assertThat(attack()).isTrue();
 
-        assertThat(published().getPhysicalDamage()).isEqualTo(17);
+        assertThat(published().damageOf(DamageType.PHYSICAL)).isEqualTo(17);
         assertThat(published().getPhysicalAccuracy()).isCloseTo(0.8, within(0.001));
         assertThat(published().getWeaponItemId()).isEqualTo(SWORD);
         assertThat(published().getAttackId()).isNotBlank();
@@ -85,8 +86,31 @@ class AttackActionTest {
 
         assertThat(attack()).isTrue();
 
-        assertThat(published().getPhysicalDamage()).isEqualTo(5 + 12 * 0.75);
+        assertThat(published().damageOf(DamageType.PHYSICAL)).isEqualTo(5 + 12 * 0.75);
         assertThat(published().getPhysicalAccuracy()).isCloseTo(0.8, within(0.001));
+    }
+
+    @Test
+    void theElementsOfAWeaponComeAlongWithThePhysicalHit() {
+        weapon(Map.of("action", "attack", "effects", "heat.damage:4,magical.damage:3"), 1);
+
+        assertThat(attack()).isTrue();
+
+        assertThat(published().damageOf(DamageType.PHYSICAL)).isEqualTo(5);
+        assertThat(published().damageOf(DamageType.HEAT)).isEqualTo(4);
+        assertThat(published().damageOf(DamageType.MAGICAL)).isZero();
+        assertThat(published().getMagicalAccuracy()).isZero();
+    }
+
+    @Test
+    void aMagicalWeaponCanHaveNothingButAnElement() {
+        weapon(Map.of("action", "attack", "damageType", "magical", "effects", "cold.damage:8"), 1);
+
+        assertThat(attack()).isTrue();
+
+        assertThat(published().damageOf(DamageType.PHYSICAL)).isZero();
+        assertThat(published().damageOf(DamageType.COLD)).isEqualTo(8);
+        assertThat(published().getMagicalAccuracy()).isCloseTo(0.7, within(0.001));
     }
 
     @Test
@@ -203,12 +227,16 @@ class AttackActionTest {
     }
 
     private void sword(double condition) {
+        weapon(Map.of("action", "attack", "effects", "physical.damage:12,physical.accuracy:0.1"), condition);
+    }
+
+    private void weapon(Map<String, String> server, double condition) {
         WItem sword = WItem.builder()
                 .name(SWORD)
                 .condition(condition)
                 .publicData(
                         Item.builder().parameters(Map.of("wearingSlot", "HAND")).build())
-                .server(Map.of("action", "attack", "effects", "physical.damage:12,physical.accuracy:0.1"))
+                .server(server)
                 .build();
         AdventureData data = new AdventureData();
         data.initDefaults();

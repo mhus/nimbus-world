@@ -9,8 +9,8 @@ import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.movement.BlockBasedMovement;
 import de.mhus.nimbus.world.life.util.EntityServerData;
-import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EffectTriggerPublisher;
@@ -21,6 +21,7 @@ import de.mhus.nimbus.world.shared.session.WSessionService;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import de.mhus.nimbus.world.shared.world.WWorldService;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -280,23 +281,20 @@ public class CombatBehaviorHandler {
 
         publishWeaponEffect(entity, state, entityPos, targetEntityId, attackerPos, worldId);
 
-        double physDmg = getEffective(combatData, "physical.damage");
-        double physAcc = getEffective(combatData, "physical.accuracy");
-        double magDmg = getEffective(combatData, "magical.damage");
-        double magAcc = getEffective(combatData, "magical.accuracy");
-        double critChance = getEffective(combatData, "critChance");
-        double critMult = getEffective(combatData, "critMultiplier");
+        Map<DamageType, Double> damages = new EnumMap<>(DamageType.class);
+        for (DamageType type : DamageType.values()) {
+            damages.put(type, combatData.getEffective(type.damageStat()));
+        }
         String weaponItemId = combatData.getWeaponItemId();
 
         VitalDeltaBroadcastMessage attack = VitalDeltaBroadcastMessage.builder()
                 .worldId(worldId.getId())
                 .sourceEntityId(entity.getName())
-                .physicalDamage(physDmg)
-                .physicalAccuracy(physAcc)
-                .magicalDamage(magDmg)
-                .magicalAccuracy(magAcc)
-                .critChance(critChance)
-                .critMultiplier(critMult)
+                .damages(damages)
+                .physicalAccuracy(combatData.getEffective(DamageType.PHYSICAL.accuracyStat()))
+                .magicalAccuracy(combatData.getEffective(DamageType.MAGICAL.accuracyStat()))
+                .critChance(combatData.getEffective("critChance"))
+                .critMultiplier(combatData.getEffective("critMultiplier"))
                 .weaponItemId(weaponItemId)
                 .dot(WeaponUtil.getDot(state.getWeapon()))
                 .build();
@@ -315,14 +313,11 @@ public class CombatBehaviorHandler {
                 attack.toBuilder().targetEntityId(targetEntityId).build());
 
         log.debug(
-                "Entity {} attacked player {} with weapon {} [phys={}/{}, mag={}/{}]",
+                "Entity {} attacked player {} with weapon {}: {}",
                 entity.getName(),
                 targetEntityId,
                 weaponItemId,
-                physDmg,
-                physAcc,
-                magDmg,
-                magAcc);
+                damages);
     }
 
     /**
@@ -358,11 +353,6 @@ public class CombatBehaviorHandler {
         return WeaponUtil.isRanged(state.getWeapon())
                 ? WeaponUtil.getRange(state.getWeapon())
                 : EntityServerData.getDouble(entity, "combat_attackRange", DEFAULT_ATTACK_RANGE);
-    }
-
-    private double getEffective(EntityCombatData data, String statName) {
-        CombatStat stat = data.getCombatStat(statName);
-        return stat != null ? stat.getEffective() : 0;
     }
 
     /**

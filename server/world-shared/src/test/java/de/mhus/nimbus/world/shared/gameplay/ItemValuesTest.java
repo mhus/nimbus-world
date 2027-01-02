@@ -50,6 +50,20 @@ class ItemValuesTest {
         assertThat(ItemValues.useEffects(shield)).isEmpty();
     }
 
+    @Test
+    void anItemProtectsAgainstWhatItHasValuesFor() {
+        assertThat(ItemValues.protectedTypes(protecting(Map.of()))).containsExactly(DamageType.PHYSICAL);
+        assertThat(ItemValues.protectedTypes(protecting(Map.of("effects", "heat.defense:3:10,cold.defense:1"))))
+                .containsExactly(DamageType.HEAT, DamageType.COLD);
+        assertThat(ItemValues.protectedTypes(
+                        protecting(Map.of("damageType", "physical,magical", "effects", "lightning.defense:1"))))
+                .containsExactly(DamageType.PHYSICAL, DamageType.MAGICAL, DamageType.LIGHTNING);
+    }
+
+    private static WItem protecting(Map<String, String> server) {
+        return WItem.builder().name("cloak").server(server).build();
+    }
+
     private static WItem item(String type, Map<String, String> parameters, double condition) {
         return WItem.builder()
                 .name("item~a")

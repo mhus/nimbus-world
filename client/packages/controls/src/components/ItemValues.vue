@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { conditionPercent, conditionTextClass } from '@/types/PlayerItem';
-import type { PlayerItem, PlayerItemValues } from '@/types/PlayerItem';
+import type { DamageType, PlayerItem, PlayerItemValues } from '@/types/PlayerItem';
 
 const props = defineProps<{
   item: PlayerItem;
@@ -29,23 +29,30 @@ const props = defineProps<{
 }>();
 
 interface ValueDefinition {
-  key: Exclude<keyof PlayerItemValues, 'resistances'>;
+  key: string;
+  read: (values: PlayerItemValues) => number | undefined;
   label: string;
   percent?: boolean;
   /** Shown after the number, a value with a unit is no bonus */
   unit?: string;
 }
 
+const DAMAGE_TYPES: Array<{ type: DamageType; damage: string; defense: string }> = [
+  { type: 'physical', damage: 'Damage', defense: 'Defense' },
+  { type: 'magical', damage: 'Magic damage', defense: 'Magic defense' },
+  { type: 'heat', damage: 'Heat damage', defense: 'Heat defense' },
+  { type: 'cold', damage: 'Cold damage', defense: 'Cold defense' },
+  { type: 'lightning', damage: 'Lightning damage', defense: 'Lightning defense' },
+];
+
 const DEFINITIONS: ValueDefinition[] = [
-  { key: 'physicalDamage', label: 'Damage' },
-  { key: 'magicalDamage', label: 'Magic damage' },
-  { key: 'accuracy', label: 'Accuracy', percent: true },
-  { key: 'critChance', label: 'Critical hit', percent: true },
-  { key: 'range', label: 'Range' },
-  { key: 'physicalDefense', label: 'Defense' },
-  { key: 'magicalDefense', label: 'Magic defense' },
-  { key: 'evasion', label: 'Evasion', percent: true },
-  { key: 'seconds', label: 'Lasts after use', unit: 's' },
+  ...DAMAGE_TYPES.map(({ type, damage }) => ({ key: `damage.${type}`, read: (v: PlayerItemValues) => v.damage?.[type], label: damage })),
+  { key: 'accuracy', read: v => v.accuracy, label: 'Accuracy', percent: true },
+  { key: 'critChance', read: v => v.critChance, label: 'Critical hit', percent: true },
+  { key: 'range', read: v => v.range, label: 'Range' },
+  ...DAMAGE_TYPES.map(({ type, defense }) => ({ key: `defense.${type}`, read: (v: PlayerItemValues) => v.defense?.[type], label: defense })),
+  { key: 'evasion', read: v => v.evasion, label: 'Evasion', percent: true },
+  { key: 'seconds', read: v => v.seconds, label: 'Lasts after use', unit: 's' },
 ];
 
 const format = (value: number, definition: ValueDefinition): string => {
@@ -63,10 +70,10 @@ const formatSigned = (value: number, definition: ValueDefinition): string =>
 const rows = computed(() => {
   const other = props.compareWith?.values;
   const values = DEFINITIONS
-    .filter(({ key }) => props.item.values[key] !== undefined || other?.[key] !== undefined)
+    .filter(({ read }) => read(props.item.values) !== undefined || (other && read(other) !== undefined))
     .map(definition => {
-      const value = props.item.values[definition.key] ?? 0;
-      const delta = other ? value - (other[definition.key] ?? 0) : 0;
+      const value = definition.read(props.item.values) ?? 0;
+      const delta = other ? value - (definition.read(other) ?? 0) : 0;
       const difference = formatSigned(delta, definition);
       return {
         label: definition.label,

@@ -22,6 +22,9 @@ public class RemoteCombatCommand {
     private double physicalAccuracy;
     private double magicalDamage;
     private double magicalAccuracy;
+    private double heatDamage;
+    private double coldDamage;
+    private double lightningDamage;
     private double critChance;
     private double critMultiplier;
 }

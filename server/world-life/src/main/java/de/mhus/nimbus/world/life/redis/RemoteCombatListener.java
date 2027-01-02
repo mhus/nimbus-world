@@ -3,6 +3,8 @@ package de.mhus.nimbus.world.life.redis;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.service.SimulatorService;
 import de.mhus.nimbus.world.life.service.WorldDiscoveryService;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
 import jakarta.annotation.PostConstruct;
@@ -83,16 +85,20 @@ public class RemoteCombatListener {
 
             if ("attack".equals(cmd.getAction())) {
                 // Route into existing combat pipeline
-                vitalDeltaPublisher.publishAttack(
-                        worldId.getId(),
-                        cmd.getTargetEntityId(),
-                        cmd.getEntityId(),
-                        cmd.getPhysicalDamage(),
-                        cmd.getPhysicalAccuracy(),
-                        cmd.getMagicalDamage(),
-                        cmd.getMagicalAccuracy(),
-                        cmd.getCritChance(),
-                        cmd.getCritMultiplier());
+                vitalDeltaPublisher.publishAttack(VitalDeltaBroadcastMessage.builder()
+                        .worldId(worldId.getId())
+                        .targetEntityId(cmd.getTargetEntityId())
+                        .sourceEntityId(cmd.getEntityId())
+                        .damage(DamageType.PHYSICAL, cmd.getPhysicalDamage())
+                        .damage(DamageType.MAGICAL, cmd.getMagicalDamage())
+                        .damage(DamageType.HEAT, cmd.getHeatDamage())
+                        .damage(DamageType.COLD, cmd.getColdDamage())
+                        .damage(DamageType.LIGHTNING, cmd.getLightningDamage())
+                        .physicalAccuracy(cmd.getPhysicalAccuracy())
+                        .magicalAccuracy(cmd.getMagicalAccuracy())
+                        .critChance(cmd.getCritChance())
+                        .critMultiplier(cmd.getCritMultiplier())
+                        .build());
                 log.debug("World {}: Remote attack from {} -> {}", worldId, cmd.getEntityId(), cmd.getTargetEntityId());
             } else {
                 log.warn("World {}: Unknown remote combat action: {}", worldId, cmd.getAction());

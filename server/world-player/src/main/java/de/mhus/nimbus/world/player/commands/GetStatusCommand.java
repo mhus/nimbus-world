@@ -86,6 +86,7 @@ public class GetStatusCommand implements Command {
                 }
             }
             result.put("combatStats", combatStats);
+            result.put("resistances", data.getResistances());
 
             String json = objectMapper.writeValueAsString(result);
             return CommandResult.success(json);

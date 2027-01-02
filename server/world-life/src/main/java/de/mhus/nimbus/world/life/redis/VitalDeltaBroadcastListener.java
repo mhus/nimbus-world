@@ -6,8 +6,8 @@ import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.service.LifeSoundUtil;
 import de.mhus.nimbus.world.life.service.SimulatorService;
 import de.mhus.nimbus.world.life.service.WorldDiscoveryService;
+import de.mhus.nimbus.world.shared.gameplay.CombatDefense;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
-import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.VitalType;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
@@ -167,31 +167,20 @@ public class VitalDeltaBroadcastListener {
      */
     private void handleAttack(
             WorldId worldId, SimulationState state, EntityCombatData combatData, VitalDeltaBroadcastMessage msg) {
-        // Read defender's effective combat stats
-        double defPhysDef = getEffectiveStat(combatData, "physical.defense");
-        double defPhysEvasion = getEffectiveStat(combatData, "physical.evasion");
-        double defMagDef = getEffectiveStat(combatData, "magical.defense");
-        double defMagEvasion = getEffectiveStat(combatData, "magical.evasion");
-
-        // Resolve damage using CombatResolver
-        double damage = CombatResolver.resolve(msg, defPhysDef, defPhysEvasion, defMagDef, defMagEvasion)
-                .damage();
+        var defense = CombatDefense.of(combatData);
+        double damage = CombatResolver.resolve(msg, defense).damage();
 
         log.debug(
-                "World {}: Attack on {} from {}: physDmg={}, physAcc={}, magDmg={}, magAcc={}, crit={}/{}, def: phys={}/{}, mag={}/{} → damage={}",
+                "World {}: Attack on {} from {}: {}, accuracy={}/{}, crit={}/{}, {} → damage={}",
                 worldId,
                 msg.getTargetEntityId(),
                 msg.getSourceEntityId(),
-                msg.getPhysicalDamage(),
+                msg.getDamages(),
                 msg.getPhysicalAccuracy(),
-                msg.getMagicalDamage(),
                 msg.getMagicalAccuracy(),
                 msg.getCritChance(),
                 msg.getCritMultiplier(),
-                defPhysDef,
-                defPhysEvasion,
-                defMagDef,
-                defMagEvasion,
+                defense,
                 damage);
 
         // Resolve NPC hit sound (only on hit)
@@ -366,10 +355,5 @@ public class VitalDeltaBroadcastListener {
         status.put("healthMax", health.getEffectiveMax());
         entityStatusPublisher.publishStatusUpdate(worldId.getId(), entityId, status, null);
         entityStateRedisService.updateHealth(worldId.getId(), entityId, health.getCurrent(), health.getEffectiveMax());
-    }
-
-    private double getEffectiveStat(EntityCombatData data, String statName) {
-        CombatStat stat = data.getCombatStat(statName);
-        return stat != null ? stat.getEffective() : 0;
     }
 }

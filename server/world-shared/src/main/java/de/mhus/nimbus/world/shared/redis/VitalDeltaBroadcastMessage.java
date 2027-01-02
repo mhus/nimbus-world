@@ -1,11 +1,15 @@
 package de.mhus.nimbus.world.shared.redis;
 
 import de.mhus.nimbus.generated.types.Vector3;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
+import java.util.Map;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
+import lombok.Singular;
 
 /**
  * Message for broadcasting vital deltas to remote entities.
@@ -56,14 +60,12 @@ public class VitalDeltaBroadcastMessage {
 
     // --- ATTACK fields (only used when type = "ATTACK") ---
 
-    /** Physical raw damage */
-    private double physicalDamage;
+    /** Raw damage by its type */
+    @Singular("damage")
+    private Map<DamageType, Double> damages;
 
     /** Physical hit chance (0-1) */
     private double physicalAccuracy;
-
-    /** Magical raw damage */
-    private double magicalDamage;
 
     /** Magical hit chance (0-1) */
     private double magicalAccuracy;
@@ -116,4 +118,13 @@ public class VitalDeltaBroadcastMessage {
 
     /** Sound position Z coordinate */
     private double soundZ;
+
+    public double damageOf(DamageType type) {
+        return damages == null ? 0 : damages.getOrDefault(type, 0.0);
+    }
+
+    /** Whether there is damage that is neither physical nor magical */
+    public boolean hasElements() {
+        return Stream.of(DamageType.values()).anyMatch(type -> type.isElement() && damageOf(type) > 0);
+    }
 }

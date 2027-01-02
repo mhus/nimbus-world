@@ -21,6 +21,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -92,7 +93,7 @@ class CombatHandlerTest {
                 VitalDeltaBroadcastMessage.builder()
                         .sourceEntityId("fox")
                         .targetEntityId("@p:c1")
-                        .physicalDamage(50)
+                        .damage(DamageType.PHYSICAL, 50.0)
                         .physicalAccuracy(1000)
                         .critMultiplier(1)
                         .build());
@@ -136,7 +137,7 @@ class CombatHandlerTest {
                     VitalDeltaBroadcastMessage.builder()
                             .sourceEntityId("fox")
                             .targetEntityId("@p:c1")
-                            .physicalDamage(50)
+                            .damage(DamageType.PHYSICAL, 50.0)
                             .physicalAccuracy(1000)
                             .critMultiplier(1)
                             .weaponItemId("flask")
@@ -173,6 +174,30 @@ class CombatHandlerTest {
         verify(gameplay.getClientService()).sendCommand(session, "effect", List.of("remove", "shield"));
     }
 
+    @Test
+    void onlyWhatProtectsAgainstTheDamageWearsOut() {
+        WItem cloak = item("cloak~a", 1);
+        cloak.setServer(Map.of("effects", "heat.defense:3"));
+        data.setCachedItems(Map.of("cloak~a", cloak, HELMET, item(HELMET, 1)));
+        data.setCachedBackpack(PlayerBackpack.builder()
+                .wearingItemIds(Map.of(WEARABLE_SLOT.BODY, "cloak~a", WEARABLE_SLOT.HEAD, HELMET))
+                .build());
+
+        combat.handleIncomingAttack(
+                session,
+                data,
+                VitalDeltaBroadcastMessage.builder()
+                        .sourceEntityId("fox")
+                        .targetEntityId("@p:c1")
+                        .damage(DamageType.HEAT, 5.0)
+                        .physicalAccuracy(1000)
+                        .critMultiplier(1)
+                        .build());
+
+        verify(items).wear(eq("r1"), eq("cloak~a"), anyDouble());
+        verify(items, never()).wear(anyString(), eq(HELMET), anyDouble());
+    }
+
     private void raise(String itemId, double defense) {
         when(gameplay.getEffectHandler()).thenReturn(new EffectHandler(gameplay));
         data.setCachedItems(Map.of(itemId, item(itemId, 1)));
@@ -187,7 +212,7 @@ class CombatHandlerTest {
                 VitalDeltaBroadcastMessage.builder()
                         .sourceEntityId("fox")
                         .targetEntityId("@p:c1")
-                        .physicalDamage(5)
+                        .damage(DamageType.PHYSICAL, 5.0)
                         .physicalAccuracy(1000)
                         .critMultiplier(1)
                         .build());

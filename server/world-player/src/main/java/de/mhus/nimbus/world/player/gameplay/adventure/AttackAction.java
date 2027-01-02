@@ -8,6 +8,7 @@ import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
@@ -16,6 +17,7 @@ import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.I18nUtil;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -206,14 +208,25 @@ public class AttackAction implements GameplayAction {
         double rangeSkillFactor = calculateRangeSkillFactor(data, rangeType);
         double magicSkillFactor = AdventureSkills.COMBAT_MAGIC.getValue(data.getCachedSkills()) / 100.0;
 
-        // Combat stats scaled by skill and damage type, the condition of the weapon is part of its damage
-        boolean hasPhysical = damageType.contains("physical");
-        boolean hasMagical = damageType.contains("magical");
+        // Combat stats scaled by skill and damage type, the condition of the weapon is part of its damage. The elements
+        // come along with the way the weapon hits.
+        boolean hasMagical = damageType.contains(DamageType.MAGICAL.getId());
+        boolean hasPhysical = !hasMagical || damageType.contains(DamageType.PHYSICAL.getId());
+        double physicalFactor = hasPhysical ? rangeSkillFactor : 0;
+        double magicalFactor = hasMagical ? magicSkillFactor : 0;
 
-        double physDmg = hasPhysical ? getEffective(data, weapon, "physical.damage") * rangeSkillFactor : 0;
-        double physAcc = hasPhysical ? getEffective(data, weapon, "physical.accuracy") * rangeSkillFactor : 0;
-        double magDmg = hasMagical ? getEffective(data, weapon, "magical.damage") * magicSkillFactor : 0;
-        double magAcc = hasMagical ? getEffective(data, weapon, "magical.accuracy") * magicSkillFactor : 0;
+        Map<DamageType, Double> damages = new EnumMap<>(DamageType.class);
+        for (DamageType type : DamageType.values()) {
+            double factor =
+                    switch (type) {
+                        case PHYSICAL -> physicalFactor;
+                        case MAGICAL -> magicalFactor;
+                        case HEAT, COLD, LIGHTNING -> Math.max(physicalFactor, magicalFactor);
+                    };
+            damages.put(type, getEffective(data, weapon, type.damageStat()) * factor);
+        }
+        double physAcc = getEffective(data, weapon, DamageType.PHYSICAL.accuracyStat()) * physicalFactor;
+        double magAcc = getEffective(data, weapon, DamageType.MAGICAL.accuracyStat()) * magicalFactor;
         double critChance = getEffective(data, weapon, "critChance");
         double critMult = getEffective(data, weapon, "critMultiplier");
 
@@ -226,9 +239,8 @@ public class AttackAction implements GameplayAction {
                 .sourceSessionId(session.getSessionId())
                 .center(areaCenter)
                 .radius(areaRadius)
-                .physicalDamage(physDmg)
+                .damages(damages)
                 .physicalAccuracy(physAcc)
-                .magicalDamage(magDmg)
                 .magicalAccuracy(magAcc)
                 .critChance(critChance)
                 .critMultiplier(critMult)
@@ -254,16 +266,15 @@ public class AttackAction implements GameplayAction {
         basic.getEffectProcessor().onCombatAction(data);
 
         log.debug(
-                "Player {} attacked {} with {} {} [range={}, dmgType={}, phys={}/{}, mag={}/{}, crit={}/{}]",
+                "Player {} attacked {} with {} {} [range={}, dmgType={}, damage={}, accuracy={}/{}, crit={}/{}]",
                 session.getEntityId(),
                 targetEntityId,
                 weaponType,
                 weaponItemId,
                 rangeType,
                 damageType,
-                physDmg,
+                damages,
                 physAcc,
-                magDmg,
                 magAcc,
                 critChance,
                 critMult);

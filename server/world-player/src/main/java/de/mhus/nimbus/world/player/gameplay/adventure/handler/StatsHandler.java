@@ -5,6 +5,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.PassiveStats;
@@ -122,8 +123,8 @@ public class StatsHandler {
 
         log.debug(
                 "Recalculated passive stats: physDef={}, magDef={}, healthMax=+{}, manaMax=+{}",
-                stats.getPhysicalDefense(),
-                stats.getMagicalDefense(),
+                stats.getStat(DamageType.PHYSICAL.defenseStat()),
+                stats.getStat(DamageType.MAGICAL.defenseStat()),
                 stats.getHealthMax(),
                 stats.getManaMax());
     }

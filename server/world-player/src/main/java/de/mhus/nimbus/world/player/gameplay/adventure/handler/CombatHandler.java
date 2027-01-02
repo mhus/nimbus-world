@@ -7,8 +7,8 @@ import de.mhus.nimbus.world.player.service.GameplayUtil;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.CombatDefense;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
-import de.mhus.nimbus.world.shared.gameplay.CombatStat;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.Skill;
@@ -65,12 +65,11 @@ public class CombatHandler {
      */
     public void handleIncomingAttack(PlayerSession session, AdventureData data, VitalDeltaBroadcastMessage msg) {
         log.debug(
-                "Incoming attack on player {} from {} [phys={}/{}, mag={}/{}]",
+                "Incoming attack on player {} from {} [damage={}, accuracy={}/{}]",
                 msg.getTargetEntityId(),
                 msg.getSourceEntityId(),
-                msg.getPhysicalDamage(),
+                msg.getDamages(),
                 msg.getPhysicalAccuracy(),
-                msg.getMagicalDamage(),
                 msg.getMagicalAccuracy());
         // Check gameMode on defender side
         if (!isAttackAllowed(session, msg.getSourceEntityId())) {
@@ -85,13 +84,10 @@ public class CombatHandler {
         // Read defender's cached defence stats, scaled by defense skills. They depend on the condition of the armor.
         double physDefSkill = AdventureSkills.COMBAT_DEFENSE.getValue(data.getCachedSkills()) / 100.0;
         double magDefSkill = AdventureSkills.COMBAT_MAGIC_DEFENSE.getValue(data.getCachedSkills()) / 100.0;
-        double defPhysDef = getEffectiveStat(data, "physical.defense") * physDefSkill;
-        double defPhysEvasion = getEffectiveStat(data, "physical.evasion") * physDefSkill;
-        double defMagDef = getEffectiveStat(data, "magical.defense") * magDefSkill;
-        double defMagEvasion = getEffectiveStat(data, "magical.evasion") * magDefSkill;
+        var defense = CombatDefense.of(data, physDefSkill, magDefSkill);
 
         // Resolve damage
-        var result = CombatResolver.resolve(msg, defPhysDef, defPhysEvasion, defMagDef, defMagEvasion);
+        var result = CombatResolver.resolve(msg, defense);
         double damage = result.damage();
 
         // A player learns whether the attack has hit, NPCs do not care
@@ -101,13 +97,10 @@ public class CombatHandler {
 
         if (damage == 0) {
             log.debug(
-                    "Attack from {} on {} missed or was blocked (phyDef={}, phyEva={}, magDef={}, magEva={})",
+                    "Attack from {} on {} missed or was blocked by {}",
                     msg.getSourceEntityId(),
                     msg.getTargetEntityId(),
-                    defPhysDef,
-                    defPhysEvasion,
-                    defMagDef,
-                    defMagEvasion);
+                    defense);
             // Sound: attack blocked
             gameplay.getClientService()
                     .sendCommand(
@@ -119,7 +112,7 @@ public class CombatHandler {
                 gameplay.getCharacterService().addSkillExperience(data.getCachedCharacterDocId(), 1);
             }
             // What has taken the whole damage wears out too
-            if (result.hit()) wearArmor(session, data, msg.getPhysicalDamage() > 0, msg.getMagicalDamage() > 0);
+            if (result.hit()) wearArmor(session, data, msg);
             return;
         }
 
@@ -135,7 +128,7 @@ public class CombatHandler {
                         session, "playSound", List.of(GameplayUtil.resolveSound(null, GameplayUtil.SOUND_ATTACK_HIT)));
 
         addDot(session, data, msg);
-        wearArmor(session, data, msg.getPhysicalDamage() > 0, msg.getMagicalDamage() > 0);
+        wearArmor(session, data, msg);
     }
 
     /**
@@ -194,7 +187,7 @@ public class CombatHandler {
      * Everything that protects against the damage wears out on its own: what is worn and what has been used to get an
      * effect, e.g. a raised shield.
      */
-    private void wearArmor(PlayerSession session, AdventureData data, boolean physicalHit, boolean magicalHit) {
+    private void wearArmor(PlayerSession session, AdventureData data, VitalDeltaBroadcastMessage msg) {
         var items = data.getCachedItems();
         if (items == null) return;
 
@@ -202,7 +195,7 @@ public class CombatHandler {
         for (String itemId : findProtectingItemIds(data)) {
             WItem item = items.get(itemId);
             // the charge of what is not worn was taken when it was used
-            if (ItemValues.isUsedUp(item) || !matchesDamageType(item, physicalHit, magicalHit)) continue;
+            if (ItemValues.isUsedUp(item) || !protectsAgainst(item, msg)) continue;
             worn |= wear(session, data, item, DEFAULT_ARMOR_WEAR, AdventureSkills.COMBAT_ARMOR_CARE);
             if (item != null && item.broken()) gameplay.getEffectHandler().endEffectsOf(session, data, item);
         }
@@ -305,21 +298,8 @@ public class CombatHandler {
                         itemData != null ? itemData.getTexture() : null);
     }
 
-    /**
-     * Check if an item matches the incoming damage type.
-     */
-    public boolean matchesDamageType(WItem item, boolean physicalHit, boolean magicalHit) {
-        String damageType = getServerProp(item, "damageType");
-        if (damageType == null || damageType.isBlank()) return physicalHit; // default: physical armor
-        return (physicalHit && damageType.contains("physical")) || (magicalHit && damageType.contains("magical"));
-    }
-
-    /**
-     * Get effective combat stat value.
-     */
-    public double getEffectiveStat(AdventureData data, String statName) {
-        CombatStat stat = data.getCombatStat(statName);
-        return stat != null ? stat.getEffective() : 0;
+    private static boolean protectsAgainst(WItem item, VitalDeltaBroadcastMessage msg) {
+        return ItemValues.protectedTypes(item).stream().anyMatch(type -> msg.damageOf(type) > 0);
     }
 
     /**

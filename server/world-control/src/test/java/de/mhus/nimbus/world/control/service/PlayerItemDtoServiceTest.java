@@ -34,16 +34,16 @@ class PlayerItemDtoServiceTest {
         assertThat(dto.condition()).isEqualTo(0.5);
         assertThat(dto.wearableSlots()).containsExactly("HAND");
         assertThat(dto.shortcut()).isTrue();
-        assertThat(dto.values().physicalDamage()).isCloseTo(9, within(0.001));
+        assertThat(dto.values().damage()).containsExactly(Map.entry("physical", 9.0));
         assertThat(dto.values().accuracy()).isCloseTo(0.1, within(0.001));
-        assertThat(dto.values().physicalDefense()).isNull();
+        assertThat(dto.values().defense()).isNull();
     }
 
     @Test
     void aBrokenWeaponDoesNothing() {
         sword(0);
 
-        assertThat(dtos.of(WORLD, "sword~a", 1).values().physicalDamage()).isNull();
+        assertThat(dtos.of(WORLD, "sword~a", 1).values().damage()).isNull();
     }
 
     @Test
@@ -53,8 +53,8 @@ class PlayerItemDtoServiceTest {
         String json = new ObjectMapper().writeValueAsString(dtos.of(WORLD, "sword~a", 1));
 
         assertThat(json)
-                .contains("\"physicalDamage\":12.0")
-                .doesNotContain("effects", "secret", "buyPrice", "magicalDamage");
+                .contains("\"damage\":{\"physical\":12.0}")
+                .doesNotContain("effects", "secret", "buyPrice", "defense");
     }
 
     @Test

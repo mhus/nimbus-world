@@ -1,6 +1,8 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
 import de.mhus.nimbus.world.shared.world.WItem;
+import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,28 +22,15 @@ public class ItemValues {
     private static final String ACTION_ATTACK = "attack";
     private static final String ACTION_EFFECT = "effect";
 
+    private static final String PROPERTY_DAMAGE_TYPE = "damageType";
+
     private static final String SOURCE_ITEM = "item:";
 
     /** What is left of an item shortly before it breaks */
     private static final double MIN_FACTOR = 0.5;
 
-    private static final Set<String> ATTACK_STATS = Set.of(
-            "physical.damage",
-            "physical.damagePercent",
-            "physical.accuracy",
-            "magical.damage",
-            "magical.damagePercent",
-            "magical.accuracy",
-            "attackSpeed",
-            "critChance",
-            "critMultiplier");
-    private static final Set<String> WORN_STATS = Set.of(
-            "physical.damage",
-            "magical.damage",
-            "physical.defense",
-            "physical.evasion",
-            "magical.defense",
-            "magical.evasion");
+    /** Attack stats that do not belong to a type of damage */
+    private static final Set<String> COMMON_ATTACK_STATS = Set.of("attackSpeed", "critChance", "critMultiplier");
 
     /** What an item does as long as it is worn, by stat: the effects without a duration, nothing if it is broken. Damage and defense get lower when it is worn. */
     public static Map<String, Double> effects(WItem item) {
@@ -85,16 +74,37 @@ public class ItemValues {
     }
 
     private static double factorOf(WItem item, String stat) {
-        return WORN_STATS.contains(stat) ? conditionFactor(item) : 1;
+        return Strings.CS.endsWithAny(stat, ".damage", ".defense", ".evasion") ? conditionFactor(item) : 1;
     }
 
     /** Whether the stat belongs to an attack, a weapon gives it only to the attacks made with it */
     public static boolean isAttackStat(String stat) {
-        return ATTACK_STATS.contains(stat);
+        return COMMON_ATTACK_STATS.contains(stat)
+                || Strings.CS.endsWithAny(stat, ".damage", ".damagePercent", ".accuracy");
     }
 
     public static boolean isWeapon(WItem item) {
         return hasAction(item, ACTION_ATTACK);
+    }
+
+    /**
+     * Types of damage the item protects against: what it has a defense or an evasion for, worn or after it was used,
+     * and what its property damageType tells. Physical if it tells nothing.
+     */
+    public static Set<DamageType> protectedTypes(WItem item) {
+        Set<String> stats = new HashSet<>(effects(item).keySet());
+        useEffects(item).forEach(effect -> stats.add(effect.getStat()));
+        String declared = item == null || item.getServer() == null
+                ? ""
+                : StringUtils.defaultString(item.getServer().get(PROPERTY_DAMAGE_TYPE));
+        Set<DamageType> types = EnumSet.noneOf(DamageType.class);
+        for (DamageType type : DamageType.values()) {
+            if (declared.contains(type.getId())
+                    || stats.stream().anyMatch(stat -> isDefenseStat(stat) && stat.startsWith(type.getId() + "."))) {
+                types.add(type);
+            }
+        }
+        return types.isEmpty() ? EnumSet.of(DamageType.PHYSICAL) : types;
     }
 
     /** Whether using the item starts effects instead of an attack */

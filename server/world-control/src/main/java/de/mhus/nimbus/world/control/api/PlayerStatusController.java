@@ -128,6 +128,7 @@ public class PlayerStatusController extends BaseEditorController {
         // Live vitals & combat stats from session via command
         result.put("vitals", List.of());
         result.put("combatStats", List.of());
+        result.put("resistances", Map.of());
 
         if (!Strings.isBlank(sessionId)) {
             try {
@@ -146,6 +147,9 @@ public class PlayerStatusController extends BaseEditorController {
                         }
                         if (statusData.containsKey("combatStats")) {
                             result.put("combatStats", statusData.get("combatStats"));
+                        }
+                        if (statusData.containsKey("resistances")) {
+                            result.put("resistances", statusData.get("resistances"));
                         }
                     }
                 }

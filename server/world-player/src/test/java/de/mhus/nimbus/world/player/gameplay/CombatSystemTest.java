@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.within;
 import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.configs.WEARABLE_SLOT;
 import de.mhus.nimbus.world.shared.gameplay.AdventureSkills;
+import de.mhus.nimbus.world.shared.gameplay.CombatDefense;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
 import de.mhus.nimbus.world.shared.gameplay.CombatStat;
+import de.mhus.nimbus.world.shared.gameplay.DamageType;
+import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashMap;
 import java.util.Map;
@@ -56,6 +59,30 @@ class CombatSystemTest {
         return WItem.builder().name("test-armor").server(server).build();
     }
 
+    private static double resolve(
+            double physDmg,
+            double physAcc,
+            double magDmg,
+            double magAcc,
+            double critChance,
+            double critMult,
+            double defPhysDef,
+            double defPhysEvasion,
+            double defMagDef,
+            double defMagEvasion) {
+        var attack = VitalDeltaBroadcastMessage.builder()
+                .damage(DamageType.PHYSICAL, physDmg)
+                .physicalAccuracy(physAcc)
+                .damage(DamageType.MAGICAL, magDmg)
+                .magicalAccuracy(magAcc)
+                .critChance(critChance)
+                .critMultiplier(critMult)
+                .build();
+        var defense = new CombatDefense(
+                Map.of(DamageType.PHYSICAL, defPhysDef, DamageType.MAGICAL, defMagDef), defPhysEvasion, defMagEvasion);
+        return CombatResolver.resolve(attack, defense).damage();
+    }
+
     // =========================================================================
     // CombatResolver Tests
     // =========================================================================
@@ -65,7 +92,7 @@ class CombatSystemTest {
 
         @Test
         void zeroDamage_returnsZero() {
-            double result = CombatResolver.resolve(0, 1, 0, 1, 0, 1, 0, 0, 0, 0);
+            double result = resolve(0, 1, 0, 1, 0, 1, 0, 0, 0, 0);
             assertThat(result).isEqualTo(0);
         }
 
@@ -76,7 +103,7 @@ class CombatSystemTest {
             double totalDamage = 0;
             int hits = 0;
             for (int i = 0; i < 1000; i++) {
-                double result = CombatResolver.resolve(10, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 0);
+                double result = resolve(10, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 0);
                 if (result != 0) {
                     hits++;
                     totalDamage += result;
@@ -89,14 +116,14 @@ class CombatSystemTest {
         @Test
         void physicalDamage_mitigatedByDefense() {
             // damage=10, defense=3 => 7 net damage
-            double result = CombatResolver.resolve(10, 1.0, 0, 0, 0, 1.0, 3, 0, 0, 0);
+            double result = resolve(10, 1.0, 0, 0, 0, 1.0, 3, 0, 0, 0);
             assertThat(result).isEqualTo(-7.0);
         }
 
         @Test
         void physicalDamage_fullyMitigatedByDefense() {
             // damage=5, defense=10 => 0 damage (clamped)
-            double result = CombatResolver.resolve(5, 1.0, 0, 0, 0, 1.0, 10, 0, 0, 0);
+            double result = resolve(5, 1.0, 0, 0, 0, 1.0, 10, 0, 0, 0);
             assertThat(result).isEqualTo(0);
         }
 
@@ -104,7 +131,7 @@ class CombatSystemTest {
         void magicalDamage_withPerfectAccuracy_noDefense() {
             int hits = 0;
             for (int i = 0; i < 100; i++) {
-                double result = CombatResolver.resolve(0, 0, 20, 1.0, 0, 1.0, 0, 0, 0, 0);
+                double result = resolve(0, 0, 20, 1.0, 0, 1.0, 0, 0, 0, 0);
                 if (result != 0) hits++;
             }
             assertThat(hits).isEqualTo(100);
@@ -113,27 +140,27 @@ class CombatSystemTest {
         @Test
         void combinedDamage_physicalAndMagical() {
             // phys=10, mag=5, no defense, no crit
-            double result = CombatResolver.resolve(10, 1.0, 5, 1.0, 0, 1.0, 0, 0, 0, 0);
+            double result = resolve(10, 1.0, 5, 1.0, 0, 1.0, 0, 0, 0, 0);
             assertThat(result).isEqualTo(-15.0);
         }
 
         @Test
         void criticalHit_multipliesDamage() {
             // 100% crit chance, 2x multiplier, 10 phys damage
-            double result = CombatResolver.resolve(10, 1.0, 0, 0, 1.0, 2.0, 0, 0, 0, 0);
+            double result = resolve(10, 1.0, 0, 0, 1.0, 2.0, 0, 0, 0, 0);
             assertThat(result).isEqualTo(-20.0);
         }
 
         @Test
         void evasion_canCauseMiss() {
             // 100% evasion => always miss
-            double result = CombatResolver.resolve(10, 1.0, 0, 0, 0, 1.0, 0, 1.0, 0, 0);
+            double result = resolve(10, 1.0, 0, 0, 0, 1.0, 0, 1.0, 0, 0);
             assertThat(result).isEqualTo(0);
         }
 
         @Test
         void zeroAccuracy_alwaysMisses() {
-            double result = CombatResolver.resolve(10, 0, 0, 0, 0, 1.0, 0, 0, 0, 0);
+            double result = resolve(10, 0, 0, 0, 0, 1.0, 0, 0, 0, 0);
             assertThat(result).isEqualTo(0);
         }
     }
@@ -550,7 +577,7 @@ class CombatSystemTest {
             double defMagDef = 0.0;
             double defMagEvasion = 0.0;
 
-            double damage = CombatResolver.resolve(
+            double damage = resolve(
                     physDmg,
                     physAcc,
                     magDmg,
@@ -567,7 +594,7 @@ class CombatSystemTest {
 
         @Test
         void magicalWand_vsLowMagicDefense() {
-            double damage = CombatResolver.resolve(
+            double damage = resolve(
                     0, 0, 20, 1.0, // no phys, 20 mag damage
                     0, 1.0, // no crit
                     0, 0, 5, 0); // 5 magical defense
@@ -577,7 +604,7 @@ class CombatSystemTest {
 
         @Test
         void strongDefense_nullifiesAttack() {
-            double damage = CombatResolver.resolve(
+            double damage = resolve(
                     10, 1.0, 5, 1.0, // 10 phys + 5 mag
                     0, 1.0, // no crit
                     15, 0, 10, 0); // 15 phys def + 10 mag def

@@ -72,75 +72,7 @@ public class VitalDeltaPublisher {
         }
     }
 
-    /**
-     * Publish an attack to the appropriate channel.
-     * The receiver will calculate actual damage using their own defense stats.
-     *
-     * @param worldId         World ID
-     * @param targetEntityId  Target entity (@ prefix = player, else = NPC)
-     * @param sourceEntityId  Entity that initiated the attack
-     * @param physDmg         Physical raw damage
-     * @param physAcc         Physical hit chance (0-1)
-     * @param magDmg          Magical raw damage
-     * @param magAcc          Magical hit chance (0-1)
-     * @param critChance      Critical hit chance (0-1)
-     * @param critMult        Critical hit multiplier (e.g. 1.5)
-     */
-    public void publishAttack(
-            String worldId,
-            String targetEntityId,
-            String sourceEntityId,
-            double physDmg,
-            double physAcc,
-            double magDmg,
-            double magAcc,
-            double critChance,
-            double critMult) {
-        publishAttack(
-                worldId,
-                targetEntityId,
-                sourceEntityId,
-                physDmg,
-                physAcc,
-                magDmg,
-                magAcc,
-                critChance,
-                critMult,
-                null,
-                null);
-    }
-
-    /**
-     * Publish an attack with source session ID and weapon item ID.
-     */
-    public void publishAttack(
-            String worldId,
-            String targetEntityId,
-            String sourceEntityId,
-            double physDmg,
-            double physAcc,
-            double magDmg,
-            double magAcc,
-            double critChance,
-            double critMult,
-            String sourceSessionId,
-            String weaponItemId) {
-        publishAttack(VitalDeltaBroadcastMessage.builder()
-                .targetEntityId(targetEntityId)
-                .sourceEntityId(sourceEntityId)
-                .worldId(worldId)
-                .physicalDamage(physDmg)
-                .physicalAccuracy(physAcc)
-                .magicalDamage(magDmg)
-                .magicalAccuracy(magAcc)
-                .critChance(critChance)
-                .critMultiplier(critMult)
-                .sourceSessionId(sourceSessionId)
-                .weaponItemId(weaponItemId)
-                .build());
-    }
-
-    /** Publish an attack on one target. */
+    /** Publish an attack on one target. It calculates the actual damage with its own defense. */
     public void publishAttack(VitalDeltaBroadcastMessage attack) {
         String targetEntityId = attack.getTargetEntityId();
         if (targetEntityId == null) return;
@@ -155,12 +87,11 @@ public class VitalDeltaPublisher {
             redisMessaging.publish(attack.getWorldId(), channel, json);
 
             log.debug(
-                    "Published attack: {} -> {} [phys={}/{}, mag={}/{}, crit={}/{}]",
+                    "Published attack: {} -> {} [damage={}, accuracy={}/{}, crit={}/{}]",
                     attack.getSourceEntityId(),
                     targetEntityId,
-                    attack.getPhysicalDamage(),
+                    attack.getDamages(),
                     attack.getPhysicalAccuracy(),
-                    attack.getMagicalDamage(),
                     attack.getMagicalAccuracy(),
                     attack.getCritChance(),
                     attack.getCritMultiplier());

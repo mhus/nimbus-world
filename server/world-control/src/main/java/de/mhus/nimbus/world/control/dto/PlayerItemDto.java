@@ -39,19 +39,19 @@ public record PlayerItemDto(
     /**
      * Values that the item does not have are null.
      *
+     * @param damage by its type, e.g. physical or heat
+     * @param defense by the type of the damage
      * @param resistances share of the damage over time that is taken away, by its type, e.g. poison
      * @param seconds how long it works after it has been used, e.g. a raised shield, null if it works while it is worn
      */
     @Builder
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Values(
-            Double physicalDamage,
-            Double magicalDamage,
+            Map<String, Double> damage,
             Double accuracy,
             Double critChance,
             Double range,
-            Double physicalDefense,
-            Double magicalDefense,
+            Map<String, Double> defense,
             Double evasion,
             Map<String, Double> resistances,
             Double seconds) {}

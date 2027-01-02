@@ -23,63 +23,30 @@ public class PassiveStats {
     private double manaMax;
     private double manaRegen;
 
-    // --- Combat stats (additive flat) ---
-    private double physicalDamage;
-    private double physicalAccuracy;
-    private double physicalDefense;
-    private double physicalEvasion;
-    private double magicalDamage;
-    private double magicalAccuracy;
-    private double magicalDefense;
-    private double magicalEvasion;
-    private double attackSpeed;
-    private double critChance;
-    private double critMultiplier;
-
-    // --- Combat stats (percent) ---
-    private double physicalDamagePercent;
-    private double physicalDefensePercent;
-    private double magicalDamagePercent;
-    private double magicalDefensePercent;
-
     // --- Vital buffs (percent) ---
     private double healthMaxPercent;
     private double staminaMaxPercent;
     private double manaMaxPercent;
 
-    /** Resistances by stat, e.g. resistance.poison */
-    private final Map<String, Double> resistances = new ConcurrentHashMap<>();
+    /** All other stats by name, e.g. physical.defense, heat.defensePercent or resistance.poison */
+    private final Map<String, Double> stats = new ConcurrentHashMap<>();
 
-    public double getResistance(String stat) {
-        return resistances.getOrDefault(stat, 0.0);
+    /** @return value of a stat that does not belong to a vital, 0 if there is none */
+    public double getStat(String stat) {
+        return stats.getOrDefault(stat, 0.0);
     }
 
     /**
      * Reset all passive stats to zero.
      */
     public void reset() {
-        resistances.clear();
+        stats.clear();
         healthMax = 0;
         healthRegen = 0;
         staminaMax = 0;
         staminaRegen = 0;
         manaMax = 0;
         manaRegen = 0;
-        physicalDamage = 0;
-        physicalAccuracy = 0;
-        physicalDefense = 0;
-        physicalEvasion = 0;
-        magicalDamage = 0;
-        magicalAccuracy = 0;
-        magicalDefense = 0;
-        magicalEvasion = 0;
-        attackSpeed = 0;
-        critChance = 0;
-        critMultiplier = 0;
-        physicalDamagePercent = 0;
-        physicalDefensePercent = 0;
-        magicalDamagePercent = 0;
-        magicalDefensePercent = 0;
         healthMaxPercent = 0;
         staminaMaxPercent = 0;
         manaMaxPercent = 0;
@@ -107,26 +74,7 @@ public class PassiveStats {
             case "health.maxPercent" -> healthMaxPercent += value;
             case "stamina.maxPercent" -> staminaMaxPercent += value;
             case "mana.maxPercent" -> manaMaxPercent += value;
-            // Combat flat
-            case "physical.damage" -> physicalDamage += value;
-            case "physical.accuracy" -> physicalAccuracy += value;
-            case "physical.defense" -> physicalDefense += value;
-            case "physical.evasion" -> physicalEvasion += value;
-            case "magical.damage" -> magicalDamage += value;
-            case "magical.accuracy" -> magicalAccuracy += value;
-            case "magical.defense" -> magicalDefense += value;
-            case "magical.evasion" -> magicalEvasion += value;
-            case "attackSpeed" -> attackSpeed += value;
-            case "critChance" -> critChance += value;
-            case "critMultiplier" -> critMultiplier += value;
-            // Combat percent
-            case "physical.damagePercent" -> physicalDamagePercent += value;
-            case "physical.defensePercent" -> physicalDefensePercent += value;
-            case "magical.damagePercent" -> magicalDamagePercent += value;
-            case "magical.defensePercent" -> magicalDefensePercent += value;
-            default -> {
-                if (stat.startsWith("resistance.")) resistances.merge(stat, value, Double::sum);
-            }
+            default -> stats.merge(stat, value, Double::sum);
         }
     }
 
@@ -140,18 +88,8 @@ public class PassiveStats {
         applyVitalBuff(data, "stamina", staminaMax, staminaMaxPercent, staminaRegen);
         applyVitalBuff(data, "mana", manaMax, manaMaxPercent, manaRegen);
 
-        // Combat stat buffs (flat)
-        applyCombatBuff(data, "physical.damage", physicalDamage, physicalDamagePercent);
-        applyCombatBuff(data, "physical.accuracy", physicalAccuracy, 0);
-        applyCombatBuff(data, "physical.defense", physicalDefense, physicalDefensePercent);
-        applyCombatBuff(data, "physical.evasion", physicalEvasion, 0);
-        applyCombatBuff(data, "magical.damage", magicalDamage, magicalDamagePercent);
-        applyCombatBuff(data, "magical.accuracy", magicalAccuracy, 0);
-        applyCombatBuff(data, "magical.defense", magicalDefense, magicalDefensePercent);
-        applyCombatBuff(data, "magical.evasion", magicalEvasion, 0);
-        applyCombatBuff(data, "attackSpeed", attackSpeed, 0);
-        applyCombatBuff(data, "critChance", critChance, 0);
-        applyCombatBuff(data, "critMultiplier", critMultiplier, 0);
+        // Combat stat buffs, flat and percent
+        stats.forEach(data::addToCombatStat);
     }
 
     private void applyVitalBuff(EntityCombatData data, String type, double flat, double percent, double regen) {
@@ -160,12 +98,5 @@ public class PassiveStats {
         vital.setBuffFlat(vital.getBuffFlat() + flat);
         vital.setBuffPercent(vital.getBuffPercent() + percent);
         vital.setEffectiveRegenRate(vital.getEffectiveRegenRate() + regen);
-    }
-
-    private void applyCombatBuff(EntityCombatData data, String type, double flat, double percent) {
-        CombatStat stat = data.getCombatStat(type);
-        if (stat == null) return;
-        stat.setBuffFlat(stat.getBuffFlat() + flat);
-        stat.setBuffPercent(stat.getBuffPercent() + percent);
     }
 }

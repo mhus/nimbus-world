@@ -4,7 +4,10 @@ import de.mhus.nimbus.world.shared.region.ItemIds;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import lombok.Data;
 import org.apache.commons.lang3.Strings;
 
@@ -20,7 +23,8 @@ public class EntityCombatData extends GameplayData {
 
     private static final String SOURCE_DOT = "dot:";
     private static final String STAT_RESISTANCE = "resistance.";
-    private static final String PROPERTY_RESISTANCE = "combat_resistance_";
+    private static final String PROPERTY_COMBAT = "combat_";
+    private static final String PROPERTY_RESISTANCE = PROPERTY_COMBAT + "resistance_";
 
     /** All vital values keyed by type (health, stamina, mana, etc.) */
     private Map<String, VitalValue> vitals = new LinkedHashMap<>();
@@ -55,6 +59,12 @@ public class EntityCombatData extends GameplayData {
      */
     public CombatStat getCombatStat(String type) {
         return combatStats.get(type);
+    }
+
+    /** Value of a combat stat with all buffs, 0 if there is none */
+    public double getEffective(String type) {
+        CombatStat stat = combatStats.get(type);
+        return stat == null ? 0 : stat.getEffective();
     }
 
     /**
@@ -110,13 +120,27 @@ public class EntityCombatData extends GameplayData {
         String statName = STAT_RESISTANCE + type;
         CombatStat nature = combatStats.get(statName);
         double resistance = nature == null ? 0 : nature.getBase();
-        if (passiveStats != null) resistance += passiveStats.getResistance(statName);
+        if (passiveStats != null) resistance += passiveStats.getStat(statName);
         for (ActiveEffect effect : activeEffects) {
             if (statName.equals(effect.getStat()) && !effect.isRemote()) {
                 resistance += effect.getValue() * effect.getStacks();
             }
         }
         return Math.clamp(resistance, 0, 1);
+    }
+
+    /** All resistances that the entity has, by the type of the damage over time, e.g. poison */
+    public Map<String, Double> getResistances() {
+        Stream<String> passive = passiveStats == null ? Stream.empty() : passiveStats.getStats().keySet().stream();
+        Map<String, Double> resistances = new TreeMap<>();
+        Stream.of(combatStats.keySet().stream(), passive, activeEffects.stream().map(ActiveEffect::getStat))
+                .flatMap(Function.identity())
+                .filter(stat -> Strings.CS.startsWith(stat, STAT_RESISTANCE))
+                .map(stat -> stat.substring(STAT_RESISTANCE.length()))
+                .distinct()
+                .forEach(type -> resistances.put(type, getResistance(type)));
+        resistances.values().removeIf(value -> value == 0);
+        return resistances;
     }
 
     /**
@@ -155,19 +179,23 @@ public class EntityCombatData extends GameplayData {
         vitals.put("stamina", VitalValue.of("stamina", 100, 2.0, "#44CC44", "Stamina", 1));
         vitals.put("mana", VitalValue.of("mana", 100, 1.0, "#AA44FF", "Mana", 2));
 
-        combatStats.put("physical.damage", CombatStat.of("physical.damage", 5));
-        combatStats.put("physical.accuracy", CombatStat.of("physical.accuracy", 0.7));
-        combatStats.put("physical.defense", CombatStat.of("physical.defense", 0));
-        combatStats.put("physical.evasion", CombatStat.of("physical.evasion", 0.1));
-        combatStats.put("magical.damage", CombatStat.of("magical.damage", 0));
-        combatStats.put("magical.accuracy", CombatStat.of("magical.accuracy", 0.7));
-        combatStats.put("magical.defense", CombatStat.of("magical.defense", 0));
-        combatStats.put("magical.evasion", CombatStat.of("magical.evasion", 0.05));
-        combatStats.put("attackSpeed", CombatStat.of("attackSpeed", 1.0));
-        combatStats.put("critChance", CombatStat.of("critChance", 0.05));
-        combatStats.put("critMultiplier", CombatStat.of("critMultiplier", 1.5));
+        for (DamageType type : DamageType.values()) {
+            initCombatStat(type.damageStat(), type == DamageType.PHYSICAL ? 5 : 0);
+            initCombatStat(type.defenseStat(), 0);
+        }
+        initCombatStat(DamageType.PHYSICAL.accuracyStat(), 0.7);
+        initCombatStat(DamageType.PHYSICAL.evasionStat(), 0.1);
+        initCombatStat(DamageType.MAGICAL.accuracyStat(), 0.7);
+        initCombatStat(DamageType.MAGICAL.evasionStat(), 0.05);
+        initCombatStat("attackSpeed", 1.0);
+        initCombatStat("critChance", 0.05);
+        initCombatStat("critMultiplier", 1.5);
 
         lastTickTimestamp = System.currentTimeMillis();
+    }
+
+    private void initCombatStat(String type, double base) {
+        combatStats.put(type, CombatStat.of(type, base));
     }
 
     /**
@@ -177,6 +205,7 @@ public class EntityCombatData extends GameplayData {
      *   <li>vital_health=100, vital_health_regen=0.5</li>
      *   <li>vital_mana=50, vital_stamina=80</li>
      *   <li>combat_physical_damage=10, combat_physical_accuracy=0.7</li>
+     *   <li>combat_heat_damage=4, combat_heat_defense=20 (any {@link DamageType})</li>
      *   <li>combat_attackSpeed=1.2, combat_critChance=0.05</li>
      *   <li>combat_resistance_poison=1 (any type of damage over time, 1 = immune)</li>
      *   <li>combat_range=c (c=close, f=far, cf=both)</li>
@@ -200,18 +229,11 @@ public class EntityCombatData extends GameplayData {
         overrideVital(data, server, "stamina", "#44CC44", "Stamina", 1);
         overrideVital(data, server, "mana", "#AA44FF", "Mana", 2);
 
-        // Override combat stats from properties (underscore format: combat_physical_damage)
-        overrideCombatStat(data, server, "physical.damage", "physical_damage");
-        overrideCombatStat(data, server, "physical.accuracy", "physical_accuracy");
-        overrideCombatStat(data, server, "physical.defense", "physical_defense");
-        overrideCombatStat(data, server, "physical.evasion", "physical_evasion");
-        overrideCombatStat(data, server, "magical.damage", "magical_damage");
-        overrideCombatStat(data, server, "magical.accuracy", "magical_accuracy");
-        overrideCombatStat(data, server, "magical.defense", "magical_defense");
-        overrideCombatStat(data, server, "magical.evasion", "magical_evasion");
-        overrideCombatStat(data, server, "attackSpeed", "attackSpeed");
-        overrideCombatStat(data, server, "critChance", "critChance");
-        overrideCombatStat(data, server, "critMultiplier", "critMultiplier");
+        // Every combat stat can be a property, with underscores instead of dots: combat_physical_damage
+        data.getCombatStats().replaceAll((type, stat) -> {
+            String value = server.get(PROPERTY_COMBAT + type.replace('.', '_'));
+            return value == null ? stat : CombatStat.of(type, parseDouble(value, 0));
+        });
         server.forEach((property, value) -> {
             if (property.startsWith(PROPERTY_RESISTANCE)) {
                 String stat = STAT_RESISTANCE + property.substring(PROPERTY_RESISTANCE.length());
@@ -293,20 +315,6 @@ public class EntityCombatData extends GameplayData {
                     vital.recalculate();
                 }
             }
-        }
-    }
-
-    /**
-     * @param statName  Runtime stat name (with dots, e.g. "physical.damage")
-     * @param propSuffix Property suffix in server map (with underscores, e.g. "physical_damage")
-     */
-    private static void overrideCombatStat(
-            EntityCombatData data, Map<String, String> server, String statName, String propSuffix) {
-        String key = "combat_" + propSuffix;
-        String val = server.get(key);
-        if (val != null) {
-            CombatStat stat = CombatStat.of(statName, parseDouble(val, 0));
-            data.getCombatStats().put(statName, stat);
         }
     }
 
