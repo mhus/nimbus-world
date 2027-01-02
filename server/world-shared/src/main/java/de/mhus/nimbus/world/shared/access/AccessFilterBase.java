@@ -33,6 +33,10 @@ public abstract class AccessFilterBase extends OncePerRequestFilter {
 
     // Request attributes for downstream use
     public static final String ATTR_USER_ID = "accessUserId";
+
+    /** User id of requests from the universe server, followed by the name of the sector. */
+    public static final String UNIVERSE_USER_PREFIX = "universe:";
+
     public static final String ATTR_WORLD_ID = "accessWorldId";
     public static final String ATTR_CHARACTER_ID = "accessCharacterId";
     public static final String ATTR_ROLE = "accessRole";

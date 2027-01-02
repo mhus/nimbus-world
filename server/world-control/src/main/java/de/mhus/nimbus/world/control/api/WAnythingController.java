@@ -1,5 +1,6 @@
 package de.mhus.nimbus.world.control.api;
 
+import de.mhus.nimbus.world.control.service.sync.ResourceSyncService;
 import de.mhus.nimbus.world.shared.access.AccessValidator;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.world.WAnything;
@@ -43,6 +44,13 @@ public class WAnythingController extends BaseEditorController {
     @PostConstruct
     public void init() {
         log.info("WAnythingController initialized");
+    }
+
+    /** The data of these entries reaches other worlds, the file system and stored passwords. */
+    private boolean isWriteAllowed(HttpServletRequest request, String worldId, String collection) {
+        return ResourceSyncService.COLLECTION_NAME.equals(collection)
+                ? accessValidator.isSectorAdmin(request)
+                : accessValidator.hasEditorAccess(request, worldId);
     }
 
     // DTOs
@@ -209,7 +217,7 @@ public class WAnythingController extends BaseEditorController {
                 request.name());
 
         if (Strings.isBlank(request.worldId())) return bad("worldId required");
-        if (!accessValidator.hasEditorAccess(httpRequest, request.worldId()))
+        if (!isWriteAllowed(httpRequest, request.worldId(), request.collection()))
             return ResponseEntity.status(403).body(Map.of("error", "Access denied"));
         if (Strings.isBlank(request.collection())) return bad("collection required");
         if (Strings.isBlank(request.name())) return bad("name required");
@@ -264,7 +272,8 @@ public class WAnythingController extends BaseEditorController {
         // Check access via entity's worldId
         Optional<WAnything> existing = anythingService.findById(id);
         if (existing.isPresent()
-                && !accessValidator.hasEditorAccess(httpRequest, existing.get().getWorldId()))
+                && !isWriteAllowed(
+                        httpRequest, existing.get().getWorldId(), existing.get().getCollection()))
             return ResponseEntity.status(403).body(Map.of("error", "Access denied"));
 
         if (request.title() == null
@@ -321,7 +330,7 @@ public class WAnythingController extends BaseEditorController {
         log.debug("DELETE anything: worldId={}, collection={}, name={}", worldId, collection, name);
 
         if (Strings.isBlank(worldId)) return bad("worldId required");
-        if (!accessValidator.hasEditorAccess(request, worldId))
+        if (!isWriteAllowed(request, worldId, collection))
             return ResponseEntity.status(403).body(Map.of("error", "Access denied"));
         if (Strings.isBlank(collection)) return bad("collection required");
         if (Strings.isBlank(name)) return bad("name required");

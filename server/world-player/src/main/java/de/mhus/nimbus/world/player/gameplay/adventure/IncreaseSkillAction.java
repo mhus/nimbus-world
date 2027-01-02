@@ -116,8 +116,9 @@ public class IncreaseSkillAction implements GameplayAction {
         int actualIncrease = Math.min(amount, skillDef.getMax() - currentLevel);
 
         // Consume item before applying
-        if (consumeItemId != null) {
-            adventure.getGameplayService().reduceItem(session, consumeItemId, 1);
+        if (consumeItemId != null && !adventure.getGameplayService().reduceItem(session, consumeItemId, 1)) {
+            log.debug("Player {} has no item {} to consume", session.getEntityId(), consumeItemId);
+            return false;
         }
 
         adventure.getCharacterService().incrementSkillAtomic(docId, skillName, actualIncrease);

@@ -365,6 +365,21 @@ public class AdventureGameplay extends BasicGameplay {
 
     // --- Item interaction ---
 
+    private boolean ownsItem(PlayerSession session, String itemId) {
+        return session.getGameplayData() instanceof AdventureData data && inventoryHandler.hasItem(data, itemId);
+    }
+
+    /** An item is used from a shortcut or the backpack. Both can name one that the player does not have. */
+    @Override
+    public void onItemInteraction(PlayerSession session, String itemId, JsonNode params) {
+        String usedItemId = "backpack".equals(itemId) ? resolveShortcutItemId(session, itemId, params) : itemId;
+        if (usedItemId == null || !FIST_ITEM_ID.equals(usedItemId) && !ownsItem(session, usedItemId)) {
+            log.warn("Player {} uses an item without having it: {}", session.getEntityId(), itemId);
+            return;
+        }
+        super.onItemInteraction(session, usedItemId, params);
+    }
+
     @Override
     public void onItemInteraction(
             PlayerSession session,
@@ -441,7 +456,9 @@ public class AdventureGameplay extends BasicGameplay {
 
     public String resolveShortcutItemId(PlayerSession session, String shortcutKey, JsonNode params) {
         if ("backpack".equals(shortcutKey) && params != null && params.has("itemId")) {
-            return params.get("itemId").asText();
+            // The client names the item, so it has to be one of the player's
+            String itemId = params.get("itemId").asText();
+            return ownsItem(session, itemId) ? itemId : null;
         }
         return inventoryHandler.resolveShortcutItemId(session, shortcutKey);
     }

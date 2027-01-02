@@ -53,7 +53,7 @@ public class ControlAccessFilter extends AccessFilterBase {
      * - Colon ':' is mandatory after prefix
      * - After colon, any path is allowed (with or without leading slash)
      */
-    private static final Pattern PUBLIC_ASSET_PATTERN = Pattern.compile("^/control/worlds/[^/]+/assets/(p|rp):.*$");
+    private static final Pattern PUBLIC_ASSET_PATTERN = Pattern.compile("^/control/worlds/[^/;]+/assets/(p|rp):.*$");
 
     public ControlAccessFilter(
             JwtService jwtService,
@@ -141,7 +141,7 @@ public class ControlAccessFilter extends AccessFilterBase {
             log.info("Universe bearer token validated for sector '{}'", sectorName);
             request.setAttribute(AccessFilterBase.ATTR_IS_AUTHENTICATED, true);
             request.setAttribute(AccessFilterBase.ATTR_IS_AGENT, true);
-            request.setAttribute(AccessFilterBase.ATTR_USER_ID, "universe:" + sectorName);
+            request.setAttribute(AccessFilterBase.ATTR_USER_ID, AccessFilterBase.UNIVERSE_USER_PREFIX + sectorName);
             return true;
         }
         return false;
@@ -243,6 +243,6 @@ public class ControlAccessFilter extends AccessFilterBase {
         return requestUri.startsWith("/control/player/")
                 || requestUri.startsWith("/control/aaa/")
                 || requestUri.startsWith("/control/public/")
-                || isPublicAssetPath(requestUri);
+                || isPublicAssetPath(requestUri); // only readable, see AccessControlAspect
     }
 }

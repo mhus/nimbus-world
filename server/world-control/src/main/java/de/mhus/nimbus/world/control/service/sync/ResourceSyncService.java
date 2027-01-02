@@ -23,6 +23,9 @@ import tools.jackson.dataformat.yaml.YAMLMapper;
 @Slf4j
 public class ResourceSyncService {
 
+    /** Collection of the definitions in the generic storage. */
+    public static final String COLLECTION_NAME = "externalResource";
+
     private static final List<String> ALL_TYPES = Arrays.asList(
             "asset",
             "backdrop",

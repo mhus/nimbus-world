@@ -2,6 +2,8 @@ package de.mhus.nimbus.world.shared.access;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.lang.reflect.Method;
+import java.util.Set;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -24,6 +26,7 @@ import org.springframework.web.server.ResponseStatusException;
  * - @RequireSession: Requires session authentication
  * - @RequireWorldIsNotInstance: Requires world to not be an instance
  * - @RequireRegionMaintainer: Requires the user to be a region maintainer
+ * - @RequireUniverse: Requires the universe server as caller
  *
  * If access is denied, returns HTTP 403 Forbidden.
  */
@@ -32,6 +35,11 @@ import org.springframework.web.server.ResponseStatusException;
 @RequiredArgsConstructor
 @Slf4j
 public class AccessControlAspect {
+
+    /** Public assets, the same path as in the access filter of world-control. */
+    private static final Pattern PUBLIC_ASSET_PATTERN = Pattern.compile("^/control/worlds/[^/;]+/assets/(p|rp):.*$");
+
+    private static final Set<String> READ_ONLY_METHODS = Set.of("GET", "HEAD", "OPTIONS");
 
     private final AccessValidator accessUtil;
 
@@ -59,8 +67,7 @@ public class AccessControlAspect {
         HttpServletRequest request = attributes.getRequest();
 
         // Skip access control for universe-to-sector requests (authenticated via ControlAccessFilter)
-        Object userId = request.getAttribute(AccessFilterBase.ATTR_USER_ID);
-        if (userId instanceof String uid && uid.startsWith("universe:")) {
+        if (accessUtil.isUniverse(request)) {
             return joinPoint.proceed();
         }
 
@@ -72,9 +79,11 @@ public class AccessControlAspect {
             return joinPoint.proceed();
         }
 
-        // Skip access control for public asset paths (p: and rp: prefixes)
+        // Everybody may read public assets (p: and rp: prefixes), changing them needs the usual role
         String requestUri = request.getRequestURI();
-        if (requestUri != null && requestUri.matches(".*/assets/(p|rp):.*")) {
+        if (requestUri != null
+                && READ_ONLY_METHODS.contains(request.getMethod())
+                && PUBLIC_ASSET_PATTERN.matcher(requestUri).matches()) {
             return joinPoint.proceed();
         }
 
@@ -145,6 +154,12 @@ public class AccessControlAspect {
             }
         }
 
+        if (clazz.isAnnotationPresent(RequireUniverse.class)) {
+            if (!accessUtil.isUniverse(request)) {
+                return "Only for the universe server";
+            }
+        }
+
         return null; // Access granted
     }
 
@@ -187,6 +202,12 @@ public class AccessControlAspect {
         if (method.isAnnotationPresent(RequireRegionMaintainer.class)) {
             if (!accessUtil.isRegionMaintainer(request)) {
                 return "Region maintainer access required";
+            }
+        }
+
+        if (method.isAnnotationPresent(RequireUniverse.class)) {
+            if (!accessUtil.isUniverse(request)) {
+                return "Only for the universe server";
             }
         }
 

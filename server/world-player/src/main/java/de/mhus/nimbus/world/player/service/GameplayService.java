@@ -446,8 +446,16 @@ public class GameplayService implements SessionAuthenticatedConsumer {
      */
     public boolean takeItem(PlayerSession session, String itemId) {
         if (session.getWorldId() == null) return false;
-        if (!ItemIds.isInstance(itemId) && isImmortal(session, itemId)) return true;
+        if (!ItemIds.isInstance(itemId) && isImmortal(session, itemId)) return hasInBackpack(session, itemId);
         return takeFromBackpack(session, itemId, 1);
+    }
+
+    private boolean hasInBackpack(PlayerSession session, String itemId) {
+        var character = session.getPlayer() != null ? session.getPlayer().character() : null;
+        var backpack = character != null ? character.getBackpack() : null;
+        return backpack != null
+                && backpack.getItemIds() != null
+                && backpack.getItemIds().getOrDefault(itemId, 0) > 0;
     }
 
     private boolean isImmortal(PlayerSession session, String itemId) {

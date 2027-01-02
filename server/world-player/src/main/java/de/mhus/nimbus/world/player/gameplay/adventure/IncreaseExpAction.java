@@ -94,8 +94,9 @@ public class IncreaseExpAction implements GameplayAction {
         if (exp <= 0) return false;
 
         // Consume item if triggered via item action
-        if (consumeItemId != null) {
-            adventure.getGameplayService().reduceItem(session, consumeItemId, 1);
+        if (consumeItemId != null && !adventure.getGameplayService().reduceItem(session, consumeItemId, 1)) {
+            log.debug("Player {} has no item {} to consume", session.getEntityId(), consumeItemId);
+            return false;
         }
 
         adventure.getCharacterService().addSkillExperience(docId, exp);

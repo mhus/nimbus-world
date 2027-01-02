@@ -29,7 +29,7 @@ import tools.jackson.databind.ObjectMapper;
 @Tag(name = "External Resources", description = "Manage import/export resource definitions")
 public class ExternalResourceController extends BaseEditorController {
 
-    private static final String COLLECTION_NAME = "externalResource";
+    private static final String COLLECTION_NAME = ResourceSyncService.COLLECTION_NAME;
 
     private final WAnythingService anythingService;
     private final ResourceSyncService syncService;
@@ -41,6 +41,12 @@ public class ExternalResourceController extends BaseEditorController {
         if (!accessValidator.hasEditorAccess(request, worldId))
             return ResponseEntity.status(403).body(Map.of("error", "Access denied"));
         return null;
+    }
+
+    /** The definition can belong to another world than the one it is stored in, e.g. a shared collection. */
+    private ResponseEntity<?> checkTargetAccess(WAnything entity, HttpServletRequest request) {
+        ExternalResourceDTO dto = objectMapper.convertValue(entity.getData(), ExternalResourceDTO.class);
+        return Strings.isBlank(dto.getWorldId()) ? null : checkWorldAccess(dto.getWorldId(), request);
     }
 
     // ==================== DTOs ====================
@@ -194,6 +200,8 @@ public class ExternalResourceController extends BaseEditorController {
         if (entity.isEmpty()) {
             return notFound("Resource not found: " + name);
         }
+        var targetCheck = checkTargetAccess(entity.get(), httpRequest);
+        if (targetCheck != null) return targetCheck;
 
         WAnything existing = entity.get();
 
@@ -233,6 +241,8 @@ public class ExternalResourceController extends BaseEditorController {
         if (entity.isEmpty()) {
             return notFound("Resource not found: " + name);
         }
+        var targetCheck = checkTargetAccess(entity.get(), request);
+        if (targetCheck != null) return targetCheck;
 
         anythingService.deleteByWorldIdAndCollectionAndName(worldId, COLLECTION_NAME, name);
         return ResponseEntity.noContent().build();
@@ -259,6 +269,8 @@ public class ExternalResourceController extends BaseEditorController {
         if (entity.isEmpty()) {
             return notFound("Resource not found: " + name);
         }
+        var targetCheck = checkTargetAccess(entity.get(), request);
+        if (targetCheck != null) return targetCheck;
 
         ExternalResourceDTO dto = objectMapper.convertValue(entity.get().getData(), ExternalResourceDTO.class);
 
@@ -313,6 +325,8 @@ public class ExternalResourceController extends BaseEditorController {
         if (entity.isEmpty()) {
             return notFound("Resource not found: " + name);
         }
+        var targetCheck = checkTargetAccess(entity.get(), request);
+        if (targetCheck != null) return targetCheck;
 
         ExternalResourceDTO dto = objectMapper.convertValue(entity.get().getData(), ExternalResourceDTO.class);
 

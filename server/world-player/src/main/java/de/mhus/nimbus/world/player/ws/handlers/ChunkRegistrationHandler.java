@@ -48,6 +48,13 @@ public class ChunkRegistrationHandler implements MessageHandler {
 
     @Override
     public void handle(PlayerSession session, NetworkMessage message) throws Exception {
+        if (!session.isAuthenticated()) {
+            log.warn(
+                    "Chunk registration from unauthenticated session: {}",
+                    session.getWebSocketSession().getId());
+            return;
+        }
+
         JsonNode data = message.getD();
 
         List<ChunkCoord> requestedChunks = new ArrayList<>();
@@ -59,12 +66,12 @@ public class ChunkRegistrationHandler implements MessageHandler {
 
             int centerX = registerData.getCx();
             int centerZ = registerData.getCz();
-            int lowDensityRange = registerData.getLr();
+            int lowDensityRange = Math.clamp(registerData.getLr(), 0, ChunkRequestLimit.MAX_RANGE);
 
             // Create rectangle of chunks from center ± loadRange
-            for (int x = centerX - lowDensityRange; x <= centerX + lowDensityRange; x++) {
-                for (int z = centerZ - lowDensityRange; z <= centerZ + lowDensityRange; z++) {
-                    requestedChunks.add(new ChunkCoord(x, z));
+            for (int dx = -lowDensityRange; dx <= lowDensityRange; dx++) {
+                for (int dz = -lowDensityRange; dz <= lowDensityRange; dz++) {
+                    requestedChunks.add(new ChunkCoord(centerX + dx, centerZ + dz));
                 }
             }
 

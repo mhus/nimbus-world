@@ -37,10 +37,11 @@ public class AccessValidator {
 
     /**
      * Patterns to extract worldId from URL path.
-     * WORLD_PATH_PATTERN: matches /worlds/{worldId} or /world/{worldId} anywhere in the path.
+     * WORLD_PATH_PATTERN: matches the first /worlds/{worldId} or /world/{worldId} in the path. What follows can be
+     * chosen freely, e.g. the path of an asset, and must not decide about the world.
      * EDITOR_PATH_PATTERN: matches /control/editor/{worldId}/... for EditorController.
      */
-    private static final Pattern WORLD_PATH_PATTERN = Pattern.compile(".*/worlds?/([^/]+)(?:/.*)?$");
+    private static final Pattern WORLD_PATH_PATTERN = Pattern.compile(".*?/worlds?/([^/]+)(?:/.*)?$");
 
     private static final Pattern EDITOR_PATH_PATTERN = Pattern.compile("^/control/editor/([^/]+)(?:/.*)?$");
 
@@ -76,6 +77,14 @@ public class AccessValidator {
     public boolean isAgent(HttpServletRequest request) {
         Boolean agent = (Boolean) request.getAttribute(AccessFilterBase.ATTR_IS_AGENT);
         return agent != null && agent;
+    }
+
+    /**
+     * Checks if the request comes from the universe server, set by the access filter of world-control.
+     */
+    public boolean isUniverse(HttpServletRequest request) {
+        return request.getAttribute(AccessFilterBase.ATTR_USER_ID) instanceof String userId
+                && userId.startsWith(AccessFilterBase.UNIVERSE_USER_PREFIX);
     }
 
     /**
@@ -371,9 +380,12 @@ public class AccessValidator {
     // ===== Sector Admin Check =====
 
     /**
-     * Checks if the current user is a sector admin.
+     * Checks if the current user is a sector admin. The dev-login key counts as one.
      */
     public boolean isSectorAdmin(HttpServletRequest request) {
+        if (Boolean.TRUE.equals(request.getAttribute(AccessFilterBase.ATTR_DEV_FULL_ACCESS))) {
+            return true;
+        }
         return hasSectorRole(request, SectorRoles.ADMIN);
     }
 

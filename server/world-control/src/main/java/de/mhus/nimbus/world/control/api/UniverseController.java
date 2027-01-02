@@ -7,6 +7,7 @@ import de.mhus.nimbus.shared.user.SectorRoles;
 import de.mhus.nimbus.world.control.service.UniverseClientService;
 import de.mhus.nimbus.world.shared.access.AccessService;
 import de.mhus.nimbus.world.shared.access.RequireSectorRole;
+import de.mhus.nimbus.world.shared.access.RequireUniverse;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.region.RegionCharacterSettings;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
@@ -159,6 +160,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Returns enabled main worlds (no zones) for universe sync. Authenticated via Universe Bearer token.")
     @GetMapping("/worlds")
+    @RequireUniverse
     public ResponseEntity<List<WorldInfo>> listMainWorlds() {
         List<WorldInfo> mainWorlds = worldService.findAll().stream()
                 .filter(w -> {
@@ -199,6 +201,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Creates a sector user if not exists, or updates language if exists. Authenticated via Universe Bearer token.")
     @PostMapping("/user")
+    @RequireUniverse
     public ResponseEntity<?> createUser(@RequestBody CreateUserRequest req) {
         if (req.username() == null
                 || req.username().isBlank()
@@ -259,6 +262,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Checks user existence, available actors, and lists characters. Authenticated via Universe Bearer token.")
     @PostMapping("/prepareLogin")
+    @RequireUniverse
     public ResponseEntity<?> prepareLogin(@RequestBody PrepareLoginRequest req) {
         if (req.userId() == null
                 || req.userId().isBlank()
@@ -313,6 +317,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Returns available character templates and whether the user can create more characters. Authenticated via Universe Bearer token.")
     @PostMapping("/prepareNewCharacter")
+    @RequireUniverse
     public ResponseEntity<?> prepareNewCharacter(@RequestBody PrepareNewCharacterRequest req) {
         if (req.userId() == null
                 || req.userId().isBlank()
@@ -368,6 +373,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Creates a new character for the user in the region. Authenticated via Universe Bearer token.")
     @PostMapping("/createCharacter")
+    @RequireUniverse
     public ResponseEntity<?> createCharacter(@RequestBody CreateCharacterRequest req) {
         if (req.userId() == null
                 || req.userId().isBlank()
@@ -483,6 +489,7 @@ public class UniverseController extends BaseEditorController {
             summary = "Agent login from universe",
             description = "Creates an agent login for a universe user. Authenticated via Universe Bearer token.")
     @PostMapping("/agentLogin")
+    @RequireUniverse
     public ResponseEntity<?> agentLogin(@RequestBody AgentLoginRequest req) {
         if (req.userId() == null
                 || req.userId().isBlank()
@@ -515,6 +522,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Returns instances accessible by the player. For EDITOR actor, returns synthetic epoch instances. Authenticated via Universe Bearer token.")
     @PostMapping("/instances")
+    @RequireUniverse
     public ResponseEntity<?> listInstances(@RequestBody InstancesRequest req) {
         if (req.worldId() == null || req.worldId().isBlank()) {
             return bad("worldId is required");
@@ -572,6 +580,7 @@ public class UniverseController extends BaseEditorController {
             summary = "Session login from universe",
             description = "Creates a session login for a universe user. Authenticated via Universe Bearer token.")
     @PostMapping("/sessionLogin")
+    @RequireUniverse
     public ResponseEntity<?> sessionLogin(@RequestBody SessionLoginRequest req) {
         if (req.userId() == null || req.worldId() == null || req.characterId() == null || req.actor() == null) {
             return bad("userId, worldId, characterId and actor are required");
@@ -668,6 +677,7 @@ public class UniverseController extends BaseEditorController {
             description =
                     "Returns last position availability and visited hex grids. Authenticated via Universe Bearer token.")
     @PostMapping("/entryPoints")
+    @RequireUniverse
     public ResponseEntity<?> getEntryPoints(@RequestBody EntryPointsRequest req) {
         if (req.worldId() == null || req.userId() == null || req.characterId() == null) {
             return bad("worldId, userId and characterId are required");

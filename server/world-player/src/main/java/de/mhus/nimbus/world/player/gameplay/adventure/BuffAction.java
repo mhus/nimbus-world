@@ -38,6 +38,10 @@ import tools.jackson.databind.JsonNode;
 @Slf4j
 public class BuffAction implements GameplayAction {
 
+    private static final List<String> INSTANT_EFFECTS = List.of("thirst", "hunger", "health", "mana", "stamina");
+    private static final List<String> TIMED_EFFECTS =
+            List.of("health_regen", "mana_regen", "stamina_regen", "max_health", "max_mana", "max_stamina");
+
     private static final String DEFAULT_SOUND = "n:audio/actions/eat.ogg";
 
     private final AdventureGameplay adventure;
@@ -84,11 +88,11 @@ public class BuffAction implements GameplayAction {
         // Resolve item texture for flashImage and effect fallback
         String itemTexture = item.getPublicData() != null ? item.getPublicData().getTexture() : null;
 
-        boolean applied = applyBuff(session, serverParams, itemTexture);
-        if (applied) {
-            adventure.getGameplayService().reduceItem(session, item.getName(), 1);
+        // Consumed first, without the item there is no effect
+        if (!hasEffect(serverParams) || !adventure.getGameplayService().reduceItem(session, item.getName(), 1)) {
+            return false;
         }
-        return applied;
+        return applyBuff(session, serverParams, itemTexture);
     }
 
     @Override
@@ -100,6 +104,12 @@ public class BuffAction implements GameplayAction {
             Long timestamp,
             JsonNode params) {
         return false;
+    }
+
+    private static boolean hasEffect(Map<String, String> params) {
+        return INSTANT_EFFECTS.stream().anyMatch(key -> parseDouble(params.get(key), 0) > 0)
+                || parseDouble(params.get("duration"), 0) > 0
+                        && TIMED_EFFECTS.stream().anyMatch(key -> parseDouble(params.get(key), 0) > 0);
     }
 
     private boolean applyBuff(PlayerSession session, Map<String, String> params, String itemTexture) {

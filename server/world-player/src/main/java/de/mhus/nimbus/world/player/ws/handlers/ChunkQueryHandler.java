@@ -34,6 +34,13 @@ public class ChunkQueryHandler implements MessageHandler {
 
     @Override
     public void handle(PlayerSession session, NetworkMessage message) throws Exception {
+        if (!session.isAuthenticated()) {
+            log.warn(
+                    "Chunk query from unauthenticated session: {}",
+                    session.getWebSocketSession().getId());
+            return;
+        }
+
         JsonNode data = message.getD();
 
         if (!data.has("c") || !data.get("c").isArray()) {
@@ -43,6 +50,13 @@ public class ChunkQueryHandler implements MessageHandler {
 
         // Extract requested chunks
         JsonNode chunksArray = data.get("c");
+        if (chunksArray.size() > ChunkRequestLimit.MAX_CHUNKS) {
+            log.warn(
+                    "Chunk query for {} chunks refused: session={}",
+                    chunksArray.size(),
+                    session.getWebSocketSession().getId());
+            return;
+        }
         ArrayNode responseChunks = objectMapper.createArrayNode();
 
         for (JsonNode chunkNode : chunksArray) {

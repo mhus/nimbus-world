@@ -35,7 +35,7 @@ import tools.jackson.databind.ObjectMapper;
 @Slf4j
 public class ExternalResourceSyncJobExecutor implements JobExecutor {
 
-    private static final String COLLECTION_NAME = "externalResource";
+    private static final String COLLECTION_NAME = ResourceSyncService.COLLECTION_NAME;
 
     private final WAnythingService anythingService;
     private final ResourceSyncService syncService;

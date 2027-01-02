@@ -1,12 +1,14 @@
 package de.mhus.nimbus.world.control.api;
 
 import de.mhus.nimbus.shared.user.WorldRoles;
+import de.mhus.nimbus.world.control.security.JobAccessService;
 import de.mhus.nimbus.world.shared.access.RequireWorldRole;
 import de.mhus.nimbus.world.shared.job.JobSettings;
 import de.mhus.nimbus.world.shared.job.JobStatus;
 import de.mhus.nimbus.world.shared.job.WJob;
 import de.mhus.nimbus.world.shared.job.WJobService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
+import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
@@ -30,6 +32,12 @@ public class JobController extends BaseEditorController {
 
     private final WJobService jobService;
     private final JobSettings jobSettings;
+    private final JobAccessService jobAccessService;
+
+    private static ResponseEntity<?> denied() {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("error", "No access to all worlds this job works on"));
+    }
 
     // DTOs
 
@@ -46,6 +54,11 @@ public class JobController extends BaseEditorController {
             Integer maxRetries,
             de.mhus.nimbus.world.shared.job.NextJob onSuccess,
             de.mhus.nimbus.world.shared.job.NextJob onError) {}
+
+    /**
+     * Request DTO for changing jobs, null keeps a value.
+     */
+    public record JobUpdateRequest(Map<String, String> parameters, Integer priority) {}
 
     /**
      * Response DTO for job data.
@@ -200,13 +213,20 @@ public class JobController extends BaseEditorController {
      * POST /control/worlds/{worldId}/jobs
      */
     @PostMapping
-    public ResponseEntity<?> create(@PathVariable String worldId, @RequestBody JobRequest request) {
+    public ResponseEntity<?> create(
+            @PathVariable String worldId, @RequestBody JobRequest request, HttpServletRequest httpRequest) {
 
         var error = validateId(worldId, "worldId");
         if (error != null) return error;
 
         if (Strings.isBlank(request.executor())) {
             return bad("executor is required");
+        }
+
+        if (!jobAccessService.mayRun(httpRequest, worldId, request.executor(), request.parameters())
+                || !jobAccessService.mayRun(httpRequest, worldId, request.onSuccess())
+                || !jobAccessService.mayRun(httpRequest, worldId, request.onError())) {
+            return denied();
         }
 
         try {
@@ -249,7 +269,10 @@ public class JobController extends BaseEditorController {
      */
     @PatchMapping("/{jobId}")
     public ResponseEntity<?> patch(
-            @PathVariable String worldId, @PathVariable String jobId, @RequestBody Map<String, Object> updates) {
+            @PathVariable String worldId,
+            @PathVariable String jobId,
+            @RequestBody JobUpdateRequest updates,
+            HttpServletRequest httpRequest) {
 
         var error = validateId(worldId, "worldId");
         if (error != null) return error;
@@ -258,27 +281,28 @@ public class JobController extends BaseEditorController {
         if (error2 != null) return error2;
 
         try {
+            var existing = jobService.getJob(jobId).filter(job -> worldId.equals(job.getWorldId()));
+            if (existing.isEmpty()) {
+                return notFound("Job not found: " + jobId);
+            }
+            if (updates.parameters() != null
+                    && !jobAccessService.mayRun(
+                            httpRequest, worldId, existing.get().getExecutor(), updates.parameters())) {
+                return denied();
+            }
+
             var updated = jobService.updateJob(jobId, job -> {
-                if (!worldId.equals(job.getWorldId())) {
-                    throw new IllegalArgumentException("Job does not belong to this world");
+                if (updates.parameters() != null) {
+                    job.setParameters(updates.parameters());
                 }
-
-                if (updates.containsKey("parameters")) {
-                    @SuppressWarnings("unchecked")
-                    Map<String, String> params = (Map<String, String>) updates.get("parameters");
-                    job.setParameters(params);
-                }
-
-                if (updates.containsKey("priority")) {
-                    job.setPriority((Integer) updates.get("priority"));
+                if (updates.priority() != null) {
+                    job.setPriority(updates.priority());
                 }
             });
 
             return updated.<ResponseEntity<?>>map(j -> ResponseEntity.ok(toResponse(j)))
                     .orElseGet(() -> notFound("Job not found: " + jobId));
 
-        } catch (ClassCastException e) {
-            return bad("Invalid data type in update: " + e.getMessage());
         } catch (IllegalArgumentException e) {
             return bad(e.getMessage());
         } catch (Exception e) {
@@ -357,7 +381,8 @@ public class JobController extends BaseEditorController {
      * POST /control/worlds/{worldId}/jobs/{jobId}/retry
      */
     @PostMapping("/{jobId}/retry")
-    public ResponseEntity<?> retry(@PathVariable String worldId, @PathVariable String jobId) {
+    public ResponseEntity<?> retry(
+            @PathVariable String worldId, @PathVariable String jobId, HttpServletRequest httpRequest) {
 
         var error = validateId(worldId, "worldId");
         if (error != null) return error;
@@ -367,10 +392,14 @@ public class JobController extends BaseEditorController {
 
         return jobService
                 .getJob(jobId)
-                .map(job -> {
+                .<ResponseEntity<?>>map(job -> {
                     if (!worldId.equals(job.getWorldId())) {
                         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                                 .body(Map.of("error", "Job not found in this world"));
+                    }
+
+                    if (!jobAccessService.mayRun(httpRequest, worldId, job.getExecutor(), job.getParameters())) {
+                        return denied();
                     }
 
                     if (!JobStatus.FAILED.name().equals(job.getStatus())) {
