@@ -79,6 +79,24 @@ class CombatHandlerTest {
     }
 
     @Test
+    void theDeadAreNotAttacked() {
+        data.setDeathTimestamp(1);
+
+        combat.handleIncomingAttack(
+                session,
+                data,
+                VitalDeltaBroadcastMessage.builder()
+                        .sourceEntityId("giant")
+                        .targetEntityId("@u:c")
+                        .physicalAccuracy(1)
+                        .damages(Map.of(DamageType.PHYSICAL, 10.0))
+                        .build());
+
+        assertThat(data.getAdrenaline()).isZero();
+        verify(gameplay, never()).getVitalsHandler();
+    }
+
+    @Test
     void anAttackWearsTheWeaponOnce() {
         combat.wearWeapon(session, data, SWORD, "attack1");
         combat.wearWeapon(session, data, SWORD, "attack1");

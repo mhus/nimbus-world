@@ -90,6 +90,9 @@ public class CombatHandler {
                 msg.getDamages(),
                 msg.getPhysicalAccuracy(),
                 msg.getMagicalAccuracy());
+        // Nobody fights with the dead
+        if (data.getDeathTimestamp() > 0) return;
+
         // Check gameMode on defender side
         if (!isAttackAllowed(session, msg.getSourceEntityId())) {
             log.debug(
