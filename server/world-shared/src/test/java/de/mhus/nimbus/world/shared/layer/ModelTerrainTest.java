@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -134,10 +135,9 @@ class ModelTerrainTest {
         lenient()
                 .doAnswer(call -> models.values().stream()
                         .filter(model -> LAYER.equals(model.getLayerDataId()))
-                        .map(WLayerModel::getId)
                         .toList())
                 .when(service)
-                .getModelIds(LAYER);
+                .listModelSummaries(LAYER);
         lenient().doAnswer(call -> List.copyOf(terrain.keySet())).when(service).findTerrainChunkKeys(WORLD, LAYER);
         lenient()
                 .doAnswer(call -> terrain.remove(call.<String>getArgument(2)) != null)
@@ -245,6 +245,22 @@ class ModelTerrainTest {
 
         assertThatThrownBy(() -> service.manualAdjustCenter("mill", 1, 0, 0))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void modelsInOtherChunksAreNotLoaded() {
+        prefab("house", block(0, 0, 0, "wall"));
+        placed("mill", "house", 5, 5);
+        placed("barn", "house", 7, 5);
+        placed("castle", "house", 40, 5);
+        service.recreateModelBasedLayer(WORLD, LAYER, false);
+        clearInvocations(modelRepository);
+
+        service.transferModelToTerrain("mill", false);
+
+        verify(modelRepository, never()).findById("castle");
+        assertThat(terrain).containsOnlyKeys("0:0", "2:0");
+        assertThat(terrain.get("0:0")).containsOnly(Map.entry("5,0,5", "wall"), Map.entry("7,0,5", "wall"));
     }
 
     @Test

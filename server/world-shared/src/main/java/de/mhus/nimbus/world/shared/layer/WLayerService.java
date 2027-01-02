@@ -995,7 +995,8 @@ public class WLayerService implements StorageProvider {
 
     /**
      * Write the blocks of all models of a layer into its terrain chunks. Chunks
-     * without any block are deleted. Models are loaded one by one.
+     * without any block are deleted. Models are loaded one by one, and only if they
+     * may have blocks in these chunks.
      *
      * @param chunkKeys chunks to write or null for all chunks covered by the models
      * @return keys of the chunks that contain blocks
@@ -1007,8 +1008,11 @@ public class WLayerService implements StorageProvider {
         Map<String, Map<String, LayerBlock>> chunks = new HashMap<>();
         boolean complete = chunkKeys == null || chunkKeys.containsAll(findTerrainChunkKeys(worldId, layerDataId));
 
-        for (String modelId : getModelIds(layerDataId)) {
-            WLayerModel model = modelRepository.findById(modelId).orElse(null);
+        for (WLayerModel summary : listModelSummaries(layerDataId)) {
+            if (chunkKeys != null && isOutside(summary, chunkKeys)) {
+                continue;
+            }
+            WLayerModel model = modelRepository.findById(summary.getId()).orElse(null);
             if (model == null) {
                 continue;
             }
@@ -1037,6 +1041,12 @@ public class WLayerService implements StorageProvider {
                     .forEach(chunkKey -> deleteTerrainChunkSilent(worldId, layerDataId, chunkKey));
         }
         return chunks.keySet();
+    }
+
+    /** A model that is not in the terrain yet, or stored before its chunks were tracked, can be anywhere. */
+    private static boolean isOutside(WLayerModel model, Set<String> chunkKeys) {
+        List<String> modelChunks = model.getTerrainChunks();
+        return modelChunks != null && !modelChunks.isEmpty() && Collections.disjoint(modelChunks, chunkKeys);
     }
 
     /**
