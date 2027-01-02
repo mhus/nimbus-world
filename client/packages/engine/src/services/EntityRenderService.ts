@@ -16,6 +16,7 @@ import type { EntityService } from './EntityService';
 import type { ModelService } from './ModelService';
 import { RENDERING_GROUPS } from '../config/renderingGroups';
 import { EntityLabelRenderer } from '../rendering/EntityLabelRenderer';
+import { SpeechBubbleRenderer } from '../rendering/SpeechBubbleRenderer';
 import { ModelModifierService } from './ModelModifierService';
 
 const logger = getLogger('EntityRenderService');
@@ -74,6 +75,8 @@ export class EntityRenderService {
   // Entity label renderer
   private entityLabelRenderer: EntityLabelRenderer;
 
+  private speechBubbleRenderer: SpeechBubbleRenderer;
+
   // Debug: Show pathway lines
   private _showPathways: boolean = false;
 
@@ -91,6 +94,7 @@ export class EntityRenderService {
 
     // Initialize label renderer
     this.entityLabelRenderer = new EntityLabelRenderer(scene);
+    this.speechBubbleRenderer = new SpeechBubbleRenderer(scene);
 
     logger.debug('EntityRenderService initialized');
 
@@ -145,6 +149,11 @@ export class EntityRenderService {
 
       // Remove label
       this.entityLabelRenderer.removeLabel(entityId);
+      this.speechBubbleRenderer.remove(entityId);
+    });
+
+    this.entityService.on('say', (data: { clientEntity: ClientEntity; text: string; seconds: number }) => {
+      this.speechBubbleRenderer.show(data.clientEntity, data.text, data.seconds);
     });
 
     logger.debug('Event listeners registered');
@@ -718,6 +727,7 @@ export class EntityRenderService {
   dispose(): void {
     // Dispose label renderer
     this.entityLabelRenderer.dispose();
+    this.speechBubbleRenderer.dispose();
 
     // Remove all entities
     for (const entityId of Array.from(this.renderedEntities.keys())) {

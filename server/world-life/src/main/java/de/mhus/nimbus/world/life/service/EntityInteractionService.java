@@ -78,7 +78,8 @@ public class EntityInteractionService {
         boolean wasFirst = state.dialogStart(playerId);
         log.info("World {}: Entity {} dialog_start by player {} (first={})", worldId, entityId, playerId, wasFirst);
 
-        if (wasFirst) {
+        // A scene goes on, the entity stays with the player after it
+        if (wasFirst && state.getScene() == null) {
             // Immediately stop the entity by publishing an idle pathway
             simulatorService.forceIdlePathway(worldId, entityId, state);
         }

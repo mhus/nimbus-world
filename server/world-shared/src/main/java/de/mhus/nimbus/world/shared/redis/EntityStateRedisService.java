@@ -212,64 +212,50 @@ public class EntityStateRedisService {
     // --- Position from pathway ---
 
     /**
-     * Calculate the current position of an entity by loading its pathway from Redis
-     * and interpolating between waypoints based on the current timestamp.
-     * Same algorithm as the client engine (EntityService.ts).
+     * Where an entity is at the moment and where it looks to, from its pathway in Redis.
      *
-     * @return interpolated position or null if no pathway exists
+     * @return null if no pathway exists
      */
-    public Vector3 getCurrentPosition(String worldId, String entityId) {
+    public Waypoint getCurrentWaypoint(String worldId, String entityId) {
         String pathwayKey = "world:" + fullWorldId(worldId) + ":npc-pathway:" + entityId;
         String json = redis.opsForValue().get(pathwayKey);
         if (json == null) return null;
 
         try {
-            EntityPathway pathway = objectMapper.readValue(json, EntityPathway.class);
-            List<Waypoint> waypoints = pathway.getWaypoints();
+            List<Waypoint> waypoints =
+                    objectMapper.readValue(json, EntityPathway.class).getWaypoints();
             if (waypoints == null || waypoints.isEmpty()) return null;
 
             long now = System.currentTimeMillis();
-
-            // Before first waypoint → first position
-            if (now <= waypoints.getFirst().getTimestamp()) {
-                return copyTarget(waypoints.getFirst());
-            }
-
-            // Past last waypoint → last position
-            if (now >= waypoints.getLast().getTimestamp()) {
-                return copyTarget(waypoints.getLast());
-            }
-
-            // Find segment and interpolate
+            Waypoint last = waypoints.getLast();
+            if (now >= last.getTimestamp()) return last;
             for (int i = 0; i < waypoints.size() - 1; i++) {
                 Waypoint from = waypoints.get(i);
                 Waypoint to = waypoints.get(i + 1);
                 if (now >= from.getTimestamp() && now < to.getTimestamp()) {
-                    double t = (double) (now - from.getTimestamp()) / (to.getTimestamp() - from.getTimestamp());
-                    return Vector3.builder()
-                            .x(from.getTarget().getX()
-                                    + (to.getTarget().getX() - from.getTarget().getX()) * t)
-                            .y(from.getTarget().getY()
-                                    + (to.getTarget().getY() - from.getTarget().getY()) * t)
-                            .z(from.getTarget().getZ()
-                                    + (to.getTarget().getZ() - from.getTarget().getZ()) * t)
-                            .build();
+                    return between(from, to, now);
                 }
             }
-
-            return copyTarget(waypoints.getLast());
+            return waypoints.getFirst();
         } catch (Exception e) {
             log.warn("Failed to parse pathway for entity {} in world {}: {}", entityId, worldId, e.getMessage());
             return null;
         }
     }
 
-    private Vector3 copyTarget(Waypoint wp) {
-        if (wp.getTarget() == null) return null;
-        return Vector3.builder()
-                .x(wp.getTarget().getX())
-                .y(wp.getTarget().getY())
-                .z(wp.getTarget().getZ())
+    private static Waypoint between(Waypoint from, Waypoint to, long now) {
+        double t = (double) (now - from.getTimestamp()) / (to.getTimestamp() - from.getTimestamp());
+        Vector3 start = from.getTarget();
+        Vector3 end = to.getTarget();
+        return Waypoint.builder()
+                .timestamp(now)
+                .target(Vector3.builder()
+                        .x(start.getX() + (end.getX() - start.getX()) * t)
+                        .y(start.getY() + (end.getY() - start.getY()) * t)
+                        .z(start.getZ() + (end.getZ() - start.getZ()) * t)
+                        .build())
+                .rotation(to.getRotation())
+                .pose(from.getPose())
                 .build();
     }
 

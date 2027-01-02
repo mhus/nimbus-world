@@ -24,8 +24,9 @@ public class LogicEditService {
     public static final String BLOCK_STATUS = "block_status";
     public static final String APPLY_RULE = "apply_rule";
     public static final String EPOCH_SWITCH = "epoch_switch";
+    public static final String PLAY_SCENE = "play_scene";
 
-    /** Zone of a block in another part of the world, only for block_status. */
+    /** Zone of a block in another part of the world, for block_status and play_scene. */
     public static final String PARAM_ZONE = "zone";
 
     /** Parameters every effect of a type needs. */
@@ -37,7 +38,9 @@ public class LogicEditService {
             APPLY_RULE,
             List.of("ruleName"),
             EPOCH_SWITCH,
-            List.of("epoch"));
+            List.of("epoch"),
+            PLAY_SCENE,
+            List.of("scene"));
 
     private static final Pattern NAME = Pattern.compile("[a-zA-Z_]\\w*");
     private static final Pattern BLOCK_KEY = Pattern.compile("-?\\d+,-?\\d+,-?\\d+");

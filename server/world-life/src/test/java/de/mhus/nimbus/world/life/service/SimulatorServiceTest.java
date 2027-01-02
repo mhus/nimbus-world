@@ -22,16 +22,19 @@ import de.mhus.nimbus.generated.types.Waypoint;
 import de.mhus.nimbus.generated.types.WorldInfo;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.life.behavior.BehaviorRegistry;
+import de.mhus.nimbus.world.life.behavior.CombatBehaviorHandler;
 import de.mhus.nimbus.world.life.model.ChunkCoordinate;
 import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.redis.PathwayPublisher;
 import de.mhus.nimbus.world.life.redis.RemoteEntityActivationPublisher;
+import de.mhus.nimbus.world.life.scene.ScenePart;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
+import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WEntityModel;
 import de.mhus.nimbus.world.shared.world.WEntityModelService;
@@ -115,6 +118,12 @@ class SimulatorServiceTest {
 
     @Mock
     private WItemService itemService;
+
+    @Mock
+    private CombatBehaviorHandler combatBehaviorHandler;
+
+    @Mock
+    private SessionCommandService sessionCommandService;
 
     @InjectMocks
     private SimulatorService service;
@@ -214,6 +223,39 @@ class SimulatorServiceTest {
 
         assertThat(deer.getCurrentPathway().getWaypoints())
                 .allSatisfy(waypoint -> assertThat(waypoint.getTarget().getX()).isCloseTo(50, within(1.0)));
+    }
+
+    @Test
+    void playsItsPartOfASceneUntilItHasToFight() {
+        when(worldService.getByWorldId(any(WorldId.class)))
+                .thenReturn(Optional.of(WWorld.builder()
+                        .publicData(WorldInfo.builder().chunkSize(32).build())
+                        .build()));
+        when(ownershipService.isOwnedByThisPod(WORLD, "fox")).thenReturn(true);
+        long now = System.currentTimeMillis();
+        ScenePart part = new ScenePart(
+                EntityPathway.builder()
+                        .entityId("fox")
+                        .waypoints(List.of(waypoint(now, 0), waypoint(now + 60_000, 10)))
+                        .build(),
+                List.of(new ScenePart.Line(now, "Hello", 3), new ScenePart.Line(now + 50_000, "Bye", 3)),
+                now + 60_000);
+
+        service.joinScene(WORLD, part);
+        service.simulationLoop();
+
+        var fox = service.findSimulationState(WORLD, "fox");
+        assertThat(fox.getCurrentPathway()).isSameAs(part.pathway());
+        verify(behaviorRegistry, never()).getBehavior(any());
+        verify(sessionCommandService).sendToWorld(WORLD.getId(), "entitySay", List.of("fox", "3.0", "Hello"));
+
+        fox.setCombatData(EntityCombatData.fromEntityProperties(Map.of("vital_health", "10")));
+        fox.enterCombat("@user:hero", "session", now);
+        service.simulationLoop();
+
+        assertThat(fox.getScene()).isNull();
+        service.joinScene(WORLD, part);
+        assertThat(fox.getScene()).as("who fights does not join").isNull();
     }
 
     @Test

@@ -6,6 +6,7 @@ import de.mhus.nimbus.world.shared.access.AccessService;
 import de.mhus.nimbus.world.shared.commands.CommandContext;
 import de.mhus.nimbus.world.shared.commands.WorldCommandController.CommandRequest;
 import de.mhus.nimbus.world.shared.redis.WorldRedisService;
+import de.mhus.nimbus.world.shared.world.ScenePlayback;
 import jakarta.validation.constraints.NotNull;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -408,14 +409,32 @@ public class WorldClientService {
         return changed == null ? Set.of() : Set.of(changed);
     }
 
-    private HttpEntity<Map<String, Object>> logicRequest(
-            String worldId, String condition, List<String> eval, String source) {
+    /**
+     * Play a scene in an instance.
+     *
+     * @param worldId instance, with the zone if the scene belongs to one
+     */
+    public ScenePlayback playScene(String worldId, String scene) {
+        return restTemplate
+                .postForEntity(
+                        URI.create(properties.getLifeBaseUrl() + "/life/scenes/play"),
+                        new HttpEntity<>(Map.of("worldId", worldId, "scene", scene), jsonHeaders()),
+                        ScenePlayback.class)
+                .getBody();
+    }
+
+    private HttpHeaders jsonHeaders() {
         HttpHeaders headers = new HttpHeaders();
         headers.set("Content-Type", "application/json");
         String bearerToken = accessService.getWorldToken();
         if (!Strings.isBlank(bearerToken)) {
             headers.set("Authorization", "Bearer " + bearerToken);
         }
+        return headers;
+    }
+
+    private HttpEntity<Map<String, Object>> logicRequest(
+            String worldId, String condition, List<String> eval, String source) {
         Map<String, Object> event = new HashMap<>();
         event.put("worldId", worldId);
         event.put("eval", eval);
@@ -423,6 +442,6 @@ public class WorldClientService {
         if (StringUtils.isNotBlank(condition)) {
             event.put("condition", condition);
         }
-        return new HttpEntity<>(event, headers);
+        return new HttpEntity<>(event, jsonHeaders());
     }
 }

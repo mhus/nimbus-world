@@ -13,6 +13,7 @@ import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.redis.PathwayPublisher;
 import de.mhus.nimbus.world.life.redis.RemoteCombatFeedbackPublisher;
 import de.mhus.nimbus.world.life.redis.RemoteEntityActivationPublisher;
+import de.mhus.nimbus.world.life.scene.ScenePart;
 import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.BaseEffectProcessor;
 import de.mhus.nimbus.world.shared.gameplay.CombatConstants;
@@ -25,6 +26,7 @@ import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaPublisher;
 import de.mhus.nimbus.world.shared.redis.WorldRedisMessagingService;
+import de.mhus.nimbus.world.shared.session.SessionCommandService;
 import de.mhus.nimbus.world.shared.world.BlockUtil;
 import de.mhus.nimbus.world.shared.world.EntitiesChangedMessage;
 import de.mhus.nimbus.world.shared.world.EntitySchedulePhase;
@@ -78,6 +80,10 @@ import tools.jackson.databind.ObjectMapper;
 public class SimulatorService implements MultiWorldChunkService.WorldChunkChangeListener {
 
     private static final String MODEL_TYPE_ANIMAL = "animal";
+    /** Command of the client: entity, seconds, text. */
+    private static final String CMD_ENTITY_SAY = "entitySay";
+    /** Half a tick, so a line is not later than it has to be too early. */
+    private static final long LINE_TOLERANCE_MS = 500;
 
     private final WEntityService entityService;
     private final BehaviorRegistry behaviorRegistry;
@@ -100,6 +106,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
     private final WorldTimeService worldTimeService;
     private final DefeatTriggerService defeatTriggerService;
     private final WEntityModelService entityModelService;
+    private final SessionCommandService sessionCommandService;
 
     private final BaseEffectProcessor baseEffectProcessor = new BaseEffectProcessor();
 
@@ -533,6 +540,11 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
     private Optional<EntityPathway> simulateEntity(
             WEntity entity, SimulationState state, long currentTime, WorldId worldId) {
 
+        // Who dies or has to fight leaves the scene, the others go on
+        if (state.getLifecycleState() != SimulationState.LifecycleState.ALIVE || state.isInCombat()) {
+            state.setScene(null);
+        }
+
         // Handle death/respawn lifecycle
         if (state.getLifecycleState() != SimulationState.LifecycleState.ALIVE) {
             return handleLifecycleTick(entity, state, currentTime, worldId);
@@ -559,6 +571,14 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
                     return finishPathway(entity, state, combatPathway, currentTime, worldId);
                 }
             }
+        }
+
+        if (state.getScene() != null) {
+            if (currentTime < state.getScene().endsAt()) {
+                speak(worldId, state, currentTime);
+                return Optional.empty();
+            }
+            state.setScene(null);
         }
 
         // Paralyzed outside of a fight, e.g. because the attacker is gone
@@ -590,6 +610,34 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         }
 
         return Optional.empty();
+    }
+
+    /** An entity of this pod begins to play its part. Who is dead, paralyzed or has to fight does not take part. */
+    public void joinScene(WorldId worldId, ScenePart part) {
+        SimulationState state = findSimulationState(worldId, part.actor());
+        WWorld world = getCachedWorld(worldId);
+        if (state == null
+                || world == null
+                || !ownershipService.isOwnedByThisPod(worldId, part.actor())
+                || state.getLifecycleState() != SimulationState.LifecycleState.ALIVE
+                || state.isInCombat()
+                || state.isParalyzed(Paralysis.MOVE)) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        state.beginScene(part);
+        finishPathway(state.getEntity(), state, part.pathway(), now, worldId);
+        pathwayPublisher.publishPathways(
+                worldId, List.of(part.pathway()), calculateAffectedChunks(world, List.of(part.pathway())));
+        speak(worldId, state, now);
+    }
+
+    private void speak(WorldId worldId, SimulationState state, long currentTime) {
+        state.nextLines(currentTime + LINE_TOLERANCE_MS)
+                .forEach(line -> sessionCommandService.sendToWorld(
+                        worldId.getId(),
+                        CMD_ENTITY_SAY,
+                        List.of(state.getEntity().getName(), String.valueOf(line.seconds()), line.text())));
     }
 
     /**

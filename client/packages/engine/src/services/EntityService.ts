@@ -45,7 +45,7 @@ export interface EntityCollisionInfo {
 /**
  * Entity event types
  */
-export type EntityEventType = 'pathway' | 'visibility' | 'transform' | 'pose' | 'removed';
+export type EntityEventType = 'pathway' | 'visibility' | 'transform' | 'pose' | 'removed' | 'say';
 
 /**
  * Entity event listener
@@ -482,6 +482,20 @@ export class EntityService {
       clientEntity.visible = shouldBeVisible;
       this.emit('visibility', { entityId: clientEntity.id, visible: shouldBeVisible });
     }
+  }
+
+  /**
+   * Let an entity say something
+   *
+   * @returns false if the entity is not here
+   */
+  say(entityId: string, text: string, seconds: number): boolean {
+    const clientEntity = this.entityCache.get(entityId);
+    if (!clientEntity) {
+      return false;
+    }
+    this.emit('say', { clientEntity, text, seconds });
+    return true;
   }
 
   /**

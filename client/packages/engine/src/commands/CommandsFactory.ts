@@ -59,6 +59,7 @@ import {WebGLCheckCommand} from "./WebGLCheckCommand";
 import {ListEntitiesCommand} from "./ListEntitiesCommand";
 import {EntityInfoCommand} from "./EntityInfoCommand";
 import {SpawnEntityCommand} from "./SpawnEntityCommand";
+import {EntitySayCommand} from "./EntitySayCommand";
 import {SetEntityStatusCommand} from "./SetEntityStatusCommand";
 import {SpeedCommand} from "./SpeedCommand";
 import {ParalyzeCommand} from "./ParalyzeCommand";
@@ -251,6 +252,7 @@ export class CommandsFactory {
         commandService.registerHandler(new EntityInfoCommand(appContext));
         commandService.registerHandler(new SpawnEntityCommand(appContext));
         commandService.registerHandler(new SetEntityStatusCommand(appContext));
+        commandService.registerHandler(new EntitySayCommand(appContext));
         commandService.registerHandler(new SpeedCommand(appContext));
         commandService.registerHandler(new ParalyzeCommand(appContext));
         commandService.registerHandler(new OverlayModelCommand(appContext));

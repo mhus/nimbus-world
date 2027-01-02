@@ -21,7 +21,7 @@ import org.springframework.stereotype.Service;
  * Channel: world:{worldId}:e.p
  *
  * Additionally maintains:
- * - Individual pathway cache per entity: key "npc-pathway:{entityId}" (TTL 30s)
+ * - Individual pathway cache per entity: key "npc-pathway:{entityId}" (TTL 30s, longer for longer pathways)
  * - Chunk-entity index: key "chunk-entities:{cx:cz}" → Redis SET of entityIds (TTL 5min)
  */
 @Service
@@ -138,10 +138,17 @@ public class PathwayPublisher {
         try {
             String json = engineMapper.writeValueAsString(pathway);
             worldRedisService.putValue(
-                    worldId.getId(), NPC_PATHWAY_PREFIX + pathway.getEntityId(), json, NPC_PATHWAY_TTL);
+                    worldId.getId(), NPC_PATHWAY_PREFIX + pathway.getEntityId(), json, timeToLive(pathway));
         } catch (Exception e) {
             log.error("World {}: Failed to cache pathway for entity {}", worldId, pathway.getEntityId(), e);
         }
+    }
+
+    /** As long as the entity is on its way, e.g. in a scene, those who come later have to see it. */
+    private static Duration timeToLive(EntityPathway pathway) {
+        if (pathway.getWaypoints() == null || pathway.getWaypoints().isEmpty()) return NPC_PATHWAY_TTL;
+        long remaining = pathway.getWaypoints().getLast().getTimestamp() - System.currentTimeMillis();
+        return NPC_PATHWAY_TTL.plusMillis(Math.max(0, remaining));
     }
 
     private void updateChunkEntityIndex(WorldId worldId, String entityId, Set<ChunkCoordinate> affectedChunks) {

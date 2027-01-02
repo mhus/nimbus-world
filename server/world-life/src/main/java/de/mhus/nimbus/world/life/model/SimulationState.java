@@ -1,6 +1,7 @@
 package de.mhus.nimbus.world.life.model;
 
 import de.mhus.nimbus.generated.types.EntityPathway;
+import de.mhus.nimbus.world.life.scene.ScenePart;
 import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
@@ -8,6 +9,7 @@ import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import lombok.Data;
 import lombok.RequiredArgsConstructor;
@@ -100,6 +102,27 @@ public class SimulationState {
 
     /** Current schedule phase name (null if no schedule or not yet determined) */
     private String currentSchedulePhase;
+
+    /** Part in a scene that is played now, null if there is none. */
+    private ScenePart scene;
+
+    /** Lines of the scene the entity has spoken already. */
+    private int spokenLines;
+
+    public void beginScene(ScenePart part) {
+        scene = part;
+        spokenLines = 0;
+    }
+
+    /** @return the lines that have to be spoken until this time and were not yet */
+    public List<ScenePart.Line> nextLines(long time) {
+        List<ScenePart.Line> due = scene.lines().stream()
+                .skip(spokenLines)
+                .takeWhile(line -> line.at() <= time)
+                .toList();
+        spokenLines += due.size();
+        return due;
+    }
 
     // --- Dialog pause state (in-memory only) ---
 

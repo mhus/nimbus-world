@@ -36,6 +36,7 @@ class LogicEditServiceTest {
                 "blockKey is x,y,z");
         assertInvalid("state.a == 1", new LogicEffect("state_update", Map.of("delay", "3")), "needs parameters");
         assertInvalid("state.a == 1", new LogicEffect("epoch_switch", Map.of("epoch", "castle")), "is a number");
+        assertInvalid("state.a == 1", new LogicEffect("play_scene", Map.of("zone", "cave")), "parameter scene");
     }
 
     @Test
