@@ -121,8 +121,18 @@ public class PlayerItemDtoService {
                 .defense(byType(effects, DamageType::defenseStat))
                 .evasion(best(effects, "physical.evasion", "magical.evasion"))
                 .resistances(resistances.isEmpty() ? null : resistances)
+                .hitEffects(hitEffects(item))
                 .seconds(positive(seconds))
                 .build();
+    }
+
+    private static List<PlayerItemDto.HitEffect> hitEffects(WItem item) {
+        List<PlayerItemDto.HitEffect> hitEffects = ActiveEffect.parseAll(WeaponUtil.getHitEffects(item), null).stream()
+                .filter(effect -> !effect.isPermanent() && !effect.isInstant())
+                .map(effect -> new PlayerItemDto.HitEffect(
+                        effect.getStat(), effect.getValue(), effect.getMaxDuration(), effect.getProbability()))
+                .toList();
+        return hitEffects.isEmpty() ? null : hitEffects;
     }
 
     /** @return null if there is none, so it is left out of the JSON */

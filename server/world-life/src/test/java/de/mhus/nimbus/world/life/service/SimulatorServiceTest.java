@@ -9,6 +9,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -233,6 +234,26 @@ class SimulatorServiceTest {
         assertThat(fox.getLifecycleState()).isEqualTo(SimulationState.LifecycleState.DEAD);
         assertThat(fox.isInCombat()).isFalse();
         verify(defeatTriggerService).onDefeat(eq(WORLD), anyInt(), eq(fox.getEntity()), any());
+    }
+
+    @Test
+    void staysWhereItIsWhileItIsParalyzed() {
+        when(worldService.getByWorldId(any(WorldId.class)))
+                .thenReturn(Optional.of(WWorld.builder()
+                        .publicData(WorldInfo.builder().chunkSize(32).build())
+                        .build()));
+        when(ownershipService.isOwnedByThisPod(eq(WORLD), any())).thenReturn(true);
+        var fox = service.findSimulationState(WORLD, "fox");
+        fox.setCombatData(EntityCombatData.fromEntityProperties(Map.of("vital_health", "10")));
+        fox.getCombatData().addHitEffects("paralyze.move:1:10", "web");
+
+        service.simulationLoop();
+
+        assertThat(fox.getCurrentPathway().getWaypoints())
+                .allSatisfy(waypoint -> assertThat(waypoint.getTarget())
+                        .isEqualTo(fox.getEntity().getPosition()));
+        // only the deer goes on
+        verify(behaviorRegistry, times(1)).getBehavior(any());
     }
 
     @Test

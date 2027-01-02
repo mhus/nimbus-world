@@ -114,6 +114,53 @@ class EntityCombatDataTest {
     }
 
     @Test
+    void movingAndFightingAreParalyzedOnTheirOwn() {
+        data.addHitEffects("paralyze.move:1:4", "web");
+
+        assertThat(data.isParalyzed(Paralysis.MOVE)).isTrue();
+        assertThat(data.isParalyzed(Paralysis.FIGHT)).isFalse();
+
+        tick(4);
+        assertThat(data.isParalyzed(Paralysis.MOVE)).isFalse();
+    }
+
+    @Test
+    void nobodyIsParalyzedAllTheTime() {
+        assertThat(data.addHitEffects("paralyze.move:1:4", "web")).hasSize(1);
+        tick(3);
+
+        assertThat(data.addHitEffects("paralyze.move:1:4", "other")).isEmpty();
+        tick(1);
+        assertThat(data.isParalyzed(Paralysis.MOVE)).isFalse();
+        assertThat(data.addHitEffects("paralyze.move:1:4", "web")).isEmpty();
+        assertThat(data.addHitEffects("paralyze.fight:1:4", "web")).hasSize(1);
+    }
+
+    @Test
+    void resistanceShortensAParalysis() {
+        data.renewEffects("potion", ActiveEffect.parseAll("resistance.paralyze:0.5:60", "x"));
+        assertThat(data.addHitEffects("paralyze.move:1:4", "web"))
+                .singleElement()
+                .satisfies(effect -> assertThat(effect.getDuration()).isEqualTo(2));
+
+        EntityCombatData golem = EntityCombatData.fromEntityProperties(Map.of("combat_resistance_paralyze", "1"));
+        assertThat(golem.addHitEffects("paralyze.move:1:4", "web")).isEmpty();
+    }
+
+    @Test
+    void aHitLeavesOtherEffectsAlone() {
+        data.renewEffects("shield", ActiveEffect.parseAll("physical.defense:5:10", "x"));
+        double raised = defense();
+
+        data.addHitEffects("paralyze.fight:1:4,physical.defense:-2:10,health.current:-50,mana.max:5,x", "curse");
+        data.addHitEffects("physical.defense:-2:10:0", "never");
+        data.addHitEffects(null, null);
+
+        assertThat(defense()).isEqualTo(raised - 2);
+        assertThat(data.getActiveEffects()).hasSize(3);
+    }
+
+    @Test
     void wornItemsGiveResistanceToo() {
         PassiveStats stats = new PassiveStats();
         stats.addEffect("resistance.poison", 0.3);

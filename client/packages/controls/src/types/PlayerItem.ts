@@ -26,6 +26,15 @@ export interface PlayerItem {
 /** Counterpart of DamageType on the server */
 export type DamageType = 'physical' | 'magical' | 'heat' | 'cold' | 'lightning';
 
+/** Effect of a hit, chance from 0 to 1 */
+export interface HitEffect {
+  /** e.g. paralyze.move or physical.defense */
+  stat: string;
+  value: number;
+  seconds: number;
+  chance: number;
+}
+
 export interface PlayerItemValues {
   damage?: Partial<Record<DamageType, number>>;
   accuracy?: number;
@@ -47,6 +56,8 @@ export interface PlayerItemValues {
   evasion?: number;
   /** Share of the damage over time that is taken away, by its type, e.g. poison */
   resistances?: Record<string, number>;
+  /** What a hit may do to the one who is hit besides the damage */
+  hitEffects?: HitEffect[];
   /** How long it works after it has been used, missing if it works while it is worn */
   seconds?: number;
 }

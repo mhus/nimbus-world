@@ -112,6 +112,8 @@ public class AttackAction implements GameplayAction {
         String worldId = session.getWorldId() != null ? session.getWorldId().getId() : null;
         if (worldId == null) return false;
 
+        if (basic.getCombatHandler().isKeptFromFighting(session, data)) return false;
+
         boolean bareHands = weaponItemId == null || AdventureGameplay.FIST_ITEM_ID.equals(weaponItemId);
         if (!bareHands && !basic.getInventoryHandler().hasItem(data, weaponItemId)) {
             log.debug("Player {} does not have the weapon {}", session.getEntityId(), weaponItemId);
@@ -243,6 +245,7 @@ public class AttackAction implements GameplayAction {
                 .critMultiplier(critMult)
                 .weaponItemId(weaponItemId)
                 .dot(WeaponUtil.getDot(weaponItem))
+                .hitEffects(WeaponUtil.getHitEffects(weaponItem))
                 .build();
         if (areaCenter != null) {
             basic.getVitalDeltaPublisher()

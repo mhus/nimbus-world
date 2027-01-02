@@ -216,6 +216,7 @@ public class AdventureGameplay extends BasicGameplay {
 
         // Check stamina depletion -> slow speed
         vitalsHandler.checkStaminaSpeed(session, data);
+        effectHandler.syncParalysis(session, data);
 
         // Check hex exploration
         explorationHandler.checkHexExploration(session, data);

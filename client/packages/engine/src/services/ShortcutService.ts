@@ -4,12 +4,14 @@ import { DEFAULT_RANGE, FIST_RANGE, getItemMinRange, getItemRange } from './Targ
 import type { AppContext } from '../AppContext';
 import type { Vector3 } from '@babylonjs/core';
 import { SelectMode } from './SelectService';
-import { isHeld, needsHand, type HandItem } from '../utils/handShortcuts';
+import { isForFighting, isHeld, needsHand, type HandItem } from '../utils/handShortcuts';
 
 const logger = getLogger('ShortcutService');
 
 /** Shown instead of the effect of an item that cannot be used */
 const STOP_SIGN = 'n:textures/actions/stop.png';
+
+const PARALYZED_MESSAGE = '¶en=You are paralyzed&de=Du bist gelähmt';
 
 const REACH_MESSAGES = {
   tooFar: '¶en=Too far away&de=Zu weit weg',
@@ -17,7 +19,7 @@ const REACH_MESSAGES = {
 };
 
 /** The button may be pressed many times, the reason is told once in a while */
-const REACH_MESSAGE_INTERVAL_MS = 3000;
+const MESSAGE_INTERVAL_MS = 3000;
 
 /**
  * Active shortcut state
@@ -78,7 +80,7 @@ export class ShortcutService {
   private lastServerUpdateTime: number = 0;
   private serverUpdateInterval: number = 100; // Send updates every 100ms
   private serverUpdateTimerId: number | null = null;
-  private nextReachMessage = 0;
+  private nextProblemMessage = 0;
 
   constructor(private readonly appContext: AppContext) {
     logger.debug('ShortcutService initialized');
@@ -260,9 +262,11 @@ export class ShortcutService {
       let range = shortcutDef.itemId ? DEFAULT_RANGE : FIST_RANGE;
       let minRange = 0;
       let usedUp = false;
+      let usedItem: HandItem | null = null;
       if (shortcutDef.itemId && itemService) {
         const item = await itemService.getItem(shortcutDef.itemId);
         if (item) {
+          usedItem = item;
           visualTargetMode = item.actionTargeting ?? 'ALL';
           range = getItemRange(item);
           minRange = getItemMinRange(item);
@@ -274,10 +278,16 @@ export class ShortcutService {
         }
       }
 
+      if (playerService.getParalysis().fight && isForFighting(usedItem)) {
+        this.showStopSign();
+        this.tellProblem(PARALYZED_MESSAGE);
+        return;
+      }
+
       const reachProblem = targetingService.getReachProblem(range, minRange);
       if (reachProblem) {
         this.showStopSign();
-        this.tellReachProblem(REACH_MESSAGES[reachProblem]);
+        this.tellProblem(REACH_MESSAGES[reachProblem]);
         return;
       }
 
@@ -378,10 +388,10 @@ export class ShortcutService {
     return needsHand(item) && !isHeld(itemId, this.appContext.services.config?.getPlayerBackpack());
   }
 
-  private tellReachProblem(message: string): void {
+  private tellProblem(message: string): void {
     const now = Date.now();
-    if (now < this.nextReachMessage) return;
-    this.nextReachMessage = now + REACH_MESSAGE_INTERVAL_MS;
+    if (now < this.nextProblemMessage) return;
+    this.nextProblemMessage = now + MESSAGE_INTERVAL_MS;
     this.appContext.services.notification?.newNotification(NotificationType.SYSTEM_INFO, null, message);
   }
 

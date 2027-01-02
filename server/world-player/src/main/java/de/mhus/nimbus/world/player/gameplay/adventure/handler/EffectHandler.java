@@ -5,8 +5,12 @@ import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.apache.commons.lang3.StringUtils;
 
 /**
@@ -73,5 +77,21 @@ public class EffectHandler {
     public void endAll(PlayerSession session, AdventureData data) {
         data.getActiveEffects().removeIf(effect -> !effect.isPermanent());
         gameplay.getClientService().sendCommand(session, "effect", List.of("clear"));
+        syncParalysis(session, data);
+    }
+
+    /** Tell the client what the player cannot do, but only if it has changed. */
+    public void syncParalysis(PlayerSession session, AdventureData data) {
+        Set<Paralysis> paralysis =
+                Stream.of(Paralysis.values()).filter(data::isParalyzed).collect(Collectors.toSet());
+        if (paralysis.equals(data.getLastParalysis())) return;
+        data.setLastParalysis(paralysis);
+        gameplay.getClientService()
+                .sendCommand(
+                        session,
+                        "paralyze",
+                        List.of(
+                                String.valueOf(paralysis.contains(Paralysis.MOVE)),
+                                String.valueOf(paralysis.contains(Paralysis.FIGHT))));
     }
 }

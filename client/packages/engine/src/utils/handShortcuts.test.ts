@@ -1,4 +1,4 @@
-import { isHeld, needsHand, resolveHandShortcuts } from './handShortcuts';
+import { isForFighting, isHeld, needsHand, resolveHandShortcuts } from './handShortcuts';
 
 const items: Record<string, any> = {
   sword: { title: 'Sword', texture: 'sword.png', parameters: {} },
@@ -70,5 +70,15 @@ describe('items for the hands', () => {
     expect(needsHand({ parameters: { wearingSlot: 'HAND' } })).toBe(true);
     expect(needsHand({ parameters: { shortcut: 'true' } })).toBe(false);
     expect(needsHand(null)).toBe(false);
+  });
+});
+
+describe('isForFighting', () => {
+  it('leaves only what neither needs a hand nor is aimed at a distance', () => {
+    expect(isForFighting(null)).toBe(true);
+    expect(isForFighting({ parameters: { wearingSlot: 'HAND' } })).toBe(true);
+    expect(isForFighting({ parameters: { range: '12' } })).toBe(true);
+    expect(isForFighting({ parameters: { shortcut: 'true' } })).toBe(false);
+    expect(isForFighting({})).toBe(false);
   });
 });

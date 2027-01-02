@@ -28,6 +28,12 @@ import type { StatusEffect } from '../types/StatusEffect';
 
 const logger = getLogger('PlayerService');
 
+/** What an effect keeps the player from, counterpart of Paralysis on the server */
+export interface Paralysis {
+  move: boolean;
+  fight: boolean;
+}
+
 /**
  * Event listener type
  */
@@ -79,6 +85,9 @@ export class PlayerService {
 
   // DEAD mode state (active on disconnect or death)
   private isDead: boolean = false;
+
+  /** What the player cannot do because of an effect. Gravity and the camera go on. */
+  private paralysis: Paralysis = { move: false, fight: false };
 
   // Overlay model state (mount, vehicle, occupation)
   private overlayModelId?: string;
@@ -308,7 +317,7 @@ export class PlayerService {
    * @param distance Distance to move (positive = forward, negative = backward)
    */
   moveForward(distance: number): void {
-    if (!this.physicsService) return;
+    if (!this.physicsService || this.paralysis.move) return;
 
     const cameraRotation = this.cameraService.getRotation();
     this.physicsService.moveForward(
@@ -328,7 +337,7 @@ export class PlayerService {
    * @param distance Distance to move (positive = right, negative = left)
    */
   moveRight(distance: number): void {
-    if (!this.physicsService) return;
+    if (!this.physicsService || this.paralysis.move) return;
 
     const cameraRotation = this.cameraService.getRotation();
     this.physicsService.moveRight(
@@ -347,7 +356,7 @@ export class PlayerService {
    * @param distance Distance to move (positive = up, negative = down)
    */
   moveUp(distance: number): void {
-    if (!this.physicsService) return;
+    if (!this.physicsService || this.paralysis.move) return;
 
     this.physicsService.moveUp(this.playerEntity, distance);
 
@@ -359,7 +368,7 @@ export class PlayerService {
    * Jump (Walk mode only, if on ground)
    */
   jump(): void {
-    if (!this.physicsService) return;
+    if (!this.physicsService || this.paralysis.move) return;
 
     this.physicsService.jump(this.playerEntity);
   }
@@ -684,6 +693,15 @@ export class PlayerService {
 
     // Emit event for other services (e.g., InputService)
     this.emit('player:deadStateChanged', isDead);
+  }
+
+  /** The server tells when it starts and when it is over */
+  setParalysis(paralysis: Paralysis): void {
+    this.paralysis = paralysis;
+  }
+
+  getParalysis(): Readonly<Paralysis> {
+    return this.paralysis;
   }
 
   /**

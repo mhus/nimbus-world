@@ -48,6 +48,7 @@ public record PlayerItemDto(
      * @param areaDuration seconds the area is hit again and again
      * @param areaInterval seconds between two hits of such an area
      * @param resistances share of the damage over time that is taken away, by its type, e.g. poison
+     * @param hitEffects effects on the one who is hit
      * @param seconds how long it works after it has been used, e.g. a raised shield, null if it works while it is worn
      */
     @Builder
@@ -66,5 +67,14 @@ public record PlayerItemDto(
             Map<String, Double> defense,
             Double evasion,
             Map<String, Double> resistances,
+            List<HitEffect> hitEffects,
             Double seconds) {}
+
+    /**
+     * What a hit may do to the one who is hit besides the damage.
+     *
+     * @param stat   e.g. paralyze.move or physical.defense
+     * @param chance 0-1
+     */
+    public record HitEffect(String stat, double value, double seconds, double chance) {}
 }

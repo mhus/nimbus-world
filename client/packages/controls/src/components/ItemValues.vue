@@ -20,7 +20,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { conditionPercent, conditionTextClass } from '@/types/PlayerItem';
-import type { DamageType, PlayerItem, PlayerItemValues } from '@/types/PlayerItem';
+import type { DamageType, HitEffect, PlayerItem, PlayerItemValues } from '@/types/PlayerItem';
 
 const props = defineProps<{
   item: PlayerItem;
@@ -74,6 +74,14 @@ const format = (value: number, definition: ValueDefinition): string => {
 const formatValue = (value: number, definition: ValueDefinition): string =>
   definition.unsigned || definition.unit ? format(value, definition) : formatSigned(value, definition);
 
+const HIT_EFFECT_LABELS: Record<string, string> = {
+  'paralyze.move': 'Hit stops moving',
+  'paralyze.fight': 'Hit stops fighting',
+};
+
+const formatHitEffect = ({ seconds, chance }: HitEffect): string =>
+  `${seconds}s${chance < 1 ? `, chance ${Math.round(chance * 100)}%` : ''}`;
+
 /** Most values are a bonus for the one who uses the item */
 const formatSigned = (value: number, definition: ValueDefinition): string =>
   (value > 0 ? '+' : '') + format(value, definition);
@@ -101,6 +109,12 @@ const rows = computed(() => {
     difference: '',
     better: false,
   }));
-  return [...values, ...resistances];
+  const hitEffects = (props.item.values.hitEffects ?? []).map(effect => ({
+    label: HIT_EFFECT_LABELS[effect.stat] ?? `Hit: ${effect.stat} ${effect.value}`,
+    text: formatHitEffect(effect),
+    difference: '',
+    better: false,
+  }));
+  return [...values, ...hitEffects, ...resistances];
 });
 </script>

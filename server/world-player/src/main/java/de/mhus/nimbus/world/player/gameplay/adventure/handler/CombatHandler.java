@@ -11,6 +11,7 @@ import de.mhus.nimbus.world.shared.gameplay.CombatDefense;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.gameplay.Skill;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -47,6 +48,10 @@ public class CombatHandler {
     private static final double FULL_CHARGE = 1;
 
     private static final String TEXTURE_POISON = "n:textures/actions/poison.png";
+    private static final String TEXTURE_WEAKENED = "n:textures/actions/weakened.png";
+    private static final Map<String, String> TEXTURES_PARALYSIS = Map.of(
+            Paralysis.MOVE.getStat(), "n:textures/actions/paralyze_move.png",
+            Paralysis.FIGHT.getStat(), "n:textures/actions/paralyze_fight.png");
 
     private final AdventureGameplay gameplay;
 
@@ -131,6 +136,7 @@ public class CombatHandler {
                         session, "playSound", List.of(GameplayUtil.resolveSound(null, GameplayUtil.SOUND_ATTACK_HIT)));
 
         addDot(session, data, msg);
+        addHitEffects(session, data, msg);
         wearArmor(session, data, msg);
     }
 
@@ -235,6 +241,32 @@ public class CombatHandler {
         ActiveEffect dot = data.addDot(msg.getDot(), msg.getWeaponItemId());
         if (dot == null) return;
         gameplay.getEffectHandler().show(session, dot.getKey(), TEXTURE_POISON, "", dot.getMaxDuration());
+    }
+
+    private void addHitEffects(PlayerSession session, AdventureData data, VitalDeltaBroadcastMessage msg) {
+        for (ActiveEffect effect : data.addHitEffects(msg.getHitEffects(), msg.getWeaponItemId())) {
+            String texture = TEXTURES_PARALYSIS.getOrDefault(effect.getStat(), TEXTURE_WEAKENED);
+            gameplay.getEffectHandler().show(session, effect.getKey(), texture, "", effect.getMaxDuration());
+        }
+        gameplay.getEffectHandler().syncParalysis(session, data);
+    }
+
+    /** Whether the player is paralyzed and cannot fight, then the player is told so. */
+    public boolean isKeptFromFighting(PlayerSession session, AdventureData data) {
+        if (!data.isParalyzed(Paralysis.FIGHT)) return false;
+        if (data.isNoticeDue()) {
+            gameplay.getClientService()
+                    .sendNotification(
+                            session,
+                            0,
+                            "",
+                            I18nUtil.builder()
+                                    .en("You are paralyzed")
+                                    .de("Du bist gelähmt")
+                                    .build(),
+                            null);
+        }
+        return true;
     }
 
     /**

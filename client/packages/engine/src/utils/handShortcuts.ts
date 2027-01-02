@@ -23,6 +23,16 @@ export function needsHand(item: HandItem | null | undefined): boolean {
   return item?.parameters?.wearingSlot === 'HAND';
 }
 
+/**
+ * Whether it takes a fight to use this, a paralyzed player cannot do it: hands and what is in them, and everything that is
+ * aimed at a distance. A potion can still be drunk.
+ *
+ * @param item null = fist
+ */
+export function isForFighting(item: HandItem | null | undefined): boolean {
+  return !item || needsHand(item) || item.parameters?.range !== undefined;
+}
+
 /** Whether one of the hands in use holds the item */
 export function isHeld(itemId: string, backpack: PlayerBackpack | null | undefined): boolean {
   const worn = (backpack?.wearingItemIds ?? {}) as Record<string, string | undefined>;

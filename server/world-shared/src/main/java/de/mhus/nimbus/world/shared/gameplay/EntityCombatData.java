@@ -1,14 +1,20 @@
 package de.mhus.nimbus.world.shared.gameplay;
 
 import de.mhus.nimbus.world.shared.region.ItemIds;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import lombok.AccessLevel;
 import lombok.Data;
+import lombok.Getter;
+import lombok.Setter;
 import org.apache.commons.lang3.Strings;
 
 /**
@@ -22,6 +28,11 @@ import org.apache.commons.lang3.Strings;
 public class EntityCombatData extends GameplayData {
 
     private static final String SOURCE_DOT = "dot:";
+    private static final String SOURCE_HIT = "hit:";
+
+    /** Time to run away or to strike back before the next paralysis */
+    private static final double PARALYSIS_PAUSE_SECONDS = 5;
+
     private static final String STAT_RESISTANCE = "resistance.";
     private static final String PROPERTY_COMBAT = "combat_";
     private static final String PROPERTY_RESISTANCE = PROPERTY_COMBAT + "resistance_";
@@ -34,6 +45,11 @@ public class EntityCombatData extends GameplayData {
 
     /** Active effects (buffs, debuffs, DoTs), changed by the tick, by attacks and by what the player does */
     private List<ActiveEffect> activeEffects = new CopyOnWriteArrayList<>();
+
+    /** Until when a paralysis cannot start again, by its stat (millis, transient) */
+    @Getter(AccessLevel.NONE)
+    @Setter(AccessLevel.NONE)
+    private final transient Map<String, Long> paralysisProtection = new HashMap<>();
 
     /** Timestamp of last tick for delta calculation */
     private long lastTickTimestamp;
@@ -156,6 +172,53 @@ public class EntityCombatData extends GameplayData {
         if (getResistance(dot.getModifierType()) >= 1) return null;
         renewEffects(dot.getSource(), List.of(dot));
         return dot;
+    }
+
+    /**
+     * Start what the hit of a weapon does besides its damage. The probability of each effect is rolled once.
+     *
+     * <p>Nobody is paralyzed all the time: another hit does not prolong it, and after it is over it cannot start again
+     * for a moment.</p>
+     *
+     * @param definitions see {@link ActiveEffect#parseAll}, only effects with a duration, may be null
+     * @param weaponId    what has caused it
+     * @return the effects that have started
+     */
+    public synchronized List<ActiveEffect> addHitEffects(String definitions, String weaponId) {
+        String source = SOURCE_HIT + ItemIds.templateOf(weaponId);
+        List<ActiveEffect> started = new ArrayList<>();
+        for (ActiveEffect effect : ActiveEffect.parseAll(definitions, source)) {
+            if (effect.isPermanent() || effect.isInstant()) continue;
+            if (ThreadLocalRandom.current().nextDouble() >= effect.getProbability()) continue;
+            effect.setProbability(1);
+            String key = source + "/" + effect.getStat();
+            if (Paralysis.isParalysis(effect.getStat())) {
+                key = effect.getStat();
+                if (!startParalysis(effect)) continue;
+            }
+            renewEffects(key, List.of(effect));
+            started.add(effect);
+        }
+        return started;
+    }
+
+    /** @return false if the entity is protected against it */
+    private boolean startParalysis(ActiveEffect effect) {
+        long now = System.currentTimeMillis();
+        if (now < paralysisProtection.getOrDefault(effect.getStat(), 0L)) return false;
+        double seconds = effect.getMaxDuration() * (1 - getResistance(Paralysis.RESISTANCE));
+        if (seconds <= 0) return false;
+        effect.setDuration(seconds);
+        effect.setMaxDuration(seconds);
+        paralysisProtection.put(effect.getStat(), now + Math.round((seconds + PARALYSIS_PAUSE_SECONDS) * 1000));
+        return true;
+    }
+
+    /** Whether the entity cannot do this at the moment */
+    public boolean isParalyzed(Paralysis paralysis) {
+        return activeEffects.stream()
+                .anyMatch(effect ->
+                        paralysis.getStat().equals(effect.getStat()) && !effect.isRemote() && !effect.isExpired());
     }
 
     /**

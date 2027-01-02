@@ -63,6 +63,18 @@ public class WeaponUtil {
     }
 
     /**
+     * What a hit does to the one who is hit besides the damage (server property hit_effects), see
+     * {@link EntityCombatData#addHitEffects}.
+     *
+     * @return null if the weapon has none
+     */
+    public static String getHitEffects(WItem weapon) {
+        return weapon == null || weapon.getServer() == null
+                ? null
+                : StringUtils.trimToNull(weapon.getServer().get("hit_effects"));
+    }
+
+    /**
      * Whether the target of an attack is at a distance at which the weapon works. This is checked where the target is
      * simulated, only there its position is known.
      *

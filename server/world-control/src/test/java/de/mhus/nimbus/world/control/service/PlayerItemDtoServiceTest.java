@@ -45,7 +45,17 @@ class PlayerItemDtoServiceTest {
                 .thenReturn(Optional.of(WItem.builder()
                         .name("ember")
                         .publicData(Item.builder().build())
-                        .server(Map.of("action", "attack", "type", "wand", "area_radius", "3", "area_duration", "5"))
+                        .server(Map.of(
+                                "action",
+                                "attack",
+                                "type",
+                                "wand",
+                                "area_radius",
+                                "3",
+                                "area_duration",
+                                "5",
+                                "hit_effects",
+                                "paralyze.move:1:4:0.5"))
                         .build()));
 
         var values = dtos.of(WORLD, "ember", 1).values();
@@ -54,6 +64,7 @@ class PlayerItemDtoServiceTest {
         assertThat(values.areaDelay()).isNull();
         assertThat(values.areaDuration()).isEqualTo(5);
         assertThat(values.areaInterval()).isEqualTo(0.5);
+        assertThat(values.hitEffects()).containsExactly(new PlayerItemDto.HitEffect("paralyze.move", 1, 4, 0.5));
     }
 
     @Test

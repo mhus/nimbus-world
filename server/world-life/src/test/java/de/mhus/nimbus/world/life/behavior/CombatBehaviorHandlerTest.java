@@ -10,6 +10,7 @@ import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import de.mhus.nimbus.generated.scrawl.ScriptActionDefinition;
@@ -169,6 +170,32 @@ class CombatBehaviorHandlerTest {
 
         handler.generateCombatPathway(state.getEntity(), state, 10000, WORLD, 0);
         verify(vitalDeltaPublisher, times(2)).publishAreaAttack(any(), any(AreaTiming.class), eq(true), eq(false));
+    }
+
+    @Test
+    void paralyzedEntity_doesNotAttackButCanComeCloser() {
+        state.getCombatData().addHitEffects("paralyze.fight:1:4", "curse");
+        state.setWeapon(weapon("ranged"));
+
+        var pathway = handler.generateCombatPathway(state.getEntity(), state, 1000, WORLD, 0);
+
+        assertThat(pathway.getWaypoints().getLast().getPose()).isEqualTo(ENTITY_POSES.IDLE);
+        verifyNoInteractions(vitalDeltaPublisher);
+    }
+
+    @Test
+    void paralyzedEntity_staysButFightsWhatItReaches() {
+        state.getCombatData().addHitEffects("paralyze.move:1:4", "web");
+        state.setWeapon(weapon("melee"));
+
+        var watching = handler.generateCombatPathway(state.getEntity(), state, 1000, WORLD, 0);
+        assertThat(watching.getWaypoints())
+                .allSatisfy(waypoint -> assertThat(waypoint.getTarget().getX()).isZero());
+        verifyNoInteractions(blockMovement);
+
+        state.setWeapon(weapon("ranged"));
+        handler.generateCombatPathway(state.getEntity(), state, 2000, WORLD, 0);
+        verify(vitalDeltaPublisher).publishAttack(any());
     }
 
     @Test

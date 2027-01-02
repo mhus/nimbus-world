@@ -4,6 +4,7 @@ import de.mhus.nimbus.generated.types.EntityPathway;
 import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.world.WEntity;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.HashSet;
@@ -106,6 +107,11 @@ public class SimulationState {
     private final java.util.Map<String, Long> dialogList = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static final long DIALOG_STALE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
+
+    /** Whether an effect keeps the entity from doing this */
+    public boolean isParalyzed(Paralysis paralysis) {
+        return combatData != null && combatData.isParalyzed(paralysis);
+    }
 
     /**
      * Add a player to the dialog list.

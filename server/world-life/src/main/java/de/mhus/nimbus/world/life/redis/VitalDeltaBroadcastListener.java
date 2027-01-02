@@ -9,6 +9,7 @@ import de.mhus.nimbus.world.life.service.WorldDiscoveryService;
 import de.mhus.nimbus.world.shared.gameplay.CombatDefense;
 import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.gameplay.VitalType;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
@@ -235,6 +236,11 @@ public class VitalDeltaBroadcastListener {
         }
 
         combatData.addDot(msg.getDot(), msg.getWeaponItemId());
+        combatData.addHitEffects(msg.getHitEffects(), msg.getWeaponItemId()).stream()
+                .filter(effect -> Paralysis.MOVE.getStat().equals(effect.getStat()))
+                .findFirst()
+                .ifPresent(effect ->
+                        simulatorService.holdInPlace(worldId, state, Math.round(effect.getMaxDuration() * 1000)));
 
         // Apply damage to health
         VitalValue health = combatData.getVital("health");

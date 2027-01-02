@@ -4,11 +4,13 @@ import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.types.ShortcutDefinition;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.world.WItem;
 import de.mhus.nimbus.world.shared.world.WeatherEffect;
 import java.util.LinkedHashSet;
 import java.util.Map;
+import java.util.Set;
 import lombok.AccessLevel;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -62,6 +64,9 @@ public class AdventureData extends EntityCombatData {
     @Getter(AccessLevel.NONE)
     @Setter(AccessLevel.NONE)
     private final transient LinkedHashSet<String> attackConsequences = new LinkedHashSet<>();
+
+    /** What the client knows about the paralysis (transient, not persisted) */
+    private transient Set<Paralysis> lastParalysis = Set.of();
 
     /** Timestamp until which the hands cannot be switched again (transient, not persisted) */
     private transient long nextHandSwitchAllowed;

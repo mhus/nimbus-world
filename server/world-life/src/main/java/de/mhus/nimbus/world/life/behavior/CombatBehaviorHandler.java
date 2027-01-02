@@ -13,6 +13,7 @@ import de.mhus.nimbus.world.shared.gameplay.AreaTiming;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EffectTriggerPublisher;
@@ -100,7 +101,7 @@ public class CombatBehaviorHandler {
         }
 
         return switch (strategy) {
-            case FLEE -> generateFleePathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
+            case FLEE -> generateFleePathway(entity, state, entityPos, attackerPos, currentTime, worldId, epoch);
             case ATTACK_FLEE ->
                 generateAttackFleePathway(entity, state, entityPos, attackerPos, currentTime, worldId, epoch);
             case ATTACK_REPEAT ->
@@ -112,7 +113,14 @@ public class CombatBehaviorHandler {
      * FLEE: Generate pathway running away from attacker.
      */
     private EntityPathway generateFleePathway(
-            WEntity entity, Vector3 entityPos, Vector3 attackerPos, long currentTime, WorldId worldId, int epoch) {
+            WEntity entity,
+            SimulationState state,
+            Vector3 entityPos,
+            Vector3 attackerPos,
+            long currentTime,
+            WorldId worldId,
+            int epoch) {
+        if (state.isParalyzed(Paralysis.MOVE)) return generateWatchPathway(entity, entityPos, attackerPos, currentTime);
         Vector3 fleeDirection = calculateFleeDirection(entityPos, attackerPos);
         double speed = (entity.getSpeed() != null ? entity.getSpeed() : 1.0) * FLEE_SPEED_MULTIPLIER;
 
@@ -149,16 +157,19 @@ public class CombatBehaviorHandler {
             // First phase: move towards attacker and attack
             double distance = distance(entityPos, attackerPos);
             if (distance <= attackRange) {
+                if (state.isParalyzed(Paralysis.FIGHT)) {
+                    return generateWatchPathway(entity, entityPos, attackerPos, currentTime);
+                }
                 performAttack(entity, state, entityPos, attackerPos, worldId);
                 state.setCombatAttackCount(1);
                 return generateAttackInPlacePathway(entity, state, entityPos, attackerPos, currentTime);
             }
             EntityPathway attackPathway =
-                    generateApproachPathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
+                    generateApproachPathway(entity, state, entityPos, attackerPos, currentTime, worldId, epoch);
             return attackPathway;
         } else {
             // Second phase: flee
-            return generateFleePathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
+            return generateFleePathway(entity, state, entityPos, attackerPos, currentTime, worldId, epoch);
         }
     }
 
@@ -178,13 +189,10 @@ public class CombatBehaviorHandler {
 
         if (distance > attackRange) {
             // Move towards attacker
-            return generateApproachPathway(entity, entityPos, attackerPos, currentTime, worldId, epoch);
-        } else if (currentTime < state.getNextAttackTime()) {
-            // In range, but the last attack was announced or still lasts: watch the attacker
-            return generateInPlacePathway(
-                    entity,
-                    currentTime,
-                    List.of(createWaypoint(entityPos, attackerPos, ENTITY_POSES.IDLE, currentTime + ATTACK_POSE_MS)));
+            return generateApproachPathway(entity, state, entityPos, attackerPos, currentTime, worldId, epoch);
+        } else if (currentTime < state.getNextAttackTime() || state.isParalyzed(Paralysis.FIGHT)) {
+            // In range, but it cannot fight or the last attack was announced or still lasts
+            return generateWatchPathway(entity, entityPos, attackerPos, currentTime);
         } else {
             // In range: attack and stay close
             state.setCombatAttackCount(state.getCombatAttackCount() + 1);
@@ -201,7 +209,14 @@ public class CombatBehaviorHandler {
      * Generate pathway approaching the attacker.
      */
     private EntityPathway generateApproachPathway(
-            WEntity entity, Vector3 entityPos, Vector3 attackerPos, long currentTime, WorldId worldId, int epoch) {
+            WEntity entity,
+            SimulationState state,
+            Vector3 entityPos,
+            Vector3 attackerPos,
+            long currentTime,
+            WorldId worldId,
+            int epoch) {
+        if (state.isParalyzed(Paralysis.MOVE)) return generateWatchPathway(entity, entityPos, attackerPos, currentTime);
         Vector3 direction = calculateDirectionTowards(entityPos, attackerPos);
         double speed = entity.getSpeed() != null ? entity.getSpeed() : 1.0;
 
@@ -241,6 +256,15 @@ public class CombatBehaviorHandler {
                         createWaypoint(entityPos, attackerPos, ENTITY_POSES.ATTACK, currentTime + ATTACK_POSE_MS),
                         // Brief idle after attack
                         createWaypoint(entityPos, attackerPos, ENTITY_POSES.IDLE, currentTime + duration)));
+    }
+
+    /** Stay and look at the attacker */
+    private EntityPathway generateWatchPathway(
+            WEntity entity, Vector3 entityPos, Vector3 attackerPos, long currentTime) {
+        return generateInPlacePathway(
+                entity,
+                currentTime,
+                List.of(createWaypoint(entityPos, attackerPos, ENTITY_POSES.IDLE, currentTime + ATTACK_POSE_MS)));
     }
 
     private EntityPathway generateInPlacePathway(WEntity entity, long currentTime, List<Waypoint> waypoints) {
@@ -307,6 +331,7 @@ public class CombatBehaviorHandler {
                 .critMultiplier(combatData.getEffective("critMultiplier"))
                 .weaponItemId(weaponItemId)
                 .dot(WeaponUtil.getDot(state.getWeapon()))
+                .hitEffects(WeaponUtil.getHitEffects(state.getWeapon()))
                 .build();
         double areaRadius = WeaponUtil.getAreaRadius(state.getWeapon());
         if (areaRadius > 0) {

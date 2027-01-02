@@ -25,6 +25,7 @@ import org.apache.commons.lang3.StringUtils;
  *   <li>Combat: physical.damage, physical.accuracy, physical.defense, physical.evasion, etc.</li>
  *   <li>Resistance: resistance.poison, resistance.physical etc., share of damage over time that is taken away
  *       (0.0-1.0)</li>
+ *   <li>{@link Paralysis}: paralyze.move, paralyze.fight, resistance.paralyze shortens them</li>
  *   <li>Percent modifiers: health.maxPercent, physical.damagePercent, etc.</li>
  *   <li>Simple stats: attackSpeed, critChance, critMultiplier</li>
  * </ul>

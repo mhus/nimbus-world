@@ -61,6 +61,7 @@ import {EntityInfoCommand} from "./EntityInfoCommand";
 import {SpawnEntityCommand} from "./SpawnEntityCommand";
 import {SetEntityStatusCommand} from "./SetEntityStatusCommand";
 import {SpeedCommand} from "./SpeedCommand";
+import {ParalyzeCommand} from "./ParalyzeCommand";
 import {ToggleEntityPathwaysCommand} from "./ToggleEntityPathwaysCommand";
 import {WindDirectionCommand, WindGustStrengthCommand, WindStrengthCommand, WindSwayFactorCommand} from "./wind";
 import {UndulationStrengthCommand, UndulationFrequencyCommand, UndulationWavelengthCommand} from "./undulation";
@@ -251,6 +252,7 @@ export class CommandsFactory {
         commandService.registerHandler(new SpawnEntityCommand(appContext));
         commandService.registerHandler(new SetEntityStatusCommand(appContext));
         commandService.registerHandler(new SpeedCommand(appContext));
+        commandService.registerHandler(new ParalyzeCommand(appContext));
         commandService.registerHandler(new OverlayModelCommand(appContext));
         commandService.registerHandler(new ToggleEntityPathwaysCommand(appContext));
 

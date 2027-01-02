@@ -154,6 +154,33 @@ class CombatHandlerTest {
     }
 
     @Test
+    void aParalyzedPlayerCannotFightAndTheClientKnows() {
+        var effects = new EffectHandler(gameplay);
+        when(gameplay.getEffectHandler()).thenReturn(effects);
+        assertThat(combat.isKeptFromFighting(session, data)).isFalse();
+
+        combat.handleIncomingAttack(
+                session,
+                data,
+                VitalDeltaBroadcastMessage.builder()
+                        .sourceEntityId("witch")
+                        .targetEntityId("@p:c1")
+                        .damage(DamageType.PHYSICAL, 50.0)
+                        .physicalAccuracy(1000)
+                        .critMultiplier(1)
+                        .hitEffects("paralyze.fight:1:4")
+                        .build());
+        effects.syncParalysis(session, data);
+
+        assertThat(combat.isKeptFromFighting(session, data)).isTrue();
+        verify(gameplay.getClientService(), times(1)).sendCommand(session, "paralyze", List.of("false", "true"));
+
+        effects.endAll(session, data);
+        assertThat(combat.isKeptFromFighting(session, data)).isFalse();
+        verify(gameplay.getClientService()).sendCommand(session, "paralyze", List.of("false", "false"));
+    }
+
+    @Test
     void aRaisedShieldWearsOutEvenIfItTakesTheWholeDamageOrIsNoLongerHeld() {
         raise("old~a", 100);
 

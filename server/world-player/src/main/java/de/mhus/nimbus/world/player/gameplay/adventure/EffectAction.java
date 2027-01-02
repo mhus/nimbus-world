@@ -106,6 +106,8 @@ public class EffectAction implements GameplayAction {
         WItem item = data.getCachedItems().get(itemId);
         if (!ItemValues.hasUseEffect(item) || !basic.getInventoryHandler().hasItem(data, itemId)) return false;
 
+        // A potion can still be drunk, but no shield can be raised
+        if (Hands.isWearable(item) && basic.getCombatHandler().isKeptFromFighting(session, data)) return false;
         if (Hands.isWearable(item) && !Hands.isInUse(data.getCachedBackpack(), itemId)) {
             basic.getInventoryHandler().sendNotHeld(session);
             return false;

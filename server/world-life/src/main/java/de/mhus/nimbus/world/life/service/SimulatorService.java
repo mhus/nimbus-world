@@ -17,6 +17,7 @@ import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.BaseEffectProcessor;
 import de.mhus.nimbus.world.shared.gameplay.CombatConstants;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.Paralysis;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
@@ -560,6 +561,12 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
             }
         }
 
+        // Paralyzed outside of a fight, e.g. because the attacker is gone
+        if (state.isParalyzed(Paralysis.MOVE)) {
+            if (!state.isPathwayExpired(currentTime)) return Optional.empty();
+            return finishPathway(entity, state, createIdlePathway(entity, currentTime, 1_000), currentTime, worldId);
+        }
+
         // Check dialog pause — entity should stay idle while in dialog
         state.cleanupStaleDialogs();
         if (state.isInDialog() && state.isPathwayExpired(currentTime)) {
@@ -758,10 +765,16 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
      * Used when a dialog starts to stop the entity from moving.
      */
     public void forceIdlePathway(WorldId worldId, String entityId, SimulationState state) {
+        holdInPlace(worldId, state, 10_000);
+        log.info("World {}: Forced idle pathway for entity {} (dialog pause)", worldId, entityId);
+    }
+
+    /** Stop an entity where it is at the moment, all players see it at once. */
+    public void holdInPlace(WorldId worldId, SimulationState state, long durationMs) {
         holdAtCurrentPosition(state);
         WEntity entity = state.getEntity();
         long currentTime = System.currentTimeMillis();
-        EntityPathway idlePathway = createIdlePathway(entity, currentTime, 10_000);
+        EntityPathway idlePathway = createIdlePathway(entity, currentTime, durationMs);
 
         state.setLastPathwayTime(currentTime);
         state.setCurrentPathway(idlePathway);
@@ -770,8 +783,6 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
         // Publish immediately so clients see the stop
         var chunks = calculateAffectedChunks(getCachedWorld(worldId), java.util.List.of(idlePathway));
         pathwayPublisher.publishPathways(worldId, java.util.List.of(idlePathway), chunks);
-
-        log.info("World {}: Forced idle pathway for entity {} (dialog pause)", worldId, entityId);
     }
 
     /**
