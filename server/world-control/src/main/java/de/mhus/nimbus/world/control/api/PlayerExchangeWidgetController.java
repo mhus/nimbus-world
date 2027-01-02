@@ -1,12 +1,12 @@
 package de.mhus.nimbus.world.control.api;
 
-import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.service.ExchangeOffer;
+import de.mhus.nimbus.world.control.service.PlayerExchangeService;
 import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.redis.WorldRedisLockService;
-import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
@@ -37,7 +37,8 @@ import org.springframework.web.bind.annotation.*;
  * - selectedItems: list of itemIds the player wants from the partner's transfer chest
  * - silverOffer / goldOffer: currency the player offers
  * - message: short text message
- * - accepted: whether the player has accepted the current state
+ * - offerId: identifies the terms, it changes with them
+ * - accepted / acceptedOfferId: which offer of the partner the player has accepted
  */
 @RestController
 @RequestMapping("/control/player/exchange")
@@ -49,7 +50,7 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
     private final WLeaseService leaseService;
     private final WChestService chestService;
     private final RCharacterService characterService;
-    private final InventoryService inventoryService;
+    private final PlayerExchangeService exchangeService;
     private final PlayerItemDtoService itemDtoService;
     private final RUserService userService;
     private final SessionCommandService sessionCommandService;
@@ -58,9 +59,16 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
 
     // --- DTOs ---
 
-    public record SelectedItem(String itemId, int amount) {}
+    public record UpdateRequest(
+            List<ExchangeOffer.SelectedItem> selectedItems, int silverOffer, int goldOffer, String message) {}
 
-    public record UpdateRequest(List<SelectedItem> selectedItems, int silverOffer, int goldOffer, String message) {}
+    /** @param partnerOfferId the offer of the partner that the player has seen and accepts */
+    public record AcceptRequest(
+            List<ExchangeOffer.SelectedItem> selectedItems,
+            int silverOffer,
+            int goldOffer,
+            String message,
+            String partnerOfferId) {}
 
     /**
      * Load exchange data: both transfer chests (enriched with item details), currency balances, offer state.
@@ -124,27 +132,28 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         // My currency & offer
         result.put("mySilver", mySilver);
         result.put("myGold", myGold);
-        result.put("mySilverOffer", toInt(myLease.getLeaseData().get("silverOffer")));
-        result.put("myGoldOffer", toInt(myLease.getLeaseData().get("goldOffer")));
-        result.put("mySelectedItems", toSelectedItemList(myLease.getLeaseData().get("selectedItems")));
-        result.put("myMessage", toString(myLease.getLeaseData().get("message")));
-        result.put("myAccepted", toBool(myLease.getLeaseData().get("accepted")));
+        ExchangeOffer mine = ExchangeOffer.fromLeaseData(myLease.getLeaseData());
+        ExchangeOffer partner = ExchangeOffer.fromLeaseData(partnerLease.getLeaseData());
+        result.put("mySilverOffer", mine.silver());
+        result.put("myGoldOffer", mine.gold());
+        result.put("mySelectedItems", mine.selectedItems());
+        result.put("myMessage", mine.message());
+        result.put("myAccepted", mine.accepts(partner));
 
         // Partner offer
-        result.put("partnerSilverOffer", toInt(partnerLease.getLeaseData().get("silverOffer")));
-        result.put("partnerGoldOffer", toInt(partnerLease.getLeaseData().get("goldOffer")));
-        result.put(
-                "partnerSelectedItems",
-                toSelectedItemList(partnerLease.getLeaseData().get("selectedItems")));
-        result.put("partnerMessage", toString(partnerLease.getLeaseData().get("message")));
-        result.put("partnerAccepted", toBool(partnerLease.getLeaseData().get("accepted")));
+        result.put("partnerOfferId", partner.offerId());
+        result.put("partnerSilverOffer", partner.silver());
+        result.put("partnerGoldOffer", partner.gold());
+        result.put("partnerSelectedItems", partner.selectedItems());
+        result.put("partnerMessage", partner.message());
+        result.put("partnerAccepted", partner.accepts(mine));
 
         return ResponseEntity.ok(result);
     }
 
     /**
      * Update my exchange offer: selected items from partner's chest, currency offer, message.
-     * Resets both players' accepted state.
+     * New terms have to be accepted by both players again.
      */
     @PostMapping("/update")
     @Operation(summary = "Update exchange offer")
@@ -162,33 +171,16 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         if (myLeaseOpt.isEmpty()) return notFound("Exchange lease not found");
 
         WLease myLease = myLeaseOpt.get();
-        String partnerLeaseId = (String) myLease.getLeaseData().get("partnerLeaseId");
         String partnerEntityId = myLease.getResourceId();
 
-        if (body.silverOffer() < 0 || body.goldOffer() < 0) return bad("Offers must be non-negative");
-
-        String msg = forbiddenWordFilter.filter(body.message() != null ? body.message() : "");
-        if (msg.length() > 140) return bad("Message must be 140 characters or less");
-
-        // Update my offer
-        leaseService.setLeaseDataValues(
-                myLease.getLeaseId(),
-                Map.of(
-                        "selectedItems",
-                        body.selectedItems() != null ? body.selectedItems() : List.of(),
-                        "silverOffer",
-                        body.silverOffer(),
-                        "goldOffer",
-                        body.goldOffer(),
-                        "message",
-                        msg,
-                        "accepted",
-                        false));
-
-        // Reset partner's accepted
-        if (partnerLeaseId != null) {
-            leaseService.setLeaseDataValue(partnerLeaseId, "accepted", false);
+        ExchangeOffer offer;
+        try {
+            offer = ExchangeOffer.fromLeaseData(myLease.getLeaseData())
+                    .withTerms(body.selectedItems(), body.silverOffer(), body.goldOffer(), toMessage(body.message()));
+        } catch (IllegalArgumentException e) {
+            return bad(e.getMessage());
         }
+        leaseService.setLeaseDataValues(myLease.getLeaseId(), offer.toLeaseData());
 
         // Notify partner
         sessionCommandService.sendNotification(
@@ -197,22 +189,20 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         log.info(
                 "Player {} updated exchange: {} items selected, silver={}, gold={}",
                 playerName,
-                body.selectedItems() != null ? body.selectedItems().size() : 0,
-                body.silverOffer(),
-                body.goldOffer());
+                offer.items().size(),
+                offer.silver(),
+                offer.gold());
         return ResponseEntity.ok(Map.of("updated", true));
     }
 
     /**
-     * Accept the current exchange state. Saves own offer values and sets accepted=true
-     * without resetting partner's accepted. If both accepted, execute the transfer.
+     * Accept the offer of the partner that the player has seen, together with the own terms. If the own terms are new,
+     * the partner has to accept them again. If both have accepted each other's offer, execute the transfer.
      */
     @PostMapping("/accept")
     @Operation(summary = "Accept exchange")
     public ResponseEntity<?> acceptExchange(
-            HttpServletRequest request,
-            @RequestParam String progressId,
-            @RequestBody(required = false) UpdateRequest body) {
+            HttpServletRequest request, @RequestParam String progressId, @RequestBody AcceptRequest body) {
 
         String userId = (String) request.getAttribute(AccessFilterBase.ATTR_USER_ID);
         String worldId = (String) request.getAttribute(AccessFilterBase.ATTR_WORLD_ID);
@@ -228,27 +218,33 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         String partnerLeaseId = (String) myLease.getLeaseData().get("partnerLeaseId");
         String partnerEntityId = myLease.getResourceId();
 
-        // Save own offer values + set accepted=true (do NOT reset partner's accepted)
-        Map<String, Object> updates = new HashMap<>();
-        if (body != null) {
-            String msg = forbiddenWordFilter.filter(body.message() != null ? body.message() : "");
-            if (msg.length() > 140) return bad("Message must be 140 characters or less");
-            updates.put("selectedItems", body.selectedItems() != null ? body.selectedItems() : List.of());
-            updates.put("silverOffer", Math.max(0, body.silverOffer()));
-            updates.put("goldOffer", Math.max(0, body.goldOffer()));
-            updates.put("message", msg);
-        }
-        updates.put("accepted", true);
-        leaseService.setLeaseDataValues(myLease.getLeaseId(), updates);
-
         var partnerLeaseOpt = leaseService.findByLeaseId(partnerLeaseId);
         if (partnerLeaseOpt.isEmpty()) {
             return bad("Partner exchange lease not found — exchange may have been cancelled");
         }
+        ExchangeOffer partnerOffer =
+                ExchangeOffer.fromLeaseData(partnerLeaseOpt.get().getLeaseData());
+        if (!partnerOffer.offerId().equals(body.partnerOfferId())) {
+            return conflict("The partner has changed the offer, please check it again");
+        }
 
-        boolean partnerAccepted = toBool(partnerLeaseOpt.get().getLeaseData().get("accepted"));
+        ExchangeOffer stored = ExchangeOffer.fromLeaseData(myLease.getLeaseData());
+        ExchangeOffer offer;
+        try {
+            offer = stored.withTerms(
+                            body.selectedItems(), body.silverOffer(), body.goldOffer(), toMessage(body.message()))
+                    .accepting(partnerOffer.offerId());
+        } catch (IllegalArgumentException e) {
+            return bad(e.getMessage());
+        }
+        leaseService.setLeaseDataValues(myLease.getLeaseId(), offer.toLeaseData());
 
-        if (!partnerAccepted) {
+        // Read again, the partner may have accepted or changed the offer meanwhile
+        partnerOffer = leaseService
+                .findByLeaseId(partnerLeaseId)
+                .map(lease -> ExchangeOffer.fromLeaseData(lease.getLeaseData()))
+                .orElse(partnerOffer);
+        if (!partnerOffer.accepts(offer)) {
             sessionCommandService.sendNotification(
                     SessionCommandTarget.PLAYER,
                     partnerEntityId,
@@ -276,12 +272,19 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
             if (myFresh.isEmpty() || partnerFresh.isEmpty()) {
                 return ResponseEntity.ok(Map.of("accepted", true, "completed", false));
             }
-            if (!toBool(partnerFresh.get().getLeaseData().get("accepted"))) {
+            ExchangeOffer myAgreed = ExchangeOffer.fromLeaseData(myFresh.get().getLeaseData());
+            ExchangeOffer partnerAgreed =
+                    ExchangeOffer.fromLeaseData(partnerFresh.get().getLeaseData());
+            if (!myAgreed.accepts(partnerAgreed) || !partnerAgreed.accepts(myAgreed)) {
                 return ResponseEntity.ok(Map.of("accepted", true, "completed", false));
             }
 
-            var result = executeTransfer(worldId, myFresh.get(), partnerFresh.get());
-            if (result != null) return result;
+            var myPlayerId = PlayerId.of(playerName).orElse(null);
+            var partnerPlayerId = PlayerId.of(partnerEntityId).orElse(null);
+            if (myPlayerId == null || partnerPlayerId == null) return bad("Invalid player IDs");
+            var problem = exchangeService.execute(
+                    WorldId.unchecked(worldId), myPlayerId, myAgreed, partnerPlayerId, partnerAgreed);
+            if (problem.isPresent()) return bad(problem.get());
 
             leaseService.release(myLease.getLeaseId());
             leaseService.release(partnerLeaseId);
@@ -329,139 +332,12 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         return ResponseEntity.ok(Map.of("cancelled", true));
     }
 
-    // --- Transfer execution ---
-
-    /**
-     * Execute the atomic item and currency transfer.
-     * Each player's selectedItems are items they WANT from the partner's transfer chest.
-     * Each player's silverOffer/goldOffer is currency they GIVE.
-     */
-    private ResponseEntity<?> executeTransfer(String worldId, WLease leaseA, WLease leaseB) {
-        String playerA = leaseA.getPlayerId();
-        String playerB = leaseB.getPlayerId();
-
-        var playerIdA = PlayerId.of(playerA).orElse(null);
-        var playerIdB = PlayerId.of(playerB).orElse(null);
-        if (playerIdA == null || playerIdB == null) return bad("Invalid player IDs");
-
-        // A wants these items (with amounts) from B's chest
-        List<SelectedItem> wantedByA = toSelectedItemList(leaseA.getLeaseData().get("selectedItems"));
-        // B wants these items (with amounts) from A's chest
-        List<SelectedItem> wantedByB = toSelectedItemList(leaseB.getLeaseData().get("selectedItems"));
-
-        int silverOfferA = toInt(leaseA.getLeaseData().get("silverOffer"));
-        int silverOfferB = toInt(leaseB.getLeaseData().get("silverOffer"));
-        int goldOfferA = toInt(leaseA.getLeaseData().get("goldOffer"));
-        int goldOfferB = toInt(leaseB.getLeaseData().get("goldOffer"));
-
-        WChest chestA = chestService.getOrCreateUserTransferChest(worldId, playerIdA);
-        WChest chestB = chestService.getOrCreateUserTransferChest(worldId, playerIdB);
-
-        // Validate: requested items must be in chest with sufficient amount
-        Map<String, ItemRef> chestAItems = indexByItemId(chestA.getItems());
-        Map<String, ItemRef> chestBItems = indexByItemId(chestB.getItems());
-
-        for (SelectedItem sel : wantedByA) {
-            ItemRef ref = chestBItems.get(sel.itemId());
-            if (ref == null) return bad("Item " + sel.itemId() + " not in partner's chest");
-            if (ref.getAmount() < sel.amount()) return bad("Not enough " + sel.itemId() + " in partner's chest");
-        }
-        for (SelectedItem sel : wantedByB) {
-            ItemRef ref = chestAItems.get(sel.itemId());
-            if (ref == null) return bad("Item " + sel.itemId() + " not in your chest");
-            if (ref.getAmount() < sel.amount()) return bad("Not enough " + sel.itemId() + " in your chest");
-        }
-
-        var regionId = WorldId.unchecked(worldId).getRegionId();
-        var charA = characterService.findByRegionAndName(regionId, playerIdA.getCharacterId());
-        var charB = characterService.findByRegionAndName(regionId, playerIdB.getCharacterId());
-        if (charA.isEmpty() || charB.isEmpty()) return bad("Character not found");
-
-        // --- Phase 1: Take currency ---
-        if (silverOfferA > 0) {
-            if (!characterService.changeSilver(charA.get().getId(), -silverOfferA)) {
-                return bad("Insufficient silver");
-            }
-        }
-        if (silverOfferB > 0) {
-            if (!characterService.changeSilver(charB.get().getId(), -silverOfferB)) {
-                if (silverOfferA > 0) characterService.changeSilver(charA.get().getId(), silverOfferA);
-                return bad("Partner has insufficient silver");
-            }
-        }
-
-        var userA = userService.getByUsername(playerIdA.getUserId());
-        var userB = userService.getByUsername(playerIdB.getUserId());
-        if (goldOfferA > 0) {
-            if (userA.isEmpty() || !userService.changeGold(userA.get().getId(), -goldOfferA)) {
-                if (silverOfferA > 0) characterService.changeSilver(charA.get().getId(), silverOfferA);
-                if (silverOfferB > 0) characterService.changeSilver(charB.get().getId(), silverOfferB);
-                return bad("Insufficient gold");
-            }
-        }
-        if (goldOfferB > 0) {
-            if (userB.isEmpty() || !userService.changeGold(userB.get().getId(), -goldOfferB)) {
-                if (goldOfferA > 0 && userA.isPresent())
-                    userService.changeGold(userA.get().getId(), goldOfferA);
-                if (silverOfferA > 0) characterService.changeSilver(charA.get().getId(), silverOfferA);
-                if (silverOfferB > 0) characterService.changeSilver(charB.get().getId(), silverOfferB);
-                return bad("Partner has insufficient gold");
-            }
-        }
-
-        // --- Phase 2: Move items ---
-        // Items B wanted from A's chest → reduce in A's chest, add to B's backpack
-        for (SelectedItem sel : wantedByB) {
-            ItemRef ref = chestAItems.get(sel.itemId());
-            if (ref.getAmount() <= sel.amount()) {
-                // Take all — remove entire item from chest
-                chestService.removeItemAtomic(chestA.getId(), sel.itemId());
-            } else {
-                // Take partial — reduce amount in chest
-                chestService.updateItemAmount(chestA.getId(), sel.itemId(), ref.getAmount() - sel.amount());
-            }
-            inventoryService.give(charB.get().getId(), WorldId.unchecked(worldId), sel.itemId(), sel.amount());
-        }
-        // Items A wanted from B's chest → reduce in B's chest, add to A's backpack
-        for (SelectedItem sel : wantedByA) {
-            ItemRef ref = chestBItems.get(sel.itemId());
-            if (ref.getAmount() <= sel.amount()) {
-                chestService.removeItemAtomic(chestB.getId(), sel.itemId());
-            } else {
-                chestService.updateItemAmount(chestB.getId(), sel.itemId(), ref.getAmount() - sel.amount());
-            }
-            inventoryService.give(charA.get().getId(), WorldId.unchecked(worldId), sel.itemId(), sel.amount());
-        }
-
-        // --- Phase 3: Distribute currency ---
-        if (silverOfferA > 0) characterService.changeSilver(charB.get().getId(), silverOfferA);
-        if (silverOfferB > 0) characterService.changeSilver(charA.get().getId(), silverOfferB);
-        if (goldOfferA > 0 && userB.isPresent())
-            userService.changeGold(userB.get().getId(), goldOfferA);
-        if (goldOfferB > 0 && userA.isPresent())
-            userService.changeGold(userA.get().getId(), goldOfferB);
-
-        log.info(
-                "Transfer executed: A wants {} items from B, B wants {} items from A, silver A:{}/B:{}, gold A:{}/B:{}",
-                wantedByA.size(),
-                wantedByB.size(),
-                silverOfferA,
-                silverOfferB,
-                goldOfferA,
-                goldOfferB);
-        return null;
-    }
-
     // --- Helper methods ---
 
-    private Map<String, ItemRef> indexByItemId(List<ItemRef> items) {
-        Map<String, ItemRef> map = new LinkedHashMap<>();
-        if (items != null) {
-            for (ItemRef ref : items) {
-                map.put(ref.getItemId(), ref);
-            }
-        }
-        return map;
+    private String toMessage(String message) {
+        String filtered = forbiddenWordFilter.filter(message != null ? message : "");
+        if (filtered.length() > 140) throw new IllegalArgumentException("Message must be 140 characters or less");
+        return filtered;
     }
 
     private String resolveCharacterName(String entityId) {
@@ -471,22 +347,6 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
         return entityId.startsWith("@") ? entityId.substring(1) : entityId;
     }
 
-    private int toInt(Object value) {
-        if (value == null) return 0;
-        if (value instanceof Number n) return n.intValue();
-        try {
-            return Integer.parseInt(value.toString());
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private boolean toBool(Object value) {
-        if (value == null) return false;
-        if (value instanceof Boolean b) return b;
-        return "true".equals(value.toString());
-    }
-
     /**
      * Builds a stable lock key for an exchange pair independent of which of the
      * two players calls accept (the ids are sorted), so both concurrent accepts
@@ -494,32 +354,5 @@ public class PlayerExchangeWidgetController extends BaseEditorController {
      */
     private static String pairLockKey(String leaseA, String leaseB) {
         return leaseA.compareTo(leaseB) <= 0 ? leaseA + ":" + leaseB : leaseB + ":" + leaseA;
-    }
-
-    private String toString(Object value) {
-        if (value == null) return "";
-        return value.toString();
-    }
-
-    @SuppressWarnings("unchecked")
-    private List<SelectedItem> toSelectedItemList(Object value) {
-        if (value == null) return List.of();
-        if (value instanceof List<?> list) {
-            List<SelectedItem> result = new ArrayList<>();
-            for (Object item : list) {
-                if (item instanceof SelectedItem si) {
-                    result.add(si);
-                } else if (item instanceof Map<?, ?> map) {
-                    String itemId =
-                            map.get("itemId") != null ? map.get("itemId").toString() : null;
-                    int amount = map.get("amount") instanceof Number n ? n.intValue() : 1;
-                    if (itemId != null && amount > 0) {
-                        result.add(new SelectedItem(itemId, amount));
-                    }
-                }
-            }
-            return result;
-        }
-        return List.of();
     }
 }

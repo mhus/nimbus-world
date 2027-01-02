@@ -6,6 +6,7 @@ import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.shared.utils.TypeUtil;
 import de.mhus.nimbus.world.shared.region.RItemService;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -13,9 +14,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.bson.Document;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,30 +63,37 @@ public class WItemPositionService {
                 .build());
         String chunk = chunkKey(worldId, position);
         vacate(worldId, chunk, position, epoch);
-        return insert(worldId, chunk, itemBlockRef, epoch, false);
+        return insert(worldId, chunk, itemBlockRef, epoch);
     }
 
     /**
-     * Take the item away that lies at a position.
+     * Take the item away that lies at a position. Only one gets it if several try it at the same time.
      *
      * @return the item, empty if there is none
      */
     @Transactional
     public Optional<WItemPosition> remove(WorldId worldId, Vector3Int position, int epoch) {
-        Optional<WItemPosition> removed = getItemAt(worldId, position.getX(), position.getY(), position.getZ(), epoch);
-        if (removed.isEmpty()) {
-            return removed;
+        WItemPosition item = getItemAt(worldId, position.getX(), position.getY(), position.getZ(), epoch)
+                .orElse(null);
+        if (item == null) {
+            return Optional.empty();
         }
         String chunk = chunkKey(worldId, position);
+        if (!storedWorldId(worldId).equals(item.getWorldId())) {
+            return hide(worldId, chunk, position, item, epoch) ? Optional.of(item) : Optional.empty();
+        }
+        if (!release(item, isPlayerInstance(worldId), epoch)) {
+            return Optional.empty();
+        }
         vacate(worldId, chunk, position, epoch);
         if (isPlayerInstance(worldId)) {
             // What was put there in the instance may cover an item of the base world, it must not appear again
             baseItems(worldId, chunk, epoch).stream()
-                    .filter(item -> isAt(item, position))
+                    .filter(covered -> isAt(covered, position))
                     .findFirst()
-                    .ifPresent(item -> insert(worldId, chunk, item.getPublicData(), epoch, true));
+                    .ifPresent(covered -> hide(worldId, chunk, position, covered, epoch));
         }
-        return removed;
+        return Optional.of(item);
     }
 
     /**
@@ -144,30 +154,59 @@ public class WItemPositionService {
             if (!isAt(item, position)) {
                 continue;
             }
-            List<Integer> epoches = item.getEpoches() == null
-                    ? List.of()
-                    : item.getEpoches().stream().filter(other -> other != epoch).toList();
-            if (instance || epoches.isEmpty() || !item.isEnabled()) {
-                repository.delete(item);
-            } else if (epoches.size() < item.getEpoches().size()) {
-                item.setEpoches(new ArrayList<>(epoches));
-                item.touchUpdate();
-                repository.save(item);
-            }
+            release(item, instance, epoch);
         }
     }
 
-    private WItemPosition insert(WorldId worldId, String chunk, ItemBlockRef item, int epoch, boolean tombstone) {
-        WItemPosition position = WItemPosition.builder()
+    /**
+     * Take a stored item out of an epoch, it is deleted if no other one uses it.
+     *
+     * @return false if somebody else was faster
+     */
+    private boolean release(WItemPosition item, boolean instance, int epoch) {
+        boolean usedInOthers =
+                item.getEpoches() != null && item.getEpoches().stream().anyMatch(other -> other != epoch);
+        Query query = new Query(Criteria.where("id").is(item.getId()));
+        if (instance || !usedInOthers || !item.isEnabled()) {
+            return mongoTemplate.remove(query, WItemPosition.class).getDeletedCount() > 0;
+        }
+        query.addCriteria(Criteria.where("epoches").is(epoch));
+        Update update = new Update().pull("epoches", epoch).set("updatedAt", Instant.now());
+        return mongoTemplate.updateFirst(query, update, WItemPosition.class).getModifiedCount() > 0;
+    }
+
+    private WItemPosition insert(WorldId worldId, String chunk, ItemBlockRef item, int epoch) {
+        return repository.save(position(worldId, chunk, item, epoch).build());
+    }
+
+    /**
+     * Hide an item of the base world in an instance. The tombstone has the place as its id, so there is only one.
+     *
+     * @return false if it is already hidden
+     */
+    private boolean hide(WorldId worldId, String chunk, Vector3Int place, WItemPosition item, int epoch) {
+        try {
+            repository.insert(position(worldId, chunk, item.getPublicData(), epoch)
+                    .id(storedWorldId(worldId) + "/" + TypeUtil.toStringWorldCoord(place) + "/" + epoch)
+                    .tombstone(true)
+                    .build());
+            return true;
+        } catch (DuplicateKeyException e) {
+            return false;
+        }
+    }
+
+    private static WItemPosition.WItemPositionBuilder position(
+            WorldId worldId, String chunk, ItemBlockRef item, int epoch) {
+        Instant now = Instant.now();
+        return WItemPosition.builder()
                 .worldId(storedWorldId(worldId))
                 .itemId(item.getName())
                 .chunk(chunk)
                 .publicData(item)
                 .epoches(new ArrayList<>(List.of(epoch)))
-                .tombstone(tombstone)
-                .build();
-        position.touchCreate();
-        return repository.save(position);
+                .createdAt(now)
+                .updatedAt(now);
     }
 
     private static boolean isAt(WItemPosition item, Vector3Int position) {

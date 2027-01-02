@@ -7,6 +7,7 @@ import de.mhus.nimbus.world.shared.gameplay.Hands;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -18,6 +19,7 @@ import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 
 /**
@@ -82,15 +84,19 @@ public class InventoryService {
         PlayerBackpack backpack = character.getBackpack();
         Map<WEARABLE_SLOT, String> worn =
                 backpack == null || backpack.getWearingItemIds() == null ? Map.of() : backpack.getWearingItemIds();
-        Map<WEARABLE_SLOT, String> released = new EnumMap<>(WEARABLE_SLOT.class);
-        if (worn.get(slot) != null) released.put(slot, worn.get(slot));
+        Map<WEARABLE_SLOT, String> expected = new EnumMap<>(WEARABLE_SLOT.class);
+        expected.put(slot, worn.get(slot));
 
+        Set<WEARABLE_SLOT> released = EnumSet.of(slot);
         WEARABLE_SLOT otherHand = Hands.partnerOf(slot);
-        String otherItemId = otherHand == null ? null : worn.get(otherHand);
-        if (otherItemId != null && (isTwoHanded(worldId, itemId) || isTwoHanded(worldId, otherItemId))) {
-            released.put(otherHand, otherItemId);
+        if (otherHand != null) {
+            String otherItemId = worn.get(otherHand);
+            expected.put(otherHand, otherItemId);
+            if (otherItemId != null && (isTwoHanded(worldId, itemId) || isTwoHanded(worldId, otherItemId))) {
+                released.add(otherHand);
+            }
         }
-        return characterService.equipItem(character.getId(), itemId, slot, released);
+        return characterService.equipItem(character.getId(), itemId, slot, expected, released);
     }
 
     private boolean isTwoHanded(WorldId worldId, String itemId) {
@@ -110,6 +116,8 @@ public class InventoryService {
      *
      * @throws IllegalArgumentException if a unique item is used twice or does not belong to the character, nothing is
      *     changed then
+     * @throws org.springframework.dao.OptimisticLockingFailureException if the character has changed since it was
+     *     loaded, nothing is changed then
      */
     public void replaceBackpack(RCharacter character, PlayerBackpack requested) {
         WorldId region = WorldId.unchecked(WorldId.COLLECTION_REGION + ":" + character.getRegionId());
@@ -125,13 +133,12 @@ public class InventoryService {
             if (!kept.add(itemId)) throw new IllegalArgumentException("A unique item exists only once: " + itemId);
         });
 
+        List<String> created = new ArrayList<>();
         Map<String, Integer> newItems = new HashMap<>();
         items.forEach((itemId, amount) -> {
             if (amount == null || amount <= 0) return;
             if (isUniqueTemplate(region, itemId)) {
-                IntStream.range(0, amount)
-                        .forEach(i ->
-                                newItems.put(itemService.create(region, itemId).getItemId(), 1));
+                IntStream.range(0, amount).forEach(i -> newItems.put(create(region, itemId, created), 1));
             } else {
                 newItems.put(itemId, ItemIds.isInstance(itemId) ? 1 : amount);
             }
@@ -139,11 +146,7 @@ public class InventoryService {
         Map<WEARABLE_SLOT, String> newWorn = new EnumMap<>(WEARABLE_SLOT.class);
         worn.forEach((slot, itemId) -> {
             if (StringUtils.isBlank(itemId)) return;
-            newWorn.put(
-                    slot,
-                    isUniqueTemplate(region, itemId)
-                            ? itemService.create(region, itemId).getItemId()
-                            : itemId);
+            newWorn.put(slot, isUniqueTemplate(region, itemId) ? create(region, itemId, created) : itemId);
         });
 
         Set<String> removed =
@@ -160,8 +163,32 @@ public class InventoryService {
                     .values()
                     .removeIf(shortcut -> shortcut != null && removed.contains(shortcut.getItemId()));
         }
-        characterService.updateCharater(character);
+        try {
+            characterService.updateCharater(character);
+        } catch (OptimisticLockingFailureException e) {
+            created.forEach(itemId -> itemService.delete(character.getRegionId(), itemId));
+            throw e;
+        }
         removed.forEach(itemId -> itemService.delete(character.getRegionId(), itemId));
+    }
+
+    /** Whether two backpacks hold the same items, in the bag and worn. */
+    public static boolean holdsSame(PlayerBackpack one, PlayerBackpack other) {
+        return itemsOf(one).equals(itemsOf(other)) && wornOf(one).equals(wornOf(other));
+    }
+
+    private static Map<String, Integer> itemsOf(PlayerBackpack backpack) {
+        return backpack == null || backpack.getItemIds() == null ? Map.of() : backpack.getItemIds();
+    }
+
+    private static Map<WEARABLE_SLOT, String> wornOf(PlayerBackpack backpack) {
+        return backpack == null || backpack.getWearingItemIds() == null ? Map.of() : backpack.getWearingItemIds();
+    }
+
+    private String create(WorldId region, String templateId, List<String> created) {
+        String itemId = itemService.create(region, templateId).getItemId();
+        created.add(itemId);
+        return itemId;
     }
 
     private boolean isUniqueTemplate(WorldId region, String itemId) {

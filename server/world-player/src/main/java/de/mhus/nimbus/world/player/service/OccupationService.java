@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.player.service;
 
 import de.mhus.nimbus.generated.types.EntityModel;
 import de.mhus.nimbus.generated.types.ItemBlockRef;
+import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.player.session.SessionClosedConsumer;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
@@ -9,6 +10,8 @@ import de.mhus.nimbus.world.shared.world.ItemPlacementService;
 import de.mhus.nimbus.world.shared.world.WEntityModelService;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -150,8 +153,9 @@ public class OccupationService implements SessionClosedConsumer {
         String occupiedItemId = session.getOccupiedItemId();
 
         // If this was a world item occupation, recreate the WItemPosition at current player position
-        if (StringUtils.isNotBlank(occupiedItemId) && session.getLastPosition() != null) {
-            recreateItemAtPosition(session, occupiedItemId, occupiedModelId);
+        if (StringUtils.isNotBlank(occupiedItemId) && !recreateItem(session, occupiedItemId)) {
+            clientService.sendSystemNotification(session, "Occupation", "There is no room for it here.");
+            return false;
         }
 
         // Clear occupation state
@@ -201,25 +205,33 @@ public class OccupationService implements SessionClosedConsumer {
         entityStatusPublisher.publishStatusUpdate(worldId, entityId, statusFields, session.getSessionId());
     }
 
-    private void recreateItemAtPosition(PlayerSession session, String itemId, String modelId) {
+    /**
+     * Put the occupied item back into the world with all its data (texture/scale/title/...), where the player is. If
+     * that is not known or not possible, where it was taken from.
+     */
+    private boolean recreateItem(PlayerSession session, String itemId) {
         ItemBlockRef ref = session.getOccupiedItemRef();
-        if (ref == null) {
-            log.warn("Cannot recreate occupied item {} — no cached item data in session (item stays removed)", itemId);
-            return;
-        }
-        // Recreate the item at the player's current position, preserving all other
-        // data (texture/scale/title/...) captured when the item was occupied.
+        Vector3 origin = ref.getPosition();
         ref.setName(itemId);
-        ref.setPosition(session.getLastPosition());
+        return Stream.of(Optional.ofNullable(session.getLastPosition()), Optional.of(origin))
+                .flatMap(Optional::stream)
+                .anyMatch(position -> putIntoWorld(session, ref, position));
+    }
+
+    private boolean putIntoWorld(PlayerSession session, ItemBlockRef ref, Vector3 position) {
+        ref.setPosition(position);
         try {
             itemPlacementService.putOnTop(session.getWorldId(), ref, session.getEpoch());
-            log.info(
-                    "Recreated occupied item {} at position {} for player {}",
-                    itemId,
-                    session.getLastPosition(),
-                    session.getEntityId());
-        } catch (Exception e) {
-            log.error("Failed to recreate occupied item {} for player {}", itemId, session.getEntityId(), e);
+            log.info("Recreated occupied item {} at {} for player {}", ref.getName(), position, session.getEntityId());
+            return true;
+        } catch (RuntimeException e) {
+            log.error(
+                    "Failed to recreate occupied item {} at {} for player {}",
+                    ref.getName(),
+                    position,
+                    session.getEntityId(),
+                    e);
+            return false;
         }
     }
 

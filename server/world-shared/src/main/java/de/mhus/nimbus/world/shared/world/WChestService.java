@@ -311,21 +311,15 @@ public class WChestService {
     }
 
     /**
-     * Add an item reference to a chest.
-     * Simply adds the item. Does NOT check for duplicates or merge amounts.
+     * Add an item to a chest, to the amount that is already there.
+     *
+     * @throws IllegalArgumentException if the chest does not exist or the unique item is already in it
      */
-    @Transactional
-    public Optional<WChest> addItem(String chestId, ItemRef itemRef) {
+    public void addItem(String chestId, ItemRef itemRef) {
         checkAmount(itemRef.getItemId(), itemRef.getAmount());
-        return updateChest(chestId, chest -> {
-            chest.getItems().add(itemRef);
-            log.info(
-                    "ItemRef added to chest: chestId={}, itemId={}, amount={}, totalItems={}",
-                    chestId,
-                    itemRef.getItemId(),
-                    itemRef.getAmount(),
-                    chest.getItems().size());
-        });
+        if (!putItem(chestId, itemRef)) {
+            throw new IllegalArgumentException("Could not add item to chest: " + itemRef.getItemId());
+        }
     }
 
     private static void checkAmount(String itemId, int amount) {
@@ -337,152 +331,100 @@ public class WChestService {
     /**
      * Update the amount of an existing item in a chest.
      */
-    @Transactional
-    public Optional<WChest> updateItemAmount(String chestId, String itemId, int newAmount) {
+    public void updateItemAmount(String chestId, String itemId, int newAmount) {
         if (newAmount <= 0) {
             throw new IllegalArgumentException("Amount must be greater than 0. Use removeItem() to delete.");
         }
         checkAmount(itemId, newAmount);
-
-        return updateChest(chestId, chest -> {
-            int existingIndex = -1;
-            for (int i = 0; i < chest.getItems().size(); i++) {
-                if (chest.getItems().get(i).getItemId().equals(itemId)) {
-                    existingIndex = i;
-                    break;
-                }
-            }
-
-            if (existingIndex >= 0) {
-                ItemRef existing = chest.getItems().get(existingIndex);
-                ItemRef updated = ItemRef.builder()
-                        .itemId(existing.getItemId())
-                        .name(existing.getName())
-                        .texture(existing.getTexture())
-                        .amount(newAmount)
-                        .build();
-
-                chest.getItems().set(existingIndex, updated);
-                log.info(
-                        "ItemRef amount updated in chest: chestId={}, itemId={}, oldAmount={}, newAmount={}",
-                        chestId,
-                        itemId,
-                        existing.getAmount(),
-                        newAmount);
-            } else {
-                log.warn("ItemRef not found for amount update: chestId={}, itemId={}", chestId, itemId);
-                throw new IllegalArgumentException("Item not found in chest: " + itemId);
-            }
-        });
+        Update update = new Update().set("items.$.amount", newAmount).set("updatedAt", Instant.now());
+        if (mongoTemplate
+                        .updateFirst(entryOf(chestId, Criteria.where("itemId").is(itemId)), update, WChest.class)
+                        .getMatchedCount()
+                == 0) {
+            throw new IllegalArgumentException("Item not found in chest: " + itemId);
+        }
+        log.info("Amount updated in chest: chestId={}, itemId={}, newAmount={}", chestId, itemId, newAmount);
     }
 
     /**
-     * Remove an item reference from a chest by item ID.
-     * Only removes the first occurrence.
+     * Remove an entry from a chest with everything that it holds. Only the first one if there are several.
+     *
+     * @return false if the item is not in the chest or its amount has changed meanwhile, nothing is removed then
      */
-    @Transactional
-    public Optional<WChest> removeItem(String chestId, String itemId) {
-        return updateChest(chestId, chest -> {
-            log.debug(
-                    "Removing ItemRef from chest: chestId={}, itemId={}, currentItems={}",
-                    chestId,
-                    itemId,
-                    chest.getItems().size());
-
-            int indexToRemove = -1;
-            for (int i = 0; i < chest.getItems().size(); i++) {
-                if (chest.getItems().get(i).getItemId().equals(itemId)) {
-                    indexToRemove = i;
-                    break;
-                }
-            }
-
-            if (indexToRemove >= 0) {
-                ItemRef removed = chest.getItems().remove(indexToRemove);
-                log.info(
-                        "ItemRef removed from chest: chestId={}, itemId={}, removedAmount={}, remainingItems={}",
-                        chestId,
-                        itemId,
-                        removed.getAmount(),
-                        chest.getItems().size());
-            } else {
-                log.warn("ItemRef not found in chest: chestId={}, itemId={}", chestId, itemId);
-            }
-        });
+    public boolean removeItem(String chestId, String itemId) {
+        return repository
+                .findById(chestId)
+                .flatMap(chest -> chest.getItems().stream()
+                        .filter(item -> itemId.equals(item.getItemId()))
+                        .findFirst())
+                .flatMap(item -> takeItem(chestId, itemId, item.getAmount()))
+                .isPresent();
     }
 
     // ===== Atomic MongoTemplate operations =====
 
     /**
-     * Atomically add an item to a chest's items array.
+     * Take an item out of a chest. Only what was really in the chest is taken, no matter how many players take from
+     * it at the same time.
      * COW-safe: caller must pass the ID of a COW copy (from ensureCowCopy/getForWrite).
      *
-     * @param chestId MongoDB document id (must be instance copy, not base world)
-     * @param itemRef the ItemRef to add
-     * @return true if the update was applied
+     * @return what was taken, to put it somewhere else or back. Empty if there is not enough, nothing is taken then
      */
-    public boolean addItemAtomic(String chestId, ItemRef itemRef) {
-        Query query = new Query(Criteria.where("id").is(chestId));
-        Update update = new Update().push("items", itemRef).set("updatedAt", Instant.now());
-
-        var result = mongoTemplate.updateFirst(query, update, WChest.class);
-        if (result.getModifiedCount() > 0) {
-            return true;
+    public Optional<ItemRef> takeItem(String chestId, String itemId, int amount) {
+        if (amount <= 0) return Optional.empty();
+        Query enough = entryOf(
+                chestId, Criteria.where("itemId").is(itemId).and("amount").gte(amount));
+        Update update = new Update().inc("items.$.amount", -amount).set("updatedAt", Instant.now());
+        WChest before = mongoTemplate.findAndModify(enough, update, WChest.class);
+        if (before == null) {
+            log.warn("Not enough in chest: chestId={}, itemId={}, amount={}", chestId, itemId, amount);
+            return Optional.empty();
         }
-        log.warn("addItemAtomic failed: chestId={}, itemId={}", chestId, itemRef.getItemId());
-        return false;
+        Criteria empty = Criteria.where("itemId").is(itemId).and("amount").lte(0);
+        mongoTemplate.updateFirst(
+                entryOf(chestId, empty), new Update().pull("items", empty.getCriteriaObject()), WChest.class);
+        return before.getItems().stream()
+                .filter(item -> itemId.equals(item.getItemId()) && item.getAmount() >= amount)
+                .findFirst()
+                .map(item -> ItemRef.builder()
+                        .itemId(itemId)
+                        .name(item.getName())
+                        .texture(item.getTexture())
+                        .amount(amount)
+                        .build());
     }
 
     /**
-     * Atomically update the amount of an existing item in a chest.
-     * COW-safe: caller must pass the ID of a COW copy.
+     * Put an item into a chest, a stack is added to the one that is already there.
+     * COW-safe: caller must pass the ID of a COW copy (from ensureCowCopy/getForWrite).
+     *
+     * @return false if the chest does not exist or the unique item is already in it
      */
-    public boolean updateItemAmountAtomic(String chestId, String itemId, int newAmount) {
-        Query query =
-                new Query(Criteria.where("id").is(chestId).and("items.itemId").is(itemId));
-        Update update = new Update().set("items.$.amount", newAmount).set("updatedAt", Instant.now());
-
-        var result = mongoTemplate.updateFirst(query, update, WChest.class);
-        if (result.getModifiedCount() > 0) {
-            return true;
-        }
-        log.warn("updateItemAmountAtomic failed: chestId={}, itemId={}", chestId, itemId);
+    public boolean putItem(String chestId, ItemRef item) {
+        if (item.getAmount() <= 0) return false;
+        boolean stack = !ItemIds.isInstance(item.getItemId());
+        if (stack && increaseItem(chestId, item)) return true;
+        Query missing =
+                new Query(Criteria.where("id").is(chestId).and("items.itemId").ne(item.getItemId()));
+        Update update = new Update().push("items", item).set("updatedAt", Instant.now());
+        if (mongoTemplate.updateFirst(missing, update, WChest.class).getModifiedCount() > 0) return true;
+        // somebody else has put the first one into the chest meanwhile
+        if (stack && increaseItem(chestId, item)) return true;
+        log.warn("Could not put item into chest: chestId={}, itemId={}", chestId, item.getItemId());
         return false;
     }
 
-    /**
-     * Atomically increment the amount of an existing item in a chest.
-     * COW-safe: caller must pass the ID of a COW copy.
-     */
-    public boolean incItemAmountAtomic(String chestId, String itemId, int delta) {
-        Query query =
-                new Query(Criteria.where("id").is(chestId).and("items.itemId").is(itemId));
-        Update update = new Update().inc("items.$.amount", delta).set("updatedAt", Instant.now());
-
-        var result = mongoTemplate.updateFirst(query, update, WChest.class);
-        if (result.getModifiedCount() > 0) {
-            return true;
-        }
-        log.warn("incItemAmountAtomic failed: chestId={}, itemId={}, delta={}", chestId, itemId, delta);
-        return false;
+    private boolean increaseItem(String chestId, ItemRef item) {
+        Update update = new Update().inc("items.$.amount", item.getAmount()).set("updatedAt", Instant.now());
+        return mongoTemplate
+                        .updateFirst(
+                                entryOf(chestId, Criteria.where("itemId").is(item.getItemId())), update, WChest.class)
+                        .getModifiedCount()
+                > 0;
     }
 
-    /**
-     * Atomically remove an item from a chest's items array.
-     * COW-safe: caller must pass the ID of a COW copy.
-     */
-    public boolean removeItemAtomic(String chestId, String itemId) {
-        Query query = new Query(Criteria.where("id").is(chestId));
-        Update update = new Update()
-                .pull("items", new org.bson.Document("itemId", itemId))
-                .set("updatedAt", Instant.now());
-
-        var result = mongoTemplate.updateFirst(query, update, WChest.class);
-        if (result.getModifiedCount() > 0) {
-            return true;
-        }
-        log.warn("removeItemAtomic failed: chestId={}, itemId={}", chestId, itemId);
-        return false;
+    private static Query entryOf(String chestId, Criteria entry) {
+        return new Query(Criteria.where("id").is(chestId).and("items").elemMatch(entry));
     }
 
     // ===== Save / Delete =====

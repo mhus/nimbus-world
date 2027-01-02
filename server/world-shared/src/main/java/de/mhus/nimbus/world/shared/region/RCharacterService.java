@@ -10,7 +10,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.OptimisticLockingFailureException;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -99,21 +102,30 @@ public class RCharacterService {
     }
 
     public RCharacter setSkill(String userId, String regionId, String name, String skill, int level) {
-        RCharacter c = repository
-                .findByUserIdAndRegionIdAndName(userId, regionId, name)
-                .orElseThrow(() -> new IllegalArgumentException("Character not found"));
-        c.setSkill(skill, level);
-        c.touchUpdate();
-        return repository.save(c);
+        return modifySkill(userId, regionId, name, new Update().set("skills." + skill, Math.max(0, level)));
     }
 
     public RCharacter incrementSkill(String userId, String regionId, String name, String skill, int delta) {
-        RCharacter c = repository
-                .findByUserIdAndRegionIdAndName(userId, regionId, name)
-                .orElseThrow(() -> new IllegalArgumentException("Character not found"));
-        c.incrementSkill(skill, delta);
-        c.touchUpdate();
-        return repository.save(c);
+        RCharacter character = modifySkill(userId, regionId, name, new Update().inc("skills." + skill, delta));
+        return character.getSkills().get(skill) >= 0
+                ? character
+                : modifySkill(userId, regionId, name, new Update().max("skills." + skill, 0));
+    }
+
+    private RCharacter modifySkill(String userId, String regionId, String name, Update update) {
+        Query query = new Query(Criteria.where("userId")
+                .is(userId)
+                .and("regionId")
+                .is(regionId)
+                .and("name")
+                .is(name));
+        RCharacter character = mongoTemplate.findAndModify(
+                query,
+                update.set("modifiedAt", Instant.now()),
+                FindAndModifyOptions.options().returnNew(true),
+                RCharacter.class);
+        if (character == null) throw new IllegalArgumentException("Character not found");
+        return character;
     }
 
     public void deleteCharacter(String userId, String regionId, String name) {
@@ -123,9 +135,35 @@ public class RCharacterService {
         repository.delete(c);
     }
 
+    /**
+     * Save a whole character. Everything in it is replaced, so it must not have changed since it was loaded, otherwise
+     * items or silver that the player got meanwhile would be lost. Use the methods for single values where possible.
+     *
+     * @throws OptimisticLockingFailureException if the character has changed meanwhile, nothing is saved then
+     */
     public void updateCharater(RCharacter character) {
+        Query unchanged = new Query(
+                Criteria.where("id").is(character.getId()).and("modifiedAt").is(character.getModifiedAt()));
         character.touchUpdate();
-        repository.save(character);
+        if (mongoTemplate.findAndReplace(unchanged, character) == null) {
+            throw new OptimisticLockingFailureException("Character has changed meanwhile: " + character.getName());
+        }
+    }
+
+    /** Replace what other players see of a character. */
+    public boolean updatePublicData(RCharacter character, PlayerInfo publicData) {
+        publicData.setPlayerId(character.getUserId() + ":" + character.getName());
+        return set(character.getId(), "publicData", publicData);
+    }
+
+    public boolean updateEditorShortcuts(String characterId, Map<String, ShortcutDefinition> shortcuts) {
+        return set(characterId, "publicData.editorShortcuts", shortcuts);
+    }
+
+    private boolean set(String characterId, String field, Object value) {
+        Query query = new Query(Criteria.where("id").is(characterId));
+        Update update = new Update().set(field, value).set("modifiedAt", Instant.now());
+        return mongoTemplate.updateFirst(query, update, RCharacter.class).getMatchedCount() > 0;
     }
 
     /**
@@ -135,11 +173,16 @@ public class RCharacterService {
      * @param characterId MongoDB document id
      * @param itemId      the item to equip from backpack
      * @param slot        the target wearing slot
-     * @param released    items by the slots that have to be emptied, also the one in the target slot
-     * @return true if the update was applied (item was in backpack, the released slots have not changed)
+     * @param expected    what the affected slots hold, null for an empty one. The update fails if that has changed
+     * @param released    the affected slots that have to be emptied, the target slot always is
+     * @return true if the update was applied (item was in backpack, the affected slots have not changed)
      */
     public boolean equipItem(
-            String characterId, String itemId, WEARABLE_SLOT slot, Map<WEARABLE_SLOT, String> released) {
+            String characterId,
+            String itemId,
+            WEARABLE_SLOT slot,
+            Map<WEARABLE_SLOT, String> expected,
+            Set<WEARABLE_SLOT> released) {
         Criteria criteria = Criteria.where("id")
                 .is(characterId)
                 .and("backpack.itemIds." + itemId)
@@ -150,10 +193,11 @@ public class RCharacterService {
 
         Map<String, Integer> amounts = new HashMap<>();
         amounts.put(itemId, -1);
-        released.forEach((releasedSlot, releasedItemId) -> {
-            criteria.and("backpack.wearingItemIds." + releasedSlot.name()).is(releasedItemId);
-            if (releasedSlot != slot) update.unset("backpack.wearingItemIds." + releasedSlot.name());
-            amounts.merge(releasedItemId, 1, Integer::sum);
+        expected.forEach((expectedSlot, wornItemId) -> {
+            criteria.and("backpack.wearingItemIds." + expectedSlot.name()).is(wornItemId);
+            if (wornItemId == null || expectedSlot != slot && !released.contains(expectedSlot)) return;
+            if (expectedSlot != slot) update.unset("backpack.wearingItemIds." + expectedSlot.name());
+            amounts.merge(wornItemId, 1, Integer::sum);
         });
         amounts.forEach((changedItemId, amount) -> update.inc("backpack.itemIds." + changedItemId, amount));
 

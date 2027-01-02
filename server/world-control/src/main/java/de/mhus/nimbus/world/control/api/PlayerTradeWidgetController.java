@@ -4,7 +4,9 @@ import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.types.ItemRef;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.control.dto.PlayerItemDto;
+import de.mhus.nimbus.world.control.service.ChestTransferService;
 import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
+import de.mhus.nimbus.world.control.service.UndoStack;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
 import de.mhus.nimbus.world.shared.region.InventoryService;
@@ -49,6 +51,7 @@ public class PlayerTradeWidgetController extends BaseEditorController {
     private final WLeaseService leaseService;
     private final RCharacterService characterService;
     private final InventoryService inventoryService;
+    private final ChestTransferService transferService;
     private final RItemService playerItemService;
     private final PlayerItemDtoService itemDtoService;
     private final RUserService userService;
@@ -219,77 +222,62 @@ public class PlayerTradeWidgetController extends BaseEditorController {
 
         // === Phase 1: Take resources (can fail — validates availability) ===
 
+        // If a step is not possible, everything that was taken before is given back. Otherwise the player would keep
+        // the item and receive the silver, or get an item that somebody else has bought meanwhile.
+        UndoStack undo = new UndoStack();
+
         // 1a. Take gold from user
         if (goldAmount > 0) {
-            if (!userService.changeGold(userDbId, -goldAmount)) {
-                return bad("Not enough gold");
-            }
+            String goldOwner = userDbId;
+            if (!userService.changeGold(goldOwner, -goldAmount)) return bad("Not enough gold");
+            undo.add(() -> userService.changeGold(goldOwner, goldAmount));
         }
 
         // 1b. Take silver from player
         if (totalBuyCost > 0) {
-            if (!characterService.changeSilver(character.getId(), -totalBuyCost)) {
-                if (goldAmount > 0) userService.changeGold(userDbId, goldAmount);
+            long cost = totalBuyCost;
+            if (!characterService.changeSilver(character.getId(), -cost)) {
+                undo.rollback();
                 return bad("Not enough silver");
             }
+            undo.add(() -> characterService.changeSilver(character.getId(), cost));
         }
 
         // 1c. Take silver from trader (for sells)
         if (totalSellRevenue > 0) {
-            if (!traderService.changeSilverAmount(trader.getId(), -totalSellRevenue)) {
-                // Rollback player silver and gold
-                if (totalBuyCost > 0) characterService.changeSilver(character.getId(), totalBuyCost);
-                if (goldAmount > 0) userService.changeGold(userDbId, goldAmount);
+            long revenue = totalSellRevenue;
+            if (!traderService.changeSilverAmount(trader.getId(), -revenue)) {
+                undo.rollback();
                 return bad("Trader does not have enough silver");
             }
+            undo.add(() -> traderService.changeSilverAmount(trader.getId(), revenue));
         }
 
-        // 1d. Take items from player backpack (sells). If any removal fails
-        // (e.g. concurrent backpack change), roll back everything taken so far
-        // and abort — otherwise the player would keep the item AND receive the
-        // silver (item duplication).
-        List<TradeItem> removedSells = new ArrayList<>();
+        // 1d. Take items from player backpack (sells)
         for (TradeItem sell : sells) {
-            if (inventoryService.take(character.getId(), sell.itemId(), sell.amount())) {
-                removedSells.add(sell);
-            } else {
-                for (TradeItem done : removedSells) {
-                    inventoryService.give(character.getId(), parsedWorldId, done.itemId(), done.amount());
-                }
-                if (totalSellRevenue > 0) traderService.changeSilverAmount(trader.getId(), totalSellRevenue);
-                if (totalBuyCost > 0) characterService.changeSilver(character.getId(), totalBuyCost);
-                if (goldAmount > 0) userService.changeGold(userDbId, goldAmount);
-                log.error(
-                        "Trade aborted: could not remove backpack item {}x{} for player={}",
-                        sell.itemId(),
-                        sell.amount(),
-                        userId);
+            if (!inventoryService.take(character.getId(), sell.itemId(), sell.amount())) {
+                undo.rollback();
                 return bad("Could not remove item from backpack: " + sell.itemId());
             }
+            undo.add(() -> inventoryService.give(character.getId(), parsedWorldId, sell.itemId(), sell.amount()));
         }
 
-        // 1e. Remove items from shop chest (buys)
-        if (!buys.isEmpty()) {
-            WChest writeShopChest = chestService.ensureCowCopy(worldId, shopChest);
-            for (TradeItem buy : buys) {
-                ItemRef chestItem = findItemInChest(writeShopChest, buy.itemId());
-                if (chestItem != null) {
-                    if (chestItem.getAmount() <= buy.amount()) {
-                        chestService.removeItemAtomic(writeShopChest.getId(), buy.itemId());
-                    } else {
-                        chestService.updateItemAmountAtomic(
-                                writeShopChest.getId(), buy.itemId(), chestItem.getAmount() - buy.amount());
-                    }
-                }
+        // 1e. Take items from shop chest (buys)
+        WChest writeShopChest = buys.isEmpty() ? shopChest : chestService.ensureCowCopy(worldId, shopChest);
+        List<ItemRef> bought = new ArrayList<>();
+        for (TradeItem buy : buys) {
+            var taken = transferService.take(writeShopChest.getId(), buy.itemId(), buy.amount(), undo);
+            if (taken.isEmpty()) {
+                undo.rollback();
+                return bad("Not enough items in shop: " + buy.itemId());
             }
+            bought.add(taken.get());
         }
 
         // === Phase 2: Give resources (should not fail) ===
 
         // 2a. Give items to player backpack (buys)
-        for (TradeItem buy : buys) {
-            inventoryService.give(character.getId(), parsedWorldId, buy.itemId(), buy.amount());
-        }
+        bought.forEach(item -> transferService.deliver(item, character.getId(), parsedWorldId, writeShopChest.getId()));
 
         // The trader sells by template, the sold unique items are gone
         sells.forEach(sell -> playerItemService.delete(parsedWorldId.getRegionId(), sell.itemId()));
@@ -302,19 +290,9 @@ public class PlayerTradeWidgetController extends BaseEditorController {
                 Map<String, Integer> soldByTemplate = new LinkedHashMap<>();
                 sells.forEach(
                         sell -> soldByTemplate.merge(ItemIds.templateOf(sell.itemId()), sell.amount(), Integer::sum));
-                for (var sold : soldByTemplate.entrySet()) {
-                    ItemRef existing = findItemInChest(poolChest, sold.getKey());
-                    if (existing != null) {
-                        chestService.incItemAmountAtomic(poolChest.getId(), sold.getKey(), sold.getValue());
-                    } else {
-                        chestService.addItemAtomic(
-                                poolChest.getId(),
-                                ItemRef.builder()
-                                        .itemId(sold.getKey())
-                                        .amount(sold.getValue())
-                                        .build());
-                    }
-                }
+                soldByTemplate.forEach((itemId, amount) -> chestService.putItem(
+                        poolChest.getId(),
+                        ItemRef.builder().itemId(itemId).amount(amount).build()));
             }
         }
 

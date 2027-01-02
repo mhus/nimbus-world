@@ -975,6 +975,8 @@ const stateValues = ref<Record<MovementStateKey, MovementStateValues>>({} as any
 
 // Backpack Items
 const backpackItems = ref<Record<string, number>>({});
+// As it came from the server, items that the player gets while it is edited must not be lost
+const loadedBackpack = ref<PlayerBackpack>();
 const newItemId = ref('');
 const newItemCount = ref(1);
 
@@ -991,6 +993,7 @@ const wearingItems = ref<Record<string, string>>({});
 const itemDetails = ref<Record<string, PlayerItem>>({});
 
 const showItems = (character: CharacterDetails) => {
+  loadedBackpack.value = character.backpack ?? ({ itemIds: {}, wearingItemIds: {} } as PlayerBackpack);
   backpackItems.value = { ...(character.backpack?.itemIds ?? {}) };
   wearingItems.value = { ...(character.backpack?.wearingItemIds ?? {}) };
   itemDetails.value = Object.fromEntries((character.items ?? []).map(item => [item.itemId, item]));
@@ -1137,6 +1140,7 @@ const handleSave = async () => {
           backpack: updatedBackpack,
           skills: characterData.value.skills,
           attributes: characterData.value.attributes,
+          loadedBackpack: loadedBackpack.value,
         }
       );
       successMessage.value = 'Character updated successfully';

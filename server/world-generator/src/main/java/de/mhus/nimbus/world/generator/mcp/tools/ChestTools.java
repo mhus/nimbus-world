@@ -181,7 +181,9 @@ public class ChestTools implements McpToolBean {
                 .getByWorldIdAndName(worldId, chestName)
                 .orElseThrow(() -> new McpToolException("Chest not found: " + chestName));
 
-        chestService.removeItem(chest.getId(), itemId);
+        if (!chestService.removeItem(chest.getId(), itemId)) {
+            throw new McpToolException("Item not found in chest: " + itemId);
+        }
 
         return Map.of(
                 "chestName", chestName,

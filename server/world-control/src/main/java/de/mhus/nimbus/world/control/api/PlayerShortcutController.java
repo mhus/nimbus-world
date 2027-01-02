@@ -149,19 +149,12 @@ public class PlayerShortcutController extends BaseEditorController {
             return notFound("Character not found");
         }
 
-        PlayerInfo playerInfo = character.getPublicData();
-        if (playerInfo == null) {
-            playerInfo = new PlayerInfo();
+        if (!characterService.updateEditorShortcuts(character.getId(), body.editorShortcuts())) {
+            return notFound("Character not found");
         }
 
-        playerInfo.setEditorShortcuts(body.editorShortcuts());
-        character.setPublicData(playerInfo);
-        characterService.updateCharater(character);
-
         log.info("Updated editor shortcuts: userId={}, characterId={}", userId, characterId);
-        return ResponseEntity.ok(Map.of(
-                "editorShortcuts",
-                playerInfo.getEditorShortcuts() != null ? playerInfo.getEditorShortcuts() : Map.of()));
+        return ResponseEntity.ok(Map.of("editorShortcuts", body.editorShortcuts()));
     }
 
     /**

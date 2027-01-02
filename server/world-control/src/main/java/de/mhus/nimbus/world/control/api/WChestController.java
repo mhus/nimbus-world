@@ -356,7 +356,9 @@ public class WChestController extends BaseEditorController {
         }
 
         try {
-            chestService.removeItem(existing.getId(), itemId);
+            if (!chestService.removeItem(existing.getId(), itemId)) {
+                return conflict("Item is not in the chest any more or its amount has changed: " + itemId);
+            }
             WorldId.of(worldId).ifPresent(world -> playerItemService.delete(RItemService.regionOf(world), itemId));
             WChest updated = chestService.getByWorldIdAndName(worldId, name).orElseThrow();
             return ResponseEntity.ok(toResponse(updated));

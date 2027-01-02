@@ -6,7 +6,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
 
+import com.mongodb.client.result.DeleteResult;
+import com.mongodb.client.result.UpdateResult;
 import de.mhus.nimbus.generated.types.ItemBlockRef;
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.generated.types.Vector3Int;
@@ -16,12 +19,17 @@ import de.mhus.nimbus.world.shared.region.RItemService;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.mongodb.core.MongoTemplate;
+import org.springframework.data.mongodb.core.query.Query;
+import org.springframework.data.mongodb.core.query.Update;
 
 @ExtendWith(MockitoExtension.class)
 class WItemPositionServiceTest {
@@ -56,14 +64,33 @@ class WItemPositionServiceTest {
         lenient().when(repository.save(any())).thenAnswer(call -> {
             WItemPosition item = call.getArgument(0);
             if (stored.stream().noneMatch(other -> other == item)) {
+                item.setId(UUID.randomUUID().toString());
                 stored.add(item);
             }
             return item;
         });
+        lenient().when(repository.insert(any(WItemPosition.class))).thenAnswer(call -> {
+            WItemPosition item = call.getArgument(0);
+            if (stored.stream().anyMatch(other -> item.getId().equals(other.getId()))) {
+                throw new DuplicateKeyException(item.getId());
+            }
+            stored.add(item);
+            return item;
+        });
         lenient()
-                .doAnswer(call -> stored.removeIf(item -> item == call.getArgument(0)))
-                .when(repository)
-                .delete(any());
+                .when(mongoTemplate.remove(any(Query.class), eq(WItemPosition.class)))
+                .thenAnswer(call -> DeleteResult.acknowledged(stored.removeIf(matches(call.getArgument(0))) ? 1 : 0));
+        lenient()
+                .when(mongoTemplate.updateFirst(any(Query.class), any(Update.class), eq(WItemPosition.class)))
+                .thenAnswer(call -> {
+                    Query query = call.getArgument(0);
+                    int epoch = (int) query.getQueryObject().get("epoches");
+                    long changed = stored.stream()
+                            .filter(matches(query))
+                            .filter(item -> item.getEpoches().remove((Integer) epoch))
+                            .count();
+                    return UpdateResult.acknowledged(changed, changed, null);
+                });
         lenient()
                 .when(repository.findByWorldIdAndChunk(anyString(), anyString()))
                 .thenAnswer(call -> find(call.getArgument(0), call.getArgument(1), null));
@@ -161,6 +188,34 @@ class WItemPositionServiceTest {
 
         assertThat(placed.getChunk()).isEqualTo("-1:0");
         assertThat(service.getItemAt(WORLD, -1, 5, 3, 0)).isPresent();
+    }
+
+    @Test
+    void onlyOnePlayerGetsAnItem() {
+        put(WORLD, "apple", 1, 0);
+        WItemPosition seen = stored.getFirst();
+        remove(WORLD, 1, 0);
+
+        // the second one has seen the item before the first one took it
+        when(repository.findByWorldIdAndChunkAndEnabledAndEpochesContaining("earth:town", "0:0", true, 0))
+                .thenReturn(List.of(seen));
+
+        assertThat(remove(WORLD, 1, 0)).isEmpty();
+    }
+
+    @Test
+    void onlyOnePlayerOfAnInstanceGetsAnItemOfTheWorld() {
+        put(WORLD, "apple", 1, 0);
+        assertThat(remove(PLAYER, 1, 0)).contains("apple");
+
+        when(repository.findByWorldIdAndChunk(PLAYER.getId(), "0:0")).thenReturn(List.of());
+
+        assertThat(remove(PLAYER, 1, 0)).isEmpty();
+    }
+
+    private static Predicate<WItemPosition> matches(Query query) {
+        Object id = query.getQueryObject().get("id");
+        return item -> id.equals(item.getId());
     }
 
     private void put(WorldId world, String name, int x, int epoch) {

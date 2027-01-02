@@ -140,7 +140,14 @@ public class DropItemAction implements GameplayAction {
         }
 
         // Place item in world for all clients
-        adventure.getItemPlacementService().place(session.getWorldId(), wItem, target, session.getEpoch());
+        try {
+            adventure.getItemPlacementService().place(session.getWorldId(), wItem, target, session.getEpoch());
+        } catch (RuntimeException e) {
+            log.warn("Could not drop item {} of player {}", itemId, session.getEntityId(), e);
+            adventure.getGameplayService().giveBackItem(session, itemId);
+            adventure.getClientService().sendNotification(session, 0, "", "Position occupied", null);
+            return false;
+        }
 
         // Play sound at block position
         String soundValue = serverInfo != null ? serverInfo.get("sound") : null;

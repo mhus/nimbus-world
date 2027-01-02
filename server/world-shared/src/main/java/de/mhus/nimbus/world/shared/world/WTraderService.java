@@ -237,15 +237,15 @@ public class WTraderService {
 
         // 1. Move items outside portfolio from shop → pool
         if (!portfolio.isEmpty() && shop.getItems() != null) {
-            List<String> toMoveToPool = new ArrayList<>();
+            List<ItemRef> toMoveToPool = new ArrayList<>();
             for (ItemRef ref : shop.getItems()) {
                 String itemType = resolveItemType(parsedWorldId, ref.getItemId());
                 if (itemType != null && !portfolio.contains(itemType)) {
-                    toMoveToPool.add(ref.getItemId());
+                    toMoveToPool.add(ref);
                 }
             }
-            for (String itemId : toMoveToPool) {
-                moveItem(shop, pool, itemId);
+            for (ItemRef ref : toMoveToPool) {
+                moveItem(shop, pool, ref);
             }
         }
 
@@ -261,7 +261,7 @@ public class WTraderService {
                 String itemType = resolveItemType(parsedWorldId, ref.getItemId());
                 // Prefer items that match portfolio, or move any if portfolio is empty
                 if (portfolio.isEmpty() || (itemType != null && portfolio.contains(itemType))) {
-                    moveItem(pool, shop, ref.getItemId());
+                    moveItem(pool, shop, ref);
                     shopCount++;
                 }
             }
@@ -283,50 +283,21 @@ public class WTraderService {
     /**
      * Move an item from source chest to target chest (full amount).
      */
-    private void moveItem(WChest source, WChest target, String itemId) {
-        ItemRef sourceRef = null;
-        if (source.getItems() != null) {
-            for (ItemRef ref : source.getItems()) {
-                if (ref.getItemId().equals(itemId)) {
-                    sourceRef = ref;
-                    break;
-                }
-            }
+    private void moveItem(WChest source, WChest target, ItemRef item) {
+        ItemRef moved = chestService
+                .takeItem(source.getId(), item.getItemId(), item.getAmount())
+                .orElse(null);
+        if (moved == null) return;
+        if (!chestService.putItem(target.getId(), moved)) {
+            log.error("Item {} x{} got lost between two chests", moved.getItemId(), moved.getAmount());
+            return;
         }
-        if (sourceRef == null) return;
-
-        // Check if target already has this item
-        ItemRef targetRef = null;
-        if (target.getItems() != null) {
-            for (ItemRef ref : target.getItems()) {
-                if (ref.getItemId().equals(itemId)) {
-                    targetRef = ref;
-                    break;
-                }
-            }
-        }
-
-        // Remove from source
-        chestService.removeItemAtomic(source.getId(), itemId);
-        source.getItems().removeIf(r -> r.getItemId().equals(itemId));
-
-        // Add to target
-        if (targetRef != null) {
-            // The stored amount is updated atomically by the chest service
-            chestService.incItemAmountAtomic(target.getId(), itemId, sourceRef.getAmount());
-        } else {
-            chestService.addItemAtomic(target.getId(), sourceRef);
-            if (target.getItems() == null) {
-                // Should not happen with builder default, but be safe
-                return;
-            }
-            target.getItems().add(sourceRef);
-        }
-
+        source.getItems().remove(item);
+        target.getItems().add(moved);
         log.debug(
                 "Moved item {} (x{}) from chest {} to {}",
-                itemId,
-                sourceRef.getAmount(),
+                item.getItemId(),
+                item.getAmount(),
                 source.getName(),
                 target.getName());
     }

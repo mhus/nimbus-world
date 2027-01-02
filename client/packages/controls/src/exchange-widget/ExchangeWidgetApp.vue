@@ -271,6 +271,7 @@ interface ExchangeData {
   mySelectedItems: SelectedItem[];
   myMessage: string;
   myAccepted: boolean;
+  partnerOfferId: string;
   partnerSilverOffer: number;
   partnerGoldOffer: number;
   partnerSelectedItems: SelectedItem[];
@@ -283,7 +284,7 @@ const data = ref<ExchangeData>({
   myTransferItems: [], partnerTransferItems: [],
   mySilver: 0, myGold: 0,
   mySilverOffer: 0, myGoldOffer: 0, mySelectedItems: [] as SelectedItem[], myMessage: '', myAccepted: false,
-  partnerSilverOffer: 0, partnerGoldOffer: 0, partnerSelectedItems: [] as SelectedItem[], partnerMessage: '', partnerAccepted: false,
+  partnerOfferId: '', partnerSilverOffer: 0, partnerGoldOffer: 0, partnerSelectedItems: [] as SelectedItem[], partnerMessage: '', partnerAccepted: false,
 });
 
 const silverOffer = ref(0);
@@ -446,6 +447,8 @@ async function acceptExchange() {
         silverOffer: silverOffer.value,
         goldOffer: goldOffer.value,
         message: message.value,
+        // the offer that is shown, it is refused if the partner has changed it meanwhile
+        partnerOfferId: data.value.partnerOfferId,
       },
       { params: { progressId } }
     );
@@ -456,7 +459,12 @@ async function acceptExchange() {
       await loadData(true);
     }
   } catch (e: any) {
-    showStatus(e.response?.data?.message || 'Failed to accept', true);
+    if (e.response?.status === 409) {
+      await loadData(true);
+      showStatus('Partner has changed the offer, please check it again', true);
+    } else {
+      showStatus(e.response?.data?.error || e.response?.data?.message || 'Failed to accept', true);
+    }
   }
 }
 

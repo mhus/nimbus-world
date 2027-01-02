@@ -29,6 +29,8 @@ export interface CharacterRequest {
   publicData?: PlayerInfo;
   backpack?: PlayerBackpack;
   attributes?: Record<string, string>;
+  /** What the editor has shown, the character is not saved if that has changed since then */
+  loadedBackpack?: PlayerBackpack;
 }
 
 export interface SkillRequest {

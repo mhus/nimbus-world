@@ -450,6 +450,19 @@ public class GameplayService implements SessionAuthenticatedConsumer {
         return takeFromBackpack(session, itemId, 1);
     }
 
+    /** Undo {@link #takeItem}, no matter how full the backpack is. */
+    public void giveBackItem(PlayerSession session, String itemId) {
+        if (!ItemIds.isInstance(itemId) && isImmortal(session, itemId)) return;
+        PlayerId playerId = PlayerId.of(session.getEntityId()).orElseThrow();
+        boolean given = characterService
+                .getCharacter(playerId.getUserId(), session.getWorldId().getRegionId(), playerId.getCharacterId())
+                .filter(character -> inventoryService.give(character.getId(), session.getWorldId(), itemId, 1))
+                .isPresent();
+        if (!given) log.error("Item {} of player {} got lost", itemId, session.getEntityId());
+        onBackpackModified(session);
+        onShortcutModified(session);
+    }
+
     private boolean hasInBackpack(PlayerSession session, String itemId) {
         var character = session.getPlayer() != null ? session.getPlayer().character() : null;
         var backpack = character != null ? character.getBackpack() : null;

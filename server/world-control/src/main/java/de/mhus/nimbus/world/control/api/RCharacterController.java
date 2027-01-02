@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
 import org.apache.logging.log4j.util.Strings;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -37,13 +38,18 @@ public class RCharacterController extends BaseEditorController {
     private final PlayerItemDtoService itemDtoService;
 
     // DTOs
+    private static final String CHANGED =
+            "The character has changed meanwhile, e.g. the player got an item. Please load it again";
+
+    /** @param loadedBackpack what the editor has shown, the character is not saved if that has changed since then */
     public record CharacterRequest(
             String userId,
             String name,
             Map<String, Integer> skills,
             PlayerInfo publicData,
             PlayerBackpack backpack,
-            Map<String, String> attributes) {}
+            Map<String, String> attributes,
+            PlayerBackpack loadedBackpack) {}
 
     public record CharacterResponse(
             String id,
@@ -243,6 +249,10 @@ public class RCharacterController extends BaseEditorController {
             RCharacter updated =
                     characterService.getCharacter(userId, regionId, name).orElse(null);
             if (updated == null) return notFound("Character not found");
+            if (request.loadedBackpack() != null
+                    && !InventoryService.holdsSame(request.loadedBackpack(), updated.getBackpack())) {
+                return conflict(CHANGED);
+            }
 
             // Update publicData if provided
             if (request.publicData() != null) {
@@ -262,6 +272,8 @@ public class RCharacterController extends BaseEditorController {
             // Save and return
             save(updated, request.backpack());
             return ResponseEntity.ok(toDetailResponse(updated));
+        } catch (OptimisticLockingFailureException e) {
+            return conflict(CHANGED);
         } catch (IllegalArgumentException e) {
             return bad(e.getMessage());
         }

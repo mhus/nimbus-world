@@ -4,10 +4,10 @@ import de.mhus.nimbus.generated.configs.PlayerBackpack;
 import de.mhus.nimbus.generated.types.*;
 import de.mhus.nimbus.shared.types.PlayerId;
 import de.mhus.nimbus.shared.types.WorldId;
+import de.mhus.nimbus.world.control.service.ChestTransferService;
 import de.mhus.nimbus.world.control.service.PlayerItemDtoService;
 import de.mhus.nimbus.world.shared.access.AccessFilterBase;
 import de.mhus.nimbus.world.shared.client.WorldClientService;
-import de.mhus.nimbus.world.shared.region.InventoryService;
 import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.rest.BaseEditorController;
@@ -41,7 +41,7 @@ public class PlayerChestController extends BaseEditorController {
 
     private final WChestService chestService;
     private final RCharacterService characterService;
-    private final InventoryService inventoryService;
+    private final ChestTransferService transferService;
     private final PlayerItemDtoService itemDtoService;
     private final WorldClientService worldClientService;
     private final WSessionService wSessionService;
@@ -150,44 +150,9 @@ public class PlayerChestController extends BaseEditorController {
             return notFound("Character not found");
         }
 
-        // Atomic chest update: reduce or remove item
-        boolean chestUpdated;
-        if (chestItem.getAmount() <= transferAmount) {
-            chestUpdated = chestService.removeItemAtomic(chest.getId(), body.itemId());
-        } else {
-            chestUpdated = chestService.updateItemAmountAtomic(
-                    chest.getId(), body.itemId(), chestItem.getAmount() - transferAmount);
-        }
-        if (!chestUpdated) {
-            return bad("Failed to update chest (concurrent modification)");
-        }
-
-        // Atomic backpack update: add or increase item
-        boolean backpackUpdated =
-                inventoryService.give(character.getId(), WorldId.unchecked(worldId), body.itemId(), transferAmount);
-        if (!backpackUpdated) {
-            // Compensate: the chest was already reduced, so return the amount to
-            // the chest to avoid losing the item.
-            boolean restored;
-            if (chestItem.getAmount() <= transferAmount) {
-                restored = chestService.addItemAtomic(
-                        chest.getId(),
-                        ItemRef.builder()
-                                .itemId(body.itemId())
-                                .name(chestItem.getName())
-                                .texture(chestItem.getTexture())
-                                .amount(transferAmount)
-                                .build());
-            } else {
-                restored = chestService.incItemAmountAtomic(chest.getId(), body.itemId(), transferAmount);
-            }
-            log.error(
-                    "Backpack update failed after chest was modified; chest restore={}. chestId={}, itemId={}, amount={}",
-                    restored,
-                    chest.getId(),
-                    body.itemId(),
-                    transferAmount);
-            return bad("Failed to update backpack");
+        if (!transferService.toBackpack(
+                chest.getId(), character.getId(), WorldId.unchecked(worldId), body.itemId(), transferAmount)) {
+            return bad("Item is not available any more");
         }
 
         log.info(
@@ -259,43 +224,9 @@ public class PlayerChestController extends BaseEditorController {
             }
         }
 
-        // Atomic backpack update: reduce or remove item
-        boolean backpackUpdated = inventoryService.take(character.getId(), body.itemId(), transferAmount);
-        if (!backpackUpdated) {
-            return bad("Failed to update backpack (concurrent modification or insufficient quantity)");
-        }
-
-        // Atomic chest update: add or increase item
-        ItemRef existingChestItem = null;
-        for (ItemRef item : chest.getItems()) {
-            if (item.getItemId().equals(body.itemId())) {
-                existingChestItem = item;
-                break;
-            }
-        }
-
-        boolean chestUpdated;
-        if (existingChestItem != null) {
-            chestUpdated = chestService.incItemAmountAtomic(chest.getId(), body.itemId(), transferAmount);
-        } else {
-            ItemRef newRef = ItemRef.builder()
-                    .itemId(body.itemId())
-                    .amount(transferAmount)
-                    .build();
-            chestUpdated = chestService.addItemAtomic(chest.getId(), newRef);
-        }
-        if (!chestUpdated) {
-            // Compensate: the backpack was already reduced, so return the amount
-            // to the backpack to avoid losing the item.
-            boolean restored =
-                    inventoryService.give(character.getId(), WorldId.unchecked(worldId), body.itemId(), transferAmount);
-            log.error(
-                    "Chest update failed after backpack was modified; backpack restore={}. chestId={}, itemId={}, amount={}",
-                    restored,
-                    chest.getId(),
-                    body.itemId(),
-                    transferAmount);
-            return bad("Failed to update chest");
+        if (!transferService.toChest(
+                character.getId(), chest.getId(), WorldId.unchecked(worldId), body.itemId(), transferAmount)) {
+            return bad("Item could not be transferred");
         }
 
         log.info(

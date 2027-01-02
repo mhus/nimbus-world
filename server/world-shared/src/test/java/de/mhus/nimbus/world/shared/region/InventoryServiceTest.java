@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.startsWith;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -24,8 +25,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.OptimisticLockingFailureException;
 
 class InventoryServiceTest {
 
@@ -71,7 +74,12 @@ class InventoryServiceTest {
         inventory.equip(character, WORLD, "axe", WEARABLE_SLOT.LEFT_HAND_1);
 
         verify(characterService)
-                .equipItem("c1", "axe", WEARABLE_SLOT.LEFT_HAND_1, Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword"));
+                .equipItem(
+                        "c1",
+                        "axe",
+                        WEARABLE_SLOT.LEFT_HAND_1,
+                        Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword", WEARABLE_SLOT.RIGHT_HAND_1, "shield"),
+                        Set.of(WEARABLE_SLOT.LEFT_HAND_1));
     }
 
     @Test
@@ -95,9 +103,18 @@ class InventoryServiceTest {
                         "c1",
                         "bow",
                         WEARABLE_SLOT.LEFT_HAND_1,
-                        Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword", WEARABLE_SLOT.RIGHT_HAND_1, "shield"));
+                        Map.of(WEARABLE_SLOT.LEFT_HAND_1, "sword", WEARABLE_SLOT.RIGHT_HAND_1, "shield"),
+                        Set.of(WEARABLE_SLOT.LEFT_HAND_1, WEARABLE_SLOT.RIGHT_HAND_1));
+        Map<WEARABLE_SLOT, String> expected = new HashMap<>();
+        expected.put(WEARABLE_SLOT.LEFT_HAND_2, "bow");
+        expected.put(WEARABLE_SLOT.RIGHT_HAND_2, null);
         verify(characterService)
-                .equipItem("c1", "axe", WEARABLE_SLOT.RIGHT_HAND_2, Map.of(WEARABLE_SLOT.LEFT_HAND_2, "bow"));
+                .equipItem(
+                        "c1",
+                        "axe",
+                        WEARABLE_SLOT.RIGHT_HAND_2,
+                        expected,
+                        Set.of(WEARABLE_SLOT.LEFT_HAND_2, WEARABLE_SLOT.RIGHT_HAND_2));
     }
 
     private static RCharacter wearing(Map<WEARABLE_SLOT, String> worn) {
@@ -152,6 +169,29 @@ class InventoryServiceTest {
         verify(characterService).updateCharater(character);
         verify(itemService).delete("r1", "sword~a");
         verify(itemService, times(1)).delete(any(), any());
+    }
+
+    @Test
+    void newItemsAreDeletedIfTheCharacterCannotBeSaved() {
+        RCharacter character = new RCharacter();
+        character.setRegionId("r1");
+        character.setBackpack(
+                PlayerBackpack.builder().itemIds(Map.of("sword~a", 1)).build());
+        WorldId region = WorldId.unchecked("@region:r1");
+        when(itemService.resolve(region, "sword")).thenReturn(Optional.of(template("weapon", Map.of())));
+        when(itemService.create(region, "sword"))
+                .thenReturn(RItem.builder().itemId("sword~new").build());
+        doThrow(new OptimisticLockingFailureException("changed"))
+                .when(characterService)
+                .updateCharater(character);
+
+        assertThatThrownBy(() -> inventory.replaceBackpack(
+                        character,
+                        PlayerBackpack.builder().itemIds(Map.of("sword", 1)).build()))
+                .isInstanceOf(OptimisticLockingFailureException.class);
+
+        verify(itemService).delete("r1", "sword~new");
+        verify(itemService, never()).delete("r1", "sword~a");
     }
 
     @Test

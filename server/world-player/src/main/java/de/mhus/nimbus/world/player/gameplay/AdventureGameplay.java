@@ -417,7 +417,9 @@ public class AdventureGameplay extends BasicGameplay {
         String itemId = fromBaseWorld ? playerItemService.copy(session.getWorldId(), itemName) : itemName;
         boolean added = gameplayService.putIntoBackpack(session, itemId, amount);
         if (!added) {
-            itemPlacementService.put(session.getWorldId(), removed.get(), session.getEpoch());
+            // the copy belongs to this instance, somebody may have put another item there meanwhile
+            removed.get().setName(itemId);
+            itemPlacementService.putOnTop(session.getWorldId(), removed.get(), session.getEpoch());
             log.debug("Could not add item {} to backpack for player {}", itemName, session.getEntityId());
             clientService.sendNotification(session, 0, "", "Backpack full", null);
             return;

@@ -201,10 +201,11 @@ public class PlayerController extends BaseEditorController {
         RCharacter character = characterOpt.get();
 
         // Update PlayerInfo
-        character.setPublicData(playerInfo);
-        characterService.updateCharater(character);
+        if (!characterService.updatePublicData(character, playerInfo)) {
+            return notFound("Character not found");
+        }
 
         log.info("Updated PlayerInfo for playerId={}", playerId);
-        return ResponseEntity.ok(character.getPublicData());
+        return ResponseEntity.ok(playerInfo);
     }
 }

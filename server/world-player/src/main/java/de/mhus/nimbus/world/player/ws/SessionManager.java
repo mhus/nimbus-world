@@ -115,10 +115,15 @@ public class SessionManager {
     public void removeSession(String webSocketId) {
         PlayerSession session = sessionsByWebSocketId.remove(webSocketId);
         if (session != null) {
-            session.setStatus(PlayerSession.SessionStatus.CLOSED);
             String sessionId = session.getSessionId();
+            if (sessionId != null) sessionsBySessionId.remove(sessionId);
+
+            // The consumers save what the session holds, for that it must still count as authenticated. And
+            // world-control may delete the instance as soon as it knows that the last player is gone.
+            notifySessionClosed(session);
+            session.setStatus(PlayerSession.SessionStatus.CLOSED);
+
             if (sessionId != null) {
-                sessionsBySessionId.remove(sessionId);
 
                 // Update WSession to DEPRECATED in Redis
                 wSessionService.updateStatus(sessionId, WSessionStatus.CLOSED);
@@ -129,9 +134,6 @@ public class SessionManager {
                     worldClientService.notifySessionClosed(session.getWorldId().getId(), session.getEntityId());
                 }
             }
-
-            // Notify SessionClosedConsumers for cleanup
-            notifySessionClosed(session);
 
             log.debug("Removed session for WebSocket: {}", webSocketId);
         }
