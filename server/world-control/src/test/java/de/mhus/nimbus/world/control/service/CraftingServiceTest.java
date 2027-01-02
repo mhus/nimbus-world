@@ -19,6 +19,8 @@ import de.mhus.nimbus.world.shared.world.WAnything;
 import de.mhus.nimbus.world.shared.world.WAnythingService;
 import de.mhus.nimbus.world.shared.world.WItemService;
 import de.mhus.nimbus.world.shared.world.WProgressService;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -29,6 +31,9 @@ class CraftingServiceTest {
     private static final WorldId REGION = WorldId.unchecked("@region:r1");
     private static final Map<String, Integer> OLD_SWORD = Map.of("sword~a", 1);
 
+    private static final CraftingService.Station SMITHY = new CraftingService.Station("smithing", true);
+
+    private RCharacter character;
     private final WAnythingService anythingService = mock(WAnythingService.class);
     private final RCharacterService characterService = mock(RCharacterService.class);
     private final InventoryService inventory = mock(InventoryService.class);
@@ -43,13 +48,27 @@ class CraftingServiceTest {
     @BeforeEach
     void setUp() {
         WAnything recipe = WAnything.builder()
-                .data(Map.of("materials", Map.of("sword", 1), "resultItemId", "golden_sword", "resultAmount", 1))
+                .type("smithing")
+                .data(Map.of(
+                        "materials",
+                        Map.of("sword", 1),
+                        "resultItemId",
+                        "golden_sword",
+                        "resultAmount",
+                        1,
+                        "minLevel",
+                        2,
+                        "allowSpells",
+                        true,
+                        "allowedSpellWords",
+                        List.of("fire")))
                 .build();
         when(anythingService.findByWorldIdAndCollectionAndName(anyString(), anyString(), anyString()))
                 .thenReturn(Optional.of(recipe));
-        RCharacter character = RCharacter.builder()
+        character = RCharacter.builder()
                 .id("c1")
                 .regionId("r1")
+                .skills(new HashMap<>(Map.of("crafting_smithing", 2)))
                 .backpack(PlayerBackpack.builder().itemIds(OLD_SWORD).build())
                 .build();
         when(characterService.getCharacter("c1")).thenReturn(Optional.of(character));
@@ -75,7 +94,42 @@ class CraftingServiceTest {
         verify(inventory, never()).discard(any(), any());
     }
 
+    @Test
+    void theStationHasToFitToTheRecipe() {
+        assertThat(craft(new CraftingService.Station("weaving", true), null)).isEmpty();
+
+        verify(inventory, never()).takeByTemplate(any(), any(), anyInt());
+    }
+
+    @Test
+    void theLevelHasToBeHighEnough() {
+        character.getSkills().put("crafting_smithing", 1);
+
+        assertThat(craft()).isEmpty();
+
+        verify(inventory, never()).takeByTemplate(any(), any(), anyInt());
+    }
+
+    @Test
+    void onlyAllowedSpellWordsCanBeUsed() {
+        assertThat(craft(SMITHY, List.of("ice"))).isEmpty();
+
+        verify(inventory, never()).takeByTemplate(any(), any(), anyInt());
+    }
+
+    @Test
+    void aStationWithoutSpellsMakesTheNormalItem() {
+        when(inventory.give("c1", REGION, "golden_sword", 1)).thenReturn(true);
+
+        assertThat(craft(new CraftingService.Station("smithing", false), List.of("fire")))
+                .contains("golden_sword");
+    }
+
     private Optional<String> craft() {
-        return crafting.craft("r1:w1", REGION, "c1", "@p:c1", "golden_sword", null);
+        return craft(SMITHY, null);
+    }
+
+    private Optional<String> craft(CraftingService.Station station, List<String> spellWords) {
+        return crafting.craft("r1:w1", REGION, "c1", "@p:c1", station, "golden_sword", spellWords);
     }
 }

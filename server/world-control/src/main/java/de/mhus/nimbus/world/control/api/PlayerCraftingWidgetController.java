@@ -74,9 +74,10 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
                 .orElse(null);
         if (character == null) return notFound("Character not found");
 
-        String category = (String) lease.getLeaseData().getOrDefault("category", "");
+        CraftingService.Station station = stationOf(lease);
+        String category = station.category();
         int slots = lease.getLeaseData().get("slots") instanceof Number n ? n.intValue() : 4;
-        boolean allowSpells = Boolean.TRUE.equals(lease.getLeaseData().get("allowSpells"));
+        boolean allowSpells = station.allowSpells();
 
         // Get backpack items with details
         List<Map<String, Object>> backpackItems = buildBackpackItemList(character, parsedWorldId);
@@ -100,7 +101,7 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
         }
 
         // Get crafting level for this category
-        int craftingLevel = character.getSkills().getOrDefault("crafting_" + category, 0);
+        int craftingLevel = CraftingService.craftingLevel(character, category);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("category", category);
@@ -140,8 +141,8 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
                 .orElse(null);
         if (character == null) return notFound("Character not found");
 
-        String category = (String) lease.getLeaseData().getOrDefault("category", "");
-        int craftingLevel = character.getSkills().getOrDefault("crafting_" + category, 0);
+        String category = stationOf(lease).category();
+        int craftingLevel = CraftingService.craftingLevel(character, category);
         String regionWorldId = parsedWorldId.toRegionCollection().getId();
 
         var match = craftingService.findMatchingRecipe(regionWorldId, materials, category, craftingLevel);
@@ -227,6 +228,7 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
                 parsedWorldId.toRegionCollection(),
                 character.getId(),
                 playerId,
+                stationOf(lease),
                 body.recipeName(),
                 body.spellWords());
 
@@ -292,6 +294,12 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
         if (wSession.isEmpty() || Strings.isBlank(wSession.get().getPlayerUrl())) return;
         worldClientService.sendPlayerCommand(
                 worldId, sessionId, wSession.get().getPlayerUrl(), "BackpackModified", List.of(), null);
+    }
+
+    private static CraftingService.Station stationOf(WLease lease) {
+        return new CraftingService.Station(
+                (String) lease.getLeaseData().getOrDefault("category", ""),
+                Boolean.TRUE.equals(lease.getLeaseData().get("allowSpells")));
     }
 
     private WLease validateLease(String leaseId, String worldId, String playerId) {

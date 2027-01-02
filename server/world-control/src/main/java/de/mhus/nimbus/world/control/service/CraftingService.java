@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.control.service;
 import de.mhus.nimbus.generated.types.Item;
 import de.mhus.nimbus.shared.types.WorldId;
 import de.mhus.nimbus.world.shared.region.InventoryService;
+import de.mhus.nimbus.world.shared.region.RCharacter;
 import de.mhus.nimbus.world.shared.region.RCharacterService;
 import de.mhus.nimbus.world.shared.world.CraftingRecipeDefinition;
 import de.mhus.nimbus.world.shared.world.SpellWordService;
@@ -14,6 +15,7 @@ import de.mhus.nimbus.world.shared.world.WProgressService;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -42,6 +44,21 @@ public class CraftingService {
     private final SpellWordService spellWordService;
     private final RCharacterService characterService;
     private final InventoryService inventoryService;
+
+    private static final String SKILL_PREFIX = "crafting_";
+
+    /**
+     * Where something is crafted.
+     *
+     * @param category    what can be crafted there, e.g. smithing
+     * @param allowSpells whether spell words can be used there
+     */
+    public record Station(String category, boolean allowSpells) {}
+
+    /** Level of the character for the recipes of a station. */
+    public static int craftingLevel(RCharacter character, String category) {
+        return character.getSkills().getOrDefault(SKILL_PREFIX + category, 0);
+    }
 
     // ── Recipe Definitions ──────────────────────────────────────────────
 
@@ -138,6 +155,7 @@ public class CraftingService {
      * @param regionWorldId  region-scoped worldId (for WAnything/WItem lookups)
      * @param characterId    MongoDB character document id
      * @param playerId       player identifier for WProgress
+     * @param station        the station the player uses, it has to fit to the recipe
      * @param recipeName     recipe name
      * @param spellWords     optional spell words (up to 3: element, form, modifier). Null or empty for no spell.
      * @return the result item ID (with spell suffix if applicable), or empty on failure
@@ -148,16 +166,24 @@ public class CraftingService {
             WorldId regionWorldId,
             String characterId,
             String playerId,
+            Station station,
             String recipeName,
             List<String> spellWords) {
 
-        // Load recipe
-        var recipeDef = findRecipeData(regionWorldId.getId(), recipeName);
-        if (recipeDef.isEmpty()) {
+        WAnything recipeEntity = anythingService
+                .findByWorldIdAndCollectionAndName(regionWorldId.getId(), COLLECTION_CRAFTING_RECIPES, recipeName)
+                .orElse(null);
+        CraftingRecipeDefinition recipe = recipeEntity == null
+                ? null
+                : recipeEntity.getDataAs(CraftingRecipeDefinition.class).orElse(null);
+        if (recipe == null) {
             log.warn("Recipe not found: {}", recipeName);
             return Optional.empty();
         }
-        var recipe = recipeDef.get();
+        if (!station.category().equals(recipeEntity.getType())) {
+            log.warn("Crafting failed: recipe {} is not for a {} station", recipeName, station.category());
+            return Optional.empty();
+        }
 
         // Verify ALL materials are available before consuming any. MongoTemplate
         // writes commit immediately (no active Mongo transaction), so a per-item
@@ -166,6 +192,18 @@ public class CraftingService {
         var craftingChar = characterService.getCharacter(characterId).orElse(null);
         if (craftingChar == null) {
             log.warn("Crafting failed: character not found: {}", characterId);
+            return Optional.empty();
+        }
+        if (craftingLevel(craftingChar, station.category()) < recipe.getMinLevel()) {
+            log.warn("Crafting failed: level of character {} is too low for recipe {}", characterId, recipeName);
+            return Optional.empty();
+        }
+        List<String> usedWords =
+                station.allowSpells() && recipe.isAllowSpells() && spellWords != null ? spellWords : List.of();
+        if (recipe.getAllowedSpellWords() != null
+                && !recipe.getAllowedSpellWords().isEmpty()
+                && !recipe.getAllowedSpellWords().containsAll(usedWords)) {
+            log.warn("Crafting failed: recipe {} does not allow the spell words {}", recipeName, usedWords);
             return Optional.empty();
         }
         Map<String, Integer> backpackItems = InventoryService.countByTemplate(craftingChar);
@@ -200,13 +238,13 @@ public class CraftingService {
 
         // Determine result item ID
         String resultItemId = recipe.getResultItemId();
-        if (spellWords != null && !spellWords.isEmpty() && recipe.isAllowSpells()) {
-            resultItemId = buildSpellItemId(resultItemId, spellWords, characterId);
+        if (!usedWords.isEmpty()) {
+            resultItemId = buildSpellItemId(resultItemId, usedWords, characterId);
         }
 
         // Ensure spell WItem exists
         if (resultItemId.contains(":")) {
-            ensureSpellItemExists(regionWorldId, resultItemId, recipe.getResultItemId(), spellWords, characterId);
+            ensureSpellItemExists(regionWorldId, resultItemId, recipe.getResultItemId(), usedWords, characterId);
         }
 
         // Add result to backpack
@@ -218,15 +256,11 @@ public class CraftingService {
         inventoryService.discard(craftingChar.getRegionId(), removedMaterials);
 
         // Learn recipe if not known
-        var recipeEntity = anythingService.findByWorldIdAndCollectionAndName(
-                regionWorldId.getId(), COLLECTION_CRAFTING_RECIPES, recipeName);
-        String title = recipeEntity.map(WAnything::getTitle).orElse(recipeName);
+        String title = Objects.requireNonNullElse(recipeEntity.getTitle(), recipeName);
         learnRecipe(worldId, playerId, recipeName, title);
 
-        // Grant spell word XP (only when the recipe actually allows spells, consistent
-        // with the spell-item-suffix logic above)
-        if (spellWords != null && recipe.isAllowSpells() && recipe.getSpellWordXpReward() > 0) {
-            for (String word : spellWords) {
+        if (recipe.getSpellWordXpReward() > 0) {
+            for (String word : usedWords) {
                 spellWordService.addWordXp(characterId, word, recipe.getSpellWordXpReward());
             }
         }
