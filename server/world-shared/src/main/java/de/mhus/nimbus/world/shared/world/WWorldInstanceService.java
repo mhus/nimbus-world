@@ -8,8 +8,10 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import lombok.Builder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.data.mongodb.core.FindAndModifyOptions;
 import org.springframework.data.mongodb.core.MongoTemplate;
 import org.springframework.data.mongodb.core.query.Criteria;
 import org.springframework.data.mongodb.core.query.Query;
@@ -351,79 +353,46 @@ public class WWorldInstanceService {
     }
 
     /**
-     * Update an existing world instance.
+     * What an editor can change of an instance, null keeps a value.
+     */
+    @Builder
+    public record InstanceChange(
+            String title,
+            String description,
+            InstanceAccessType accessType,
+            InstanceDurationType durationType,
+            Instant expiresAt,
+            Boolean enabled,
+            List<String> players) {}
+
+    /**
+     * Change an existing world instance. Only the given values are written, the epoch and the active players can change
+     * at the same time.
      *
-     * @param instanceId The instanceId
-     * @param updater Consumer to update the instance
      * @return Optional containing the updated instance
      */
-    @Transactional
-    public Optional<WWorldInstance> update(String instanceId, java.util.function.Consumer<WWorldInstance> updater) {
-        return repository.findByInstanceId(instanceId).map(existing -> {
-            updater.accept(existing);
-            existing.touchUpdate();
-            repository.save(existing);
-            log.debug("World instance updated: instanceId={}", instanceId);
-            return existing;
-        });
+    public Optional<WWorldInstance> update(String instanceId, InstanceChange change) {
+        Update update = new Update().set("updatedAt", Instant.now());
+        setIfGiven(update, "title", change.title());
+        setIfGiven(update, "description", change.description());
+        setIfGiven(update, "accessType", change.accessType());
+        setIfGiven(update, "durationType", change.durationType());
+        setIfGiven(update, "expiresAt", change.expiresAt());
+        setIfGiven(update, "enabled", change.enabled());
+        setIfGiven(update, "players", change.players());
+        Optional<WWorldInstance> updated = Optional.ofNullable(mongoTemplate.findAndModify(
+                queryByInstanceId(instanceId),
+                update,
+                FindAndModifyOptions.options().returnNew(true),
+                WWorldInstance.class));
+        updated.ifPresent(instance -> log.debug("World instance updated: instanceId={}", instanceId));
+        return updated;
     }
 
-    /**
-     * Save a world instance (update timestamp and persist).
-     *
-     * @param instance The instance to save
-     * @return The saved instance
-     */
-    @Transactional
-    public WWorldInstance save(WWorldInstance instance) {
-        instance.touchUpdate();
-        WWorldInstance saved = repository.save(instance);
-        log.debug("World instance saved: instanceId={}", instance.getInstanceId());
-        return saved;
-    }
-
-    /**
-     * Add a player to an instance.
-     *
-     * @param instanceId The instanceId
-     * @param playerId The playerId to add
-     * @return true if player was added, false if already present or instance not found
-     */
-    @Transactional
-    public boolean addPlayer(String instanceId, String playerId) {
-        return repository
-                .findByInstanceId(instanceId)
-                .map(instance -> {
-                    boolean added = instance.addPlayer(playerId);
-                    if (added) {
-                        save(instance);
-                        log.debug("Player added to instance: instanceId={}, playerId={}", instanceId, playerId);
-                    }
-                    return added;
-                })
-                .orElse(false);
-    }
-
-    /**
-     * Remove a player from an instance.
-     *
-     * @param instanceId The instanceId
-     * @param playerId The playerId to remove
-     * @return true if player was removed, false if not present or instance not found
-     */
-    @Transactional
-    public boolean removePlayer(String instanceId, String playerId) {
-        return repository
-                .findByInstanceId(instanceId)
-                .map(instance -> {
-                    boolean removed = instance.removePlayer(playerId);
-                    if (removed) {
-                        save(instance);
-                        log.debug("Player removed from instance: instanceId={}, playerId={}", instanceId, playerId);
-                    }
-                    return removed;
-                })
-                .orElse(false);
+    private static void setIfGiven(Update update, String field, Object value) {
+        if (value != null) {
+            update.set(field, value);
+        }
     }
 
     /**
@@ -700,8 +669,8 @@ public class WWorldInstanceService {
                 log.info("SHORT instance {} has no active players, scheduling deletion job", instanceIdOrWorldId);
                 scheduleDeleteInstanceJob(worldId.getMainInstance(), instance.getInstanceId());
             } else {
-                // Save updated instance (persistent instances survive empty state)
-                save(instance);
+                // Only the player, the epoch can be switched at the same time
+                removeActivePlayerAtomic(instance.getInstanceId(), playerId);
             }
             return true;
         } else {

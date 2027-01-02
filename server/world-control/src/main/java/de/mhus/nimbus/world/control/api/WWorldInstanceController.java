@@ -5,7 +5,6 @@ import de.mhus.nimbus.world.shared.rest.BaseEditorController;
 import de.mhus.nimbus.world.shared.world.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -153,15 +152,17 @@ public class WWorldInstanceController extends BaseEditorController {
         }
 
         try {
-            var updated = instanceService.update(instanceId, instance -> {
-                if (request.title() != null) instance.setTitle(request.title());
-                if (request.description() != null) instance.setDescription(request.description());
-                if (request.accessType() != null) instance.setAccessType(request.accessType());
-                if (request.durationType() != null) instance.setDurationType(request.durationType());
-                if (request.expiresAt() != null) instance.setExpiresAt(request.expiresAt());
-                if (request.enabled() != null) instance.setEnabled(request.enabled());
-                if (request.players() != null) instance.setPlayers(new ArrayList<>(request.players()));
-            });
+            var updated = instanceService.update(
+                    instanceId,
+                    WWorldInstanceService.InstanceChange.builder()
+                            .title(request.title())
+                            .description(request.description())
+                            .accessType(request.accessType())
+                            .durationType(request.durationType())
+                            .expiresAt(request.expiresAt())
+                            .enabled(request.enabled())
+                            .players(request.players())
+                            .build());
 
             return updated.<ResponseEntity<?>>map(instance -> ResponseEntity.ok(toResponse(instance)))
                     .orElseGet(() -> notFound("Instance not found: " + instanceId));
