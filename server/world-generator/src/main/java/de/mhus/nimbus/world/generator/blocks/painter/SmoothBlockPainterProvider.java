@@ -58,6 +58,7 @@ public class SmoothBlockPainterProvider implements BlockPainterProvider {
 
         log.debug("Creating Smooth Painter: smoothness={}", smoothness);
 
+        CubeCornerShifter.Drawing corners = cornerShifter.newDrawing();
         return new EditCachePainter.BlockPainter() {
             @Override
             public void paint(EditCachePainter painter, int x, int y, int z) {
@@ -75,7 +76,7 @@ public class SmoothBlockPainterProvider implements BlockPainterProvider {
                 blockDef.fillBlock(block);
 
                 if (smoothness > 0.0) {
-                    cornerShifter.shift(
+                    corners.shift(
                             painter.getWorld().getWorldId(),
                             block,
                             random -> Math.clamp(random.nextGaussian() * smoothness, -MAX_SHIFT, MAX_SHIFT));

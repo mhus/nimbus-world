@@ -20,6 +20,9 @@ class RiverCourse {
 
     private static final int SECTION_DISTANCE = 1000;
 
+    /** More than a river can have in one ground or flat, a typing error in a point would take all the memory. */
+    private static final int MAX_LENGTH = 10_000;
+
     /** @param halfWidth distance from the middle to the edge of the water */
     record Sample(double x, double z, double halfWidth) {}
 
@@ -27,6 +30,7 @@ class RiverCourse {
     private final int[] pointIndexes;
 
     RiverCourse(List<Point> points, double width, double endWidth, double curves, int seed) {
+        requireLength(points);
         FastNoiseLite noise = new FastNoiseLite(seed);
         noise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
         pointIndexes = new int[points.size()];
@@ -35,7 +39,7 @@ class RiverCourse {
             pointIndexes[section] = samples.size();
             Point from = points.get(section);
             Point to = points.get(section + 1);
-            double length = Math.hypot(to.x() - from.x(), to.z() - from.z());
+            double length = distance(from, to);
             if (length < 1) {
                 throw new IllegalArgumentException("Two points of the river are at the same place: " + from);
             }
@@ -69,6 +73,21 @@ class RiverCourse {
         samples.add(new Sample(last.x(), last.z(), Math.max(1, endWidth / 2)));
     }
 
+    private static void requireLength(List<Point> points) {
+        double length = 0;
+        for (int i = 1; i < points.size(); i++) {
+            length += distance(points.get(i - 1), points.get(i));
+        }
+        if (length > MAX_LENGTH) {
+            throw new IllegalArgumentException("The river would be " + Math.round(length)
+                    + " blocks long, possible are " + MAX_LENGTH + ". Check the points or draw it in several parts");
+        }
+    }
+
+    private static double distance(Point from, Point to) {
+        return Math.hypot((double) to.x() - from.x(), (double) to.z() - from.z());
+    }
+
     List<Sample> samples() {
         return samples;
     }
@@ -90,7 +109,7 @@ class RiverCourse {
         double t3 = t2 * share;
         double weightFrom = 2 * t3 - 3 * t2 + 1;
         double weightTo = 1 - weightFrom;
-        double length = Math.hypot(to.x() - from.x(), to.z() - from.z());
+        double length = distance(from, to);
         double leaving = (t3 - 2 * t2 + share) * length;
         double arriving = (t3 - t2) * length;
         return new double[] {

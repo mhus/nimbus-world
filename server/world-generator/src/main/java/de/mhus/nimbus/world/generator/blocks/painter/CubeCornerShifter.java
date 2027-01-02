@@ -9,11 +9,11 @@ import de.mhus.nimbus.world.shared.world.BlockUtil;
 import de.mhus.nimbus.world.shared.world.WBlockType;
 import de.mhus.nimbus.world.shared.world.WBlockTypeService;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToDoubleFunction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -32,18 +32,33 @@ public class CubeCornerShifter {
     };
 
     private final WBlockTypeService blockTypeService;
-    private final Map<String, Boolean> cubes = new ConcurrentHashMap<>();
 
-    /**
-     * Shift the corners of a block, other shapes than cubes stay as they are.
-     *
-     * @param block with position and block type
-     * @param shift of one axis of a corner, in blocks
-     */
-    public void shift(String worldId, Block block, ToDoubleFunction<Random> shift) {
-        if (!isCube(worldId, block.getBlockTypeId())) {
-            return;
+    /** For one painter. Block types are looked up once, a later drawing sees what was changed since. */
+    public Drawing newDrawing() {
+        return new Drawing();
+    }
+
+    /** Remembers which block types are cubes. */
+    public final class Drawing {
+
+        private final Map<String, Boolean> cubes = new HashMap<>();
+
+        private Drawing() {}
+
+        /**
+         * Shift the corners of a block, other shapes than cubes stay as they are.
+         *
+         * @param block with position and block type
+         * @param shift of one axis of a corner, in blocks
+         */
+        public void shift(String worldId, Block block, ToDoubleFunction<Random> shift) {
+            if (cubes.computeIfAbsent(block.getBlockTypeId(), type -> isCube(worldId, type))) {
+                moveCorners(block, shift);
+            }
         }
+    }
+
+    private static void moveCorners(Block block, ToDoubleFunction<Random> shift) {
         List<Float> offsets = new ArrayList<>(CORNERS.length * 3);
         for (int[] corner : CORNERS) {
             Random random = randomOf(
@@ -65,12 +80,10 @@ public class CubeCornerShifter {
     }
 
     private boolean isCube(String worldId, String blockTypeId) {
-        return cubes.computeIfAbsent(
-                worldId + "/" + blockTypeId,
-                key -> WorldId.of(worldId)
-                        .flatMap(id -> blockTypeService.findByBlockId(id, blockTypeId))
-                        .map(CubeCornerShifter::isCube)
-                        .orElse(false));
+        return WorldId.of(worldId)
+                .flatMap(id -> blockTypeService.findByBlockId(id, blockTypeId))
+                .map(CubeCornerShifter::isCube)
+                .orElse(false);
     }
 
     private static boolean isCube(WBlockType blockType) {

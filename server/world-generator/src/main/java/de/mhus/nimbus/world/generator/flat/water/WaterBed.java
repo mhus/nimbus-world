@@ -1,8 +1,11 @@
 package de.mhus.nimbus.world.generator.flat.water;
 
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Collects the columns of a river or lake with their banks and shapes the ground for them, so that the water does not
@@ -95,6 +98,7 @@ class WaterBed {
      */
     void apply(int bed, Integer bank) {
         String waterBlock = FlatWater.blockOf(flat);
+        Map<Integer, List<String>> oldWater = findWater();
         for (int z = 0; z < flat.getSizeZ(); z++) {
             for (int x = 0; x < flat.getSizeX(); x++) {
                 int index = index(x, z);
@@ -102,7 +106,7 @@ class WaterBed {
                     continue;
                 }
                 if (surfaces[index] != NONE) {
-                    dig(x, z, index, bed, waterBlock);
+                    dig(x, z, index, bed, waterBlock, oldWater.getOrDefault(index, List.of()));
                 } else if (bankSurfaces[index] != NONE) {
                     shapeBank(x, z, index, bank);
                 }
@@ -110,7 +114,21 @@ class WaterBed {
         }
     }
 
-    private void dig(int x, int z, int index, int bed, String waterBlock) {
+    /** Keys of the extra blocks with water by column. */
+    private Map<Integer, List<String>> findWater() {
+        Map<Integer, List<String>> keys = new HashMap<>();
+        flat.getExtraBlocks().forEach((key, block) -> {
+            if (FlatWater.isWater(flat, block)) {
+                String[] position = key.split("/");
+                int column = index(Integer.parseInt(position[0]), Integer.parseInt(position[1]));
+                keys.computeIfAbsent(column, any -> new ArrayList<>()).add(key);
+            }
+        });
+        return keys;
+    }
+
+    /** @param oldWater keys of the extra blocks that were water in this column */
+    private void dig(int x, int z, int index, int bed, String waterBlock, List<String> oldWater) {
         int surface = surfaces[index];
         int bottom = Math.max(1, surface - depths[index]);
         int fall = findFall(x, z, surface);
@@ -122,10 +140,7 @@ class WaterBed {
                 return;
             }
         }
-        flat.getExtraBlocks()
-                .entrySet()
-                .removeIf(entry ->
-                        entry.getKey().startsWith(x + "/" + z + "/") && FlatWater.isWater(flat, entry.getValue()));
+        oldWater.forEach(flat.getExtraBlocks()::remove);
         flat.setLevel(x, z, shaped ? Math.min(level, bottom) : bottom);
         if (!shaped || fall == surface) {
             // Behind a waterfall the rock stays

@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.generator.flat.manipulator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import de.mhus.nimbus.generated.types.HexVector2;
 import de.mhus.nimbus.world.generator.flat.FlatMaterialService;
 import de.mhus.nimbus.world.shared.generator.WFlat;
 import java.util.Map;
@@ -41,6 +42,42 @@ class WarpManipulatorTest {
         // Columns of the neighbor stay
         assertThat(land.isColumnSet(COAST + 1, 100)).isFalse();
         assertThat(land.getLevel(COAST + 1, 100)).isEqualTo(30);
+    }
+
+    @Test
+    void largeShiftsOfNeighborHexesFitTogether() {
+        // The ground rises to the east, both flats only know 15 columns beyond their own ones
+        WFlat west = hexFlat(0);
+        WFlat east = hexFlat(70);
+        Map<String, String> parameters = Map.of("amount", "60", "scale", "200", "seed", "5");
+
+        manipulator.manipulate(west, 0, 0, 100, 100, parameters);
+        manipulator.manipulate(east, 0, 0, 100, 100, parameters);
+
+        for (int z = 15; z < 85; z++) {
+            int last = west.getLevel(84, z);
+            int first = east.getLevel(15, z);
+            assertThat(Math.abs(first - last)).as("step at %d", z).isLessThanOrEqualTo(3);
+        }
+    }
+
+    private static WFlat hexFlat(int mountX) {
+        WFlat flat = WFlat.builder()
+                .seaLevel(10)
+                .borderProtected(false)
+                .mountX(mountX)
+                .hexGrid(HexVector2.builder().q(0).r(0).build())
+                .build();
+        flat.initWithSize(100, 100);
+        for (int x = 0; x < 100; x++) {
+            for (int z = 0; z < 100; z++) {
+                flat.setLevel(x, z, 30 + mountX + x);
+                if (x >= 15 && x < 85 && z >= 15 && z < 85) {
+                    flat.setColumn(x, z, FlatMaterialService.GRASS);
+                }
+            }
+        }
+        return flat;
     }
 
     @Test

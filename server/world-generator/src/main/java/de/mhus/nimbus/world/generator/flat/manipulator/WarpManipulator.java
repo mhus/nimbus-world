@@ -42,7 +42,11 @@ public class WarpManipulator implements FlatManipulator {
     @Override
     public List<FlatParameter> getParameters() {
         return List.of(
-                FlatParameter.of(PARAM_AMOUNT, "How far it is shifted at most, 1 to " + MAX_AMOUNT, DEFAULT_AMOUNT),
+                FlatParameter.of(
+                        PARAM_AMOUNT,
+                        "How strong it is shifted, 1 to " + MAX_AMOUNT
+                                + ". In the flat of a hex never further than the ground around the hex it knows",
+                        DEFAULT_AMOUNT),
                 FlatParameter.of(PARAM_SCALE, "Size of the waves in blocks, 10 to 400", DEFAULT_SCALE),
                 FlatParameter.seed());
     }
@@ -54,6 +58,8 @@ public class WarpManipulator implements FlatManipulator {
         int seed = (int) CastUtil.tolong(parameters.get(FlatParameter.SEED), System.currentTimeMillis());
         FastNoiseLite shiftX = noise(seed, scale);
         FastNoiseLite shiftZ = noise(seed + 1, scale);
+
+        int reach = flat.getHexGrid() == null ? amount : Math.min(amount, findMargin(flat));
 
         WFlatState before = flat.state();
         Set<Long> withWater = before.extraBlocks().keySet().stream()
@@ -69,9 +75,9 @@ public class WarpManipulator implements FlatManipulator {
                 float worldX = flat.getMountX() + localX;
                 float worldZ = flat.getMountZ() + localZ;
                 int fromX = Math.clamp(
-                        localX + Math.round(shiftX.GetNoise(worldX, worldZ) * amount), 0, flat.getSizeX() - 1);
+                        localX + shift(shiftX.GetNoise(worldX, worldZ), amount, reach), 0, flat.getSizeX() - 1);
                 int fromZ = Math.clamp(
-                        localZ + Math.round(shiftZ.GetNoise(worldX, worldZ) * amount), 0, flat.getSizeZ() - 1);
+                        localZ + shift(shiftZ.GetNoise(worldX, worldZ), amount, reach), 0, flat.getSizeZ() - 1);
                 int from = (int) index(flat, fromX, fromZ);
                 int level = Byte.toUnsignedInt(before.levels()[from]);
                 if (level == WFlat.LEVEL_NOT_SET || withWater.contains((long) from)) {
@@ -81,6 +87,34 @@ public class WarpManipulator implements FlatManipulator {
                 flat.setColumn(localX, localZ, surfaceOf(flat, before, from, level));
             }
         }
+    }
+
+    private static int shift(float noise, int amount, int reach) {
+        return Math.clamp(Math.round(noise * amount), -reach, reach);
+    }
+
+    /**
+     * Columns the flat knows around its hex. The neighbor cuts larger shifts off in the same way, if each flat used
+     * its last column instead there would be steps between the hexes.
+     */
+    private static int findMargin(WFlat flat) {
+        int minX = flat.getSizeX();
+        int minZ = flat.getSizeZ();
+        int maxX = -1;
+        int maxZ = -1;
+        for (int localX = 0; localX < flat.getSizeX(); localX++) {
+            for (int localZ = 0; localZ < flat.getSizeZ(); localZ++) {
+                if (flat.isColumnSet(localX, localZ)) {
+                    minX = Math.min(minX, localX);
+                    maxX = Math.max(maxX, localX);
+                    minZ = Math.min(minZ, localZ);
+                    maxZ = Math.max(maxZ, localZ);
+                }
+            }
+        }
+        return maxX < 0
+                ? 0
+                : Math.min(Math.min(minX, flat.getSizeX() - 1 - maxX), Math.min(minZ, flat.getSizeZ() - 1 - maxZ));
     }
 
     private static long index(WFlat flat, int x, int z) {

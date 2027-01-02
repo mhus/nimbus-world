@@ -2,9 +2,11 @@ package de.mhus.nimbus.world.generator.flat.water;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import de.mhus.nimbus.world.generator.flat.FlatManipulator;
 import de.mhus.nimbus.world.shared.generator.WFlat;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.function.IntBinaryOperator;
@@ -226,6 +228,47 @@ class WaterManipulatorTest {
         assertThat(countWater(flat)).isBetween(800, 2600);
         assertThat(flat.getLevel(2, 2)).isBetween(68, 72);
         assertThat(flat.getColumn(2, 2)).isEqualTo(GRASS);
+    }
+
+    @Test
+    void aRiverThatIsMuchTooLongIsRefused() {
+        assertThatThrownBy(() -> river.findArea(Map.of("points", "0;0 2000000000;0")))
+                .hasMessageContaining("2000000000 blocks long");
+    }
+
+    @Test
+    void newWaterReplacesTheOldOneOfItsColumns() {
+        WFlat flat = flat(MOUNT, (x, z) -> 80);
+        flat.setExtraBlock(60, 90, 60, "n:w");
+        flat.setExtraBlock(60, 91, 60, "n:lantern");
+        flat.setExtraBlock(5, 90, 5, "n:w");
+        WaterBed bed = new WaterBed(flat, new FlatWater(flat), new WaterBed.Limits(3, 50, 50));
+        bed.addWater(60, 60, 0, 79, 2);
+
+        bed.apply(GRASS, null);
+
+        assertThat(flat.getExtraBlock(60, 79, 60)).isEqualTo("n:w");
+        assertThat(flat.getExtraBlock(60, 90, 60)).isNull();
+        assertThat(flat.getExtraBlock(60, 91, 60)).isEqualTo("n:lantern");
+        assertThat(flat.getExtraBlock(5, 90, 5)).isEqualTo("n:w");
+    }
+
+    @Test
+    void aLargeLakeIsDugInAShortTime() {
+        WFlat flat = WFlat.builder().seaLevel(SEA).borderProtected(false).build();
+        flat.initWithSize(300, 300);
+        WaterBed bed = new WaterBed(flat, new FlatWater(flat), new WaterBed.Limits(3, 50, 50));
+        for (int z = 0; z < 300; z++) {
+            for (int x = 0; x < 300; x++) {
+                flat.setLevel(x, z, 80);
+                flat.setColumn(x, z, GRASS);
+                bed.addWater(x, z, 0, 79, 2);
+            }
+        }
+
+        assertTimeoutPreemptively(Duration.ofSeconds(20), () -> bed.apply(GRASS, null));
+
+        assertThat(flat.getExtraBlocks()).hasSize(300 * 300);
     }
 
     @Test

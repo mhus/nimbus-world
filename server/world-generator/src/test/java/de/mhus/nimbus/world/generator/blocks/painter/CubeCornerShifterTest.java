@@ -26,6 +26,7 @@ class CubeCornerShifterTest {
 
     private final WBlockTypeService blockTypeService = mock(WBlockTypeService.class);
     private final CubeCornerShifter shifter = new CubeCornerShifter(blockTypeService);
+    private CubeCornerShifter.Drawing drawing = shifter.newDrawing();
 
     @BeforeEach
     void setUp() {
@@ -57,12 +58,23 @@ class CubeCornerShifterTest {
         assertThat(shifted("stairs", 0, 0, 0)).isNull();
     }
 
+    @Test
+    void aBlockTypeThatWasCreatedSinceIsACubeInTheNextDrawing() {
+        assertThat(shifted("new", 0, 0, 0)).isNull();
+        WBlockType created = blockType(Shape.CUBE);
+        when(blockTypeService.findByBlockId(any(), eq("new"))).thenReturn(Optional.of(created));
+
+        drawing = shifter.newDrawing();
+
+        assertThat(shifted("new", 0, 0, 0)).hasSize(24);
+    }
+
     private List<Float> shifted(String blockTypeId, int x, int y, int z) {
         Block block = Block.builder()
                 .position(Vector3Int.builder().x(x).y(y).z(z).build())
                 .blockTypeId(blockTypeId)
                 .build();
-        shifter.shift("earth:town", block, Random::nextDouble);
+        drawing.shift("earth:town", block, Random::nextDouble);
         return block.getOffsets();
     }
 

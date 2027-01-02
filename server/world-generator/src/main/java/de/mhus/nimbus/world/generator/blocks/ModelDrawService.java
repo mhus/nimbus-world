@@ -19,6 +19,7 @@ import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.node.ObjectNode;
 
@@ -28,6 +29,16 @@ import tools.jackson.databind.node.ObjectNode;
 public class ModelDrawService {
 
     static final int MAX_BLOCKS = 20_000;
+
+    /** Blocks that are tried, e.g. by a cut where there is nothing to remove. */
+    static final int MAX_POSITIONS = 1_000_000;
+
+    /** Hollow shapes look through their whole volume. */
+    private static final int MAX_RADIUS = 256;
+
+    private static final int MAX_LENGTH = 1000;
+    private static final List<String> LENGTHS =
+            List.of("width", "height", "depth", "length", "size", "steps", "wallHeight", "roofHeight", "bodyHeight");
 
     /** Any valid block type, a cut only needs the positions. */
     private static final String CUT_BLOCK = "n:s";
@@ -98,6 +109,8 @@ public class ModelDrawService {
         ObjectNode parameters = shape.parameters() == null
                 ? objectMapper.createObjectNode()
                 : objectMapper.valueToTree(shape.parameters());
+        requireSize(shape.shape(), parameters, "radius", MAX_RADIUS);
+        LENGTHS.forEach(length -> requireSize(shape.shape(), parameters, length, MAX_LENGTH));
         parameters.put("blockType", shape.cut() ? CUT_BLOCK : shape.block());
         if (StringUtils.isNotBlank(shape.painter())) {
             String painter = shape.painter().toLowerCase(Locale.ROOT);
@@ -126,6 +139,13 @@ public class ModelDrawService {
         }
     }
 
+    private static void requireSize(String shape, ObjectNode parameters, String name, int max) {
+        JsonNode value = parameters.get(name);
+        if (value != null && value.isNumber() && value.doubleValue() > max) {
+            throw new IllegalArgumentException(shape + ": " + name + " can be " + max + " at most: " + value);
+        }
+    }
+
     /** Collects what the shapes paint. */
     @RequiredArgsConstructor
     private static final class Canvas implements BlockSink {
@@ -134,6 +154,7 @@ public class ModelDrawService {
         private final Map<Vector3Int, LayerBlock> blocks = new LinkedHashMap<>();
         private final Set<Vector3Int> removed = new LinkedHashSet<>();
         private Shape shape;
+        private int positions;
 
         private void use(Shape next) {
             shape = next;
@@ -141,6 +162,7 @@ public class ModelDrawService {
 
         @Override
         public void write(Block block, String groupId) {
+            countPosition();
             Vector3Int position = block.getPosition();
             if (shape.cut()) {
                 blocks.remove(position);
@@ -160,6 +182,14 @@ public class ModelDrawService {
             }
         }
 
+        private void countPosition() {
+            positions++;
+            if (positions > MAX_POSITIONS) {
+                throw new IllegalArgumentException("More than " + MAX_POSITIONS
+                        + " positions to look at, draw it in several calls or use a smaller shape");
+            }
+        }
+
         private void orient(Block block) {
             if (shape.yaw() != null || shape.pitch() != null) {
                 block.setRotation(RotationXY.builder()
@@ -174,6 +204,7 @@ public class ModelDrawService {
 
         @Override
         public boolean exists(int x, int y, int z) {
+            countPosition();
             Vector3Int position = Vector3Int.builder().x(x).y(y).z(z).build();
             return blocks.containsKey(position) || existing.contains(position) && !removed.contains(position);
         }

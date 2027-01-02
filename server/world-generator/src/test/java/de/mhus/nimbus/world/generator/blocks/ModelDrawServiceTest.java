@@ -161,6 +161,12 @@ class ModelDrawServiceTest {
         assertFails(cube("cube", "n:s", 0, 0, 0, 1000, 1000, 1000), "More than");
     }
 
+    @Test
+    void cutsInTheAirHaveALimitToo() {
+        assertFails(cube("cube", null, 0, 0, 0, 1000, 255, 1000).cut(true), "More than 1000000 positions");
+        assertFails(cube("cube", null, 0, 0, 0, 100_000, 1, 1).cut(true), "width can be 1000 at most");
+    }
+
     private void assertFails(Shape.ShapeBuilder shape, String message) {
         assertThatThrownBy(() -> service.draw(WORLD, LAYER, "hut", true, List.of(shape.build()), 0))
                 .hasMessageContaining(message);
