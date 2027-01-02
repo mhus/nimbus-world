@@ -5,7 +5,9 @@ import de.mhus.nimbus.generated.types.BlockModifier;
 import de.mhus.nimbus.generated.types.RotationXY;
 import de.mhus.nimbus.generated.types.Vector3Int;
 import de.mhus.nimbus.generated.types.VisibilityModifier;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -20,6 +22,16 @@ public record ModelTransform(int mountX, int mountY, int mountZ, int rotation) {
     private static final int STEPS = 4;
     private static final int DEGREES_PER_STEP = 90;
     private static final int FULL_CIRCLE = 360;
+    private static final int AXES = 3;
+    private static final int CORNER_VALUES = 8 * AXES;
+
+    /** Color and transparency of water follow the corners */
+    private static final int MAX_CORNER_VALUES = CORNER_VALUES + 4;
+
+    /** The center of a round body, e.g. a treetop, follows the corners. It is relative to the block. */
+    private static final int ROUND_CENTER_VALUES = CORNER_VALUES + AXES;
+
+    private static final float BLOCK_CENTER = 0.5f;
 
     public ModelTransform {
         rotation = Math.floorMod(rotation, STEPS);
@@ -73,6 +85,43 @@ public record ModelTransform(int mountX, int mountY, int mountZ, int rotation) {
                 .build();
     }
 
+    /**
+     * Corners of a block that were moved, e.g. of a sloped bridge. The client turns them together with the block, only
+     * those of a block without a rotation have to be turned here. Shorter and longer lists have another meaning that
+     * depends on the shape.
+     */
+    private static List<Float> rotate(List<Float> offsets, int steps) {
+        int turns = Math.floorMod(steps, STEPS);
+        if (turns == 0 || offsets == null || offsets.size() < CORNER_VALUES || offsets.size() > MAX_CORNER_VALUES) {
+            return offsets;
+        }
+        List<Float> rotated = new ArrayList<>(offsets);
+        for (int corner = 0; corner < CORNER_VALUES / AXES; corner++) {
+            // Both the lower and the upper corners are listed in the direction of the rotation
+            int layer = corner / STEPS * STEPS;
+            int target = layer + (corner + turns) % STEPS;
+            turn(offsets, corner * AXES, rotated, target * AXES, turns, 0);
+        }
+        if (offsets.size() == ROUND_CENTER_VALUES) {
+            turn(offsets, CORNER_VALUES, rotated, CORNER_VALUES, turns, BLOCK_CENTER);
+        }
+        return rotated;
+    }
+
+    /** Turn the vector at an index around a center in x and z. */
+    private static void turn(List<Float> source, int from, List<Float> target, int to, int turns, float center) {
+        float x = source.get(from) - center;
+        float z = source.get(from + 2) - center;
+        for (int turn = 0; turn < turns; turn++) {
+            float before = x;
+            x = 0 - z; // Not -0
+            z = before;
+        }
+        target.set(to, x + center);
+        target.set(to + 1, source.get(from + 1));
+        target.set(to + 2, z + center);
+    }
+
     /** Modifiers for a status may turn the block into another direction, e.g. an open door. */
     private static Map<String, BlockModifier> rotate(Map<String, BlockModifier> modifiers, int steps) {
         if (modifiers == null || Math.floorMod(steps, STEPS) == 0) {
@@ -98,7 +147,7 @@ public record ModelTransform(int mountX, int mountY, int mountZ, int rotation) {
         return Block.builder()
                 .position(position)
                 .blockTypeId(source.getBlockTypeId())
-                .offsets(source.getOffsets())
+                .offsets(source.getRotation() == null ? rotate(source.getOffsets(), steps) : source.getOffsets())
                 .rotation(rotate(source.getRotation(), steps))
                 .faceVisibility(source.getFaceVisibility())
                 .status(source.getStatus())
