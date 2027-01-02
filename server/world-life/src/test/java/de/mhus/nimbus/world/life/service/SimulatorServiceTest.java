@@ -26,6 +26,7 @@ import de.mhus.nimbus.world.life.model.SimulationState;
 import de.mhus.nimbus.world.life.redis.PathwayPublisher;
 import de.mhus.nimbus.world.life.redis.RemoteEntityActivationPublisher;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -308,7 +309,7 @@ class SimulatorServiceTest {
     private static VitalDeltaBroadcastMessage hit(double x) {
         return VitalDeltaBroadcastMessage.builder()
                 .sourcePosition(Vector3.builder().x(x).y(1).z(1).build())
-                .reach(8)
+                .weaponRange(new WeaponRange(0, 5, 0))
                 .build();
     }
 

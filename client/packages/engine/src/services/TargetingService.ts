@@ -28,6 +28,15 @@ export const DEFAULT_RANGE = 5.0;
 /** Longest range of an item in blocks */
 const MAX_RANGE = 64;
 
+/** Reach of a fist in blocks, the server uses the same value */
+export const FIST_RANGE = 3.0;
+
+/** Distance in blocks that a target must have for an item, set by its parameter 'rangeMin' */
+export function getItemMinRange(item?: Pick<Item, 'parameters'> | null): number {
+  const range = Number(item?.parameters?.rangeMin);
+  return range > 0 ? range : 0;
+}
+
 /** Range of an item in blocks, set by its parameter 'range' */
 export function getItemRange(item?: Pick<Item, 'parameters'> | null): number {
   const range = Number(item?.parameters?.range);
@@ -63,7 +72,7 @@ export class TargetingService {
    * Resolve target based on targeting mode
    *
    * @param mode Targeting mode
-   * @param range Range in blocks, a range above the default does not use the current selection
+   * @param range Range in blocks, only the default uses the current selection
    * @returns Resolved target or none
    */
   resolveTarget(mode: TargetingMode, range: number = DEFAULT_RANGE): ResolvedTarget {
@@ -73,7 +82,7 @@ export class TargetingService {
       return { type: 'none' };
     }
 
-    if (range > DEFAULT_RANGE) {
+    if (range !== DEFAULT_RANGE) {
       return this.resolveInRange(mode, range);
     }
 
@@ -116,6 +125,22 @@ export class TargetingService {
       default:
         return place.type === 'block' ? place : { type: 'none' };
     }
+  }
+
+  /**
+   * Why an item cannot reach the entity the player looks at.
+   *
+   * @returns null if there is no entity or if it can be reached
+   */
+  getReachProblem(range: number, minRange: number): 'tooFar' | 'tooClose' | null {
+    const target = this.resolveTarget('BOTH', range);
+    if (target.type !== 'entity') {
+      return range < DEFAULT_RANGE && this.resolveTarget('BOTH').type === 'entity' ? 'tooFar' : null;
+    }
+    const player = this.appContext.services.player?.getPosition();
+    if (!player) return null;
+    const { x, y, z } = target.position;
+    return Math.hypot(x - player.x, y - player.y, z - player.z) < minRange ? 'tooClose' : null;
   }
 
   /** Whether a block is clearly in front of an entity, seen from the player */

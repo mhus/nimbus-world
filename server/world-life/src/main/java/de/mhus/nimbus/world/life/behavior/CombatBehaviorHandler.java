@@ -12,6 +12,7 @@ import de.mhus.nimbus.world.life.util.EntityServerData;
 import de.mhus.nimbus.world.shared.gameplay.CombatStrategy;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
+import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EffectTriggerPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -287,12 +288,16 @@ public class CombatBehaviorHandler {
         }
         String weaponItemId = combatData.getWeaponItemId();
 
+        // The entity keeps its distance itself, only the hit chance depends on it
+        double distanceFactor = WeaponUtil.isRanged(state.getWeapon())
+                ? WeaponRange.of(state.getWeapon()).accuracyAt(WeaponUtil.distance(entityPos, attackerPos))
+                : 1;
         VitalDeltaBroadcastMessage attack = VitalDeltaBroadcastMessage.builder()
                 .worldId(worldId.getId())
                 .sourceEntityId(entity.getName())
                 .damages(damages)
-                .physicalAccuracy(combatData.getEffective(DamageType.PHYSICAL.accuracyStat()))
-                .magicalAccuracy(combatData.getEffective(DamageType.MAGICAL.accuracyStat()))
+                .physicalAccuracy(combatData.getEffective(DamageType.PHYSICAL.accuracyStat()) * distanceFactor)
+                .magicalAccuracy(combatData.getEffective(DamageType.MAGICAL.accuracyStat()) * distanceFactor)
                 .critChance(combatData.getEffective("critChance"))
                 .critMultiplier(combatData.getEffective("critMultiplier"))
                 .weaponItemId(weaponItemId)
@@ -302,7 +307,11 @@ public class CombatBehaviorHandler {
         if (areaRadius > 0) {
             // NPCs do not hurt each other
             vitalDeltaPublisher.publishAreaAttack(
-                    attack.toBuilder().center(attackerPos).radius(areaRadius).build(),
+                    attack.toBuilder()
+                            .center(attackerPos)
+                            .radius(areaRadius)
+                            .areaFalloff(WeaponUtil.getAreaFalloff(state.getWeapon()))
+                            .build(),
                     WeaponUtil.getAreaDelay(state.getWeapon()),
                     true,
                     false);
@@ -351,7 +360,7 @@ public class CombatBehaviorHandler {
      */
     private double getAttackRange(WEntity entity, SimulationState state) {
         return WeaponUtil.isRanged(state.getWeapon())
-                ? WeaponUtil.getRange(state.getWeapon())
+                ? WeaponRange.of(state.getWeapon()).max()
                 : EntityServerData.getDouble(entity, "combat_attackRange", DEFAULT_ATTACK_RANGE);
     }
 

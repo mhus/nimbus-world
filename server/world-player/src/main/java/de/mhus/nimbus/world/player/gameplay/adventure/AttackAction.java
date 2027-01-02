@@ -12,6 +12,7 @@ import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
+import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.util.I18nUtil;
@@ -35,12 +36,6 @@ public class AttackAction implements GameplayAction {
 
     private static final double STAMINA_COST = 5.0;
     private static final double ATTACK_ADRENALINE = 5.0;
-
-    /** The position of the player on the server is a bit older than that of the client */
-    private static final double RANGE_TOLERANCE = 3.0;
-
-    /** In addition the client aims at the body, the big ones are wide */
-    private static final double BODY_TOLERANCE = 3.0;
 
     private final AdventureGameplay basic;
 
@@ -239,6 +234,7 @@ public class AttackAction implements GameplayAction {
                 .sourceSessionId(session.getSessionId())
                 .center(areaCenter)
                 .radius(areaRadius)
+                .areaFalloff(WeaponUtil.getAreaFalloff(weaponItem))
                 .damages(damages)
                 .physicalAccuracy(physAcc)
                 .magicalAccuracy(magAcc)
@@ -252,7 +248,7 @@ public class AttackAction implements GameplayAction {
                     .publishAreaAttack(attack, WeaponUtil.getAreaDelay(weaponItem), playersAllowed, entitiesAllowed);
         } else {
             attack.setSourcePosition(session.getLastPosition());
-            attack.setReach(WeaponUtil.getRange(weaponItem) + RANGE_TOLERANCE + BODY_TOLERANCE);
+            attack.setWeaponRange(WeaponRange.of(weaponItem));
             basic.getVitalDeltaPublisher().publishAttack(attack);
         }
 
@@ -296,8 +292,7 @@ public class AttackAction implements GameplayAction {
                 .y(target.path("y").asDouble())
                 .z(target.path("z").asDouble())
                 .build();
-        double maxDistance = WeaponUtil.getRange(weapon) + RANGE_TOLERANCE;
-        if (!WeaponUtil.isInArea(center, maxDistance, player)) {
+        if (!WeaponRange.of(weapon).allows(WeaponUtil.distance(center, player))) {
             log.debug("Area attack of {} is out of range: {}", session.getEntityId(), center);
             return null;
         }

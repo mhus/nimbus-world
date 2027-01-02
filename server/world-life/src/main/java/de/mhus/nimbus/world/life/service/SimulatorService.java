@@ -1030,7 +1030,7 @@ public class SimulatorService implements MultiWorldChunkService.WorldChunkChange
      * Get current entity position by interpolating the active pathway.
      * Falls back to WEntity.position (spawn point) if no pathway exists.
      */
-    private Vector3 getCurrentEntityPosition(SimulationState state) {
+    public Vector3 getCurrentEntityPosition(SimulationState state) {
         var pathway = state.getCurrentPathway();
         if (pathway != null
                 && pathway.getWaypoints() != null

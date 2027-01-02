@@ -30,7 +30,11 @@ export interface PlayerItemValues {
   damage?: Partial<Record<DamageType, number>>;
   accuracy?: number;
   critChance?: number;
+  /** A target that is nearer cannot be hit */
+  rangeMin?: number;
   range?: number;
+  /** Share of the hit chance that is lost at the full range */
+  rangeFalloff?: number;
   defense?: Partial<Record<DamageType, number>>;
   evasion?: number;
   /** Share of the damage over time that is taken away, by its type, e.g. poison */

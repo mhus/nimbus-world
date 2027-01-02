@@ -1,5 +1,6 @@
 import { getLogger, type TargetingMode } from '@nimbus/shared';
-import { DEFAULT_RANGE, getItemRange } from './TargetingService';
+import { NotificationType } from '../types/Notification';
+import { DEFAULT_RANGE, FIST_RANGE, getItemMinRange, getItemRange } from './TargetingService';
 import type { AppContext } from '../AppContext';
 import type { Vector3 } from '@babylonjs/core';
 import { SelectMode } from './SelectService';
@@ -9,6 +10,14 @@ const logger = getLogger('ShortcutService');
 
 /** Shown instead of the effect of an item that cannot be used */
 const STOP_SIGN = 'n:textures/actions/stop.png';
+
+const REACH_MESSAGES = {
+  tooFar: '¶en=Too far away&de=Zu weit weg',
+  tooClose: '¶en=Too close&de=Zu nah',
+};
+
+/** The button may be pressed many times, the reason is told once in a while */
+const REACH_MESSAGE_INTERVAL_MS = 3000;
 
 /**
  * Active shortcut state
@@ -69,6 +78,7 @@ export class ShortcutService {
   private lastServerUpdateTime: number = 0;
   private serverUpdateInterval: number = 100; // Send updates every 100ms
   private serverUpdateTimerId: number | null = null;
+  private nextReachMessage = 0;
 
   constructor(private readonly appContext: AppContext) {
     logger.debug('ShortcutService initialized');
@@ -247,19 +257,28 @@ export class ShortcutService {
       // --- DUAL TARGETING RESOLUTION ---
 
       let visualTargetMode: TargetingMode = 'ALL'; // Default
-      let range = DEFAULT_RANGE;
+      let range = shortcutDef.itemId ? DEFAULT_RANGE : FIST_RANGE;
+      let minRange = 0;
       let usedUp = false;
       if (shortcutDef.itemId && itemService) {
         const item = await itemService.getItem(shortcutDef.itemId);
         if (item) {
           visualTargetMode = item.actionTargeting ?? 'ALL';
           range = getItemRange(item);
+          minRange = getItemMinRange(item);
           usedUp = item.condition !== undefined && item.condition <= 0;
           if (this.isNotHeld(shortcutDef.itemId, item)) {
             this.showStopSign();
             return;
           }
         }
+      }
+
+      const reachProblem = targetingService.getReachProblem(range, minRange);
+      if (reachProblem) {
+        this.showStopSign();
+        this.tellReachProblem(REACH_MESSAGES[reachProblem]);
+        return;
       }
 
       // 1. SERVER INTERACTION: Always use BOTH mode (entity OR block required).
@@ -357,6 +376,13 @@ export class ShortcutService {
   private isNotHeld(itemId: string, item: HandItem): boolean {
     if (typeof __EDITOR__ !== 'undefined' && __EDITOR__) return false;
     return needsHand(item) && !isHeld(itemId, this.appContext.services.config?.getPlayerBackpack());
+  }
+
+  private tellReachProblem(message: string): void {
+    const now = Date.now();
+    if (now < this.nextReachMessage) return;
+    this.nextReachMessage = now + REACH_MESSAGE_INTERVAL_MS;
+    this.appContext.services.notification?.newNotification(NotificationType.SYSTEM_INFO, null, message);
   }
 
   private showStopSign(): void {

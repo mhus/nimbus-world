@@ -48,4 +48,16 @@ describe('TargetingService', () => {
     expect(service.resolveTarget('BOTH').type).toBe('none');
     expect(select.getSelectedEntityFromPlayer).not.toHaveBeenCalled();
   });
+
+  it('knows why an entity cannot be reached', () => {
+    const near = createService(null, entity(3)).service;
+    expect(near.getReachProblem(24, 4)).toBe('tooClose');
+    expect(near.getReachProblem(24, 0)).toBeNull();
+
+    // the ray of the short weapon does not reach the entity the hand could still touch
+    const { service, select } = createService(null, null);
+    expect(service.getReachProblem(3, 0)).toBeNull();
+    select.getCurrentSelectedEntity.mockReturnValue(entity(4) as any);
+    expect(service.getReachProblem(3, 0)).toBe('tooFar');
+  });
 });

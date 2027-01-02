@@ -41,6 +41,8 @@ public record PlayerItemDto(
      *
      * @param damage by its type, e.g. physical or heat
      * @param defense by the type of the damage
+     * @param rangeMin a target that is nearer can not be hit
+     * @param rangeFalloff share of the hit chance that is lost at the full range
      * @param resistances share of the damage over time that is taken away, by its type, e.g. poison
      * @param seconds how long it works after it has been used, e.g. a raised shield, null if it works while it is worn
      */
@@ -50,7 +52,9 @@ public record PlayerItemDto(
             Map<String, Double> damage,
             Double accuracy,
             Double critChance,
+            Double rangeMin,
             Double range,
+            Double rangeFalloff,
             Map<String, Double> defense,
             Double evasion,
             Map<String, Double> resistances,

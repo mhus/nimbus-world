@@ -11,6 +11,7 @@ import de.mhus.nimbus.world.shared.gameplay.CombatResolver;
 import de.mhus.nimbus.world.shared.gameplay.EntityCombatData;
 import de.mhus.nimbus.world.shared.gameplay.VitalType;
 import de.mhus.nimbus.world.shared.gameplay.VitalValue;
+import de.mhus.nimbus.world.shared.gameplay.WeaponUtil;
 import de.mhus.nimbus.world.shared.redis.EntityStateRedisService;
 import de.mhus.nimbus.world.shared.redis.EntityStatusPublisher;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
@@ -131,7 +132,11 @@ public class VitalDeltaBroadcastListener {
                             delta.getSourceEntityId());
                     return;
                 }
-                handleAttack(worldId, state, combatData, delta);
+                handleAttack(
+                        worldId,
+                        state,
+                        combatData,
+                        WeaponUtil.atTarget(delta, simulatorService.getCurrentEntityPosition(state)));
             } else if (VitalDeltaBroadcastMessage.TYPE_REVIVE.equals(type)) {
                 handleRevive(worldId, state, combatData, delta);
             } else {
@@ -154,10 +159,8 @@ public class VitalDeltaBroadcastListener {
                     worldId,
                     state,
                     state.getCombatData(),
-                    msg.toBuilder()
-                            .type(VitalDeltaBroadcastMessage.TYPE_ATTACK)
-                            .targetEntityId(state.getEntity().getName())
-                            .build());
+                    WeaponUtil.atTargetInArea(
+                            msg, state.getEntity().getName(), simulatorService.getCurrentEntityPosition(state)));
         }
     }
 

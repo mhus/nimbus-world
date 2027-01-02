@@ -33,6 +33,7 @@ interface ValueDefinition {
   read: (values: PlayerItemValues) => number | undefined;
   label: string;
   percent?: boolean;
+  lowerIsBetter?: boolean;
   /** Shown after the number, a value with a unit is no bonus */
   unit?: string;
 }
@@ -49,7 +50,9 @@ const DEFINITIONS: ValueDefinition[] = [
   ...DAMAGE_TYPES.map(({ type, damage }) => ({ key: `damage.${type}`, read: (v: PlayerItemValues) => v.damage?.[type], label: damage })),
   { key: 'accuracy', read: v => v.accuracy, label: 'Accuracy', percent: true },
   { key: 'critChance', read: v => v.critChance, label: 'Critical hit', percent: true },
+  { key: 'rangeMin', read: v => v.rangeMin, label: 'Minimum range', lowerIsBetter: true },
   { key: 'range', read: v => v.range, label: 'Range' },
+  { key: 'rangeFalloff', read: v => v.rangeFalloff && -v.rangeFalloff, label: 'Accuracy at full range', percent: true },
   ...DAMAGE_TYPES.map(({ type, defense }) => ({ key: `defense.${type}`, read: (v: PlayerItemValues) => v.defense?.[type], label: defense })),
   { key: 'evasion', read: v => v.evasion, label: 'Evasion', percent: true },
   { key: 'seconds', read: v => v.seconds, label: 'Lasts after use', unit: 's' },
@@ -61,7 +64,7 @@ const format = (value: number, definition: ValueDefinition): string => {
 };
 
 const formatValue = (value: number, definition: ValueDefinition): string =>
-  definition.key === 'range' || definition.unit ? format(value, definition) : formatSigned(value, definition);
+  definition.key === 'range' || definition.key === 'rangeMin' || definition.unit ? format(value, definition) : formatSigned(value, definition);
 
 /** Most values are a bonus for the one who uses the item */
 const formatSigned = (value: number, definition: ValueDefinition): string =>
@@ -80,7 +83,7 @@ const rows = computed(() => {
         text: formatValue(value, definition),
         // what is rounded away is no difference
         difference: parseFloat(difference) === 0 ? '' : difference,
-        better: delta > 0,
+        better: definition.lowerIsBetter ? delta < 0 : delta > 0,
       };
     });
   const resistances = Object.entries(props.item.values.resistances ?? {}).map(([type, value]) => ({

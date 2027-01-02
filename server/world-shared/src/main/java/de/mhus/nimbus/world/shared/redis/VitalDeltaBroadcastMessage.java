@@ -2,6 +2,7 @@ package de.mhus.nimbus.world.shared.redis;
 
 import de.mhus.nimbus.generated.types.Vector3;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
+import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import java.util.Map;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
@@ -88,11 +89,11 @@ public class VitalDeltaBroadcastMessage {
     /** Identifies the attack, an area attack has a result for each target */
     private String attackId;
 
-    /** Position of the attacker if the attack has a limited reach */
+    /** Position of the attacker, null if the distance does not matter */
     private Vector3 sourcePosition;
 
-    /** How far away the target may be in blocks, 0 if it does not matter */
-    private double reach;
+    /** Distances at which the weapon works, null if the distance does not matter */
+    private WeaponRange weaponRange;
 
     // --- AREA_ATTACK fields, there is no targetEntityId ---
 
@@ -101,6 +102,9 @@ public class VitalDeltaBroadcastMessage {
 
     /** Radius of the attacked area in blocks */
     private double radius;
+
+    /** Share of the damage that is lost from the center to the edge of the area (0-1) */
+    private double areaFalloff;
 
     /** No roll for hit or evasion, only the defense counts. For areas that one can leave in time. */
     private boolean sureHit;

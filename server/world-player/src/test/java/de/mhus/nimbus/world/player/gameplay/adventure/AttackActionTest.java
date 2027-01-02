@@ -21,6 +21,7 @@ import de.mhus.nimbus.world.player.gameplay.AdventureData;
 import de.mhus.nimbus.world.player.gameplay.AdventureGameplay;
 import de.mhus.nimbus.world.player.session.PlayerSession;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
+import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.redis.VitalDeltaBroadcastMessage;
 import de.mhus.nimbus.world.shared.world.WItem;
 import java.util.Map;
@@ -65,7 +66,7 @@ class AttackActionTest {
         attack();
 
         assertThat(published().getSourcePosition()).isEqualTo(position);
-        assertThat(published().getReach()).isBetween(8.0, 12.0);
+        assertThat(published().getWeaponRange()).isEqualTo(WeaponRange.FIST);
     }
 
     @Test

@@ -8,6 +8,7 @@ import de.mhus.nimbus.world.shared.gameplay.ActiveEffect;
 import de.mhus.nimbus.world.shared.gameplay.DamageType;
 import de.mhus.nimbus.world.shared.gameplay.Hands;
 import de.mhus.nimbus.world.shared.gameplay.ItemValues;
+import de.mhus.nimbus.world.shared.gameplay.WeaponRange;
 import de.mhus.nimbus.world.shared.region.ItemIds;
 import de.mhus.nimbus.world.shared.region.RItemService;
 import de.mhus.nimbus.world.shared.world.WItem;
@@ -21,7 +22,6 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
-import org.apache.commons.lang3.math.NumberUtils;
 import org.springframework.stereotype.Service;
 
 /**
@@ -33,7 +33,6 @@ public class PlayerItemDtoService {
 
     private static final String PARAMETER_WEARING_SLOT = "wearingSlot";
     private static final String PARAMETER_SHORTCUT = "shortcut";
-    private static final String PARAMETER_RANGE = "range";
     private static final String STAT_RESISTANCE = "resistance.";
 
     private final RItemService playerItemService;
@@ -104,18 +103,18 @@ public class PlayerItemDtoService {
         effects.forEach((stat, value) -> {
             if (stat.startsWith(STAT_RESISTANCE)) resistances.put(stat.substring(STAT_RESISTANCE.length()), value);
         });
-        double range = ItemValues.isWeapon(item) && item.getPublicData() != null
-                ? NumberUtils.toDouble(parameter(item.getPublicData(), PARAMETER_RANGE))
-                : 0;
+        WeaponRange range = ItemValues.isWeapon(item) ? WeaponRange.of(item) : new WeaponRange(0, 0, 0);
         return PlayerItemDto.Values.builder()
                 .damage(byType(effects, DamageType::damageStat))
                 .accuracy(best(effects, "physical.accuracy", "magical.accuracy"))
                 .critChance(effects.get("critChance"))
-                .range(range > 0 ? range : null)
+                .rangeMin(positive(range.min()))
+                .range(positive(range.max()))
+                .rangeFalloff(positive(range.falloff()))
                 .defense(byType(effects, DamageType::defenseStat))
                 .evasion(best(effects, "physical.evasion", "magical.evasion"))
                 .resistances(resistances.isEmpty() ? null : resistances)
-                .seconds(seconds > 0 ? seconds : null)
+                .seconds(positive(seconds))
                 .build();
     }
 
@@ -127,6 +126,10 @@ public class PlayerItemDtoService {
             if (value != null) values.put(type.getId(), value);
         }
         return values.isEmpty() ? null : values;
+    }
+
+    private static Double positive(double value) {
+        return value > 0 ? value : null;
     }
 
     private static Double best(Map<String, Double> effects, String... stats) {
