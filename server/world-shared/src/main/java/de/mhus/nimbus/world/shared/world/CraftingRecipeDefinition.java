@@ -54,13 +54,7 @@ public class CraftingRecipeDefinition {
     private int resultAmount = 1;
 
     /**
-     * Base success chance (0.0 - 1.0), scaled with crafting level.
-     */
-    @Builder.Default
-    private double successChance = 1.0;
-
-    /**
-     * Crafting XP reward on success.
+     * Experience the character gets for it.
      */
     private int xpReward;
 

@@ -203,6 +203,7 @@
             </div>
             <span class="text-emerald-300 font-medium text-lg">{{ craftResultTitle }}</span>
           </div>
+          <p v-if="craftResult.experience" class="text-yellow-300 text-sm mt-2">+{{ craftResult.experience }} Exp</p>
         </div>
         <div v-else class="text-center text-red-400">
           {{ craftResult.message || 'Herstellung fehlgeschlagen' }}
@@ -266,6 +267,8 @@ interface CraftResult {
   resultItemId?: string;
   resultTitle?: string;
   resultTexture?: string | null;
+  /** The character got for it */
+  experience?: number;
   message?: string;
   backpackItems?: BackpackItem[];
 }

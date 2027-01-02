@@ -61,7 +61,6 @@ public class PlayerCraftingController extends BaseEditorController {
             entry.put("materials", recipe.getMaterials());
             entry.put("resultItemId", recipe.getResultItemId());
             entry.put("resultAmount", recipe.getResultAmount());
-            entry.put("successChance", recipe.getSuccessChance());
             recipes.add(entry);
         }
 

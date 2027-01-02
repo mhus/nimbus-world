@@ -238,7 +238,7 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
         notifyPlayer(worldId, request);
 
         // Load result item details
-        String resultItemId = result.get();
+        String resultItemId = result.get().itemId();
         String resultTitle = resultItemId;
         String resultTexture = null;
         var resultItem = wItemService.findByItemId(parsedWorldId, resultItemId);
@@ -257,6 +257,7 @@ public class PlayerCraftingWidgetController extends BaseEditorController {
         response.put("resultItemId", resultItemId);
         response.put("resultTitle", resultTitle);
         response.put("resultTexture", resultTexture);
+        response.put("experience", result.get().experience());
         response.put("backpackItems", backpackItems);
         return ResponseEntity.ok(response);
     }

@@ -55,6 +55,14 @@ public class CraftingService {
      */
     public record Station(String category, boolean allowSpells) {}
 
+    /**
+     * What a player has made.
+     *
+     * @param itemId     with spell suffix if spell words were used
+     * @param experience the character got for it
+     */
+    public record CraftedItem(String itemId, int experience) {}
+
     /** Level of the character for the recipes of a station. */
     public static int craftingLevel(RCharacter character, String category) {
         return character.getSkills().getOrDefault(SKILL_PREFIX + category, 0);
@@ -158,10 +166,10 @@ public class CraftingService {
      * @param station        the station the player uses, it has to fit to the recipe
      * @param recipeName     recipe name
      * @param spellWords     optional spell words (up to 3: element, form, modifier). Null or empty for no spell.
-     * @return the result item ID (with spell suffix if applicable), or empty on failure
+     * @return what was made, or empty on failure
      */
     @Transactional
-    public Optional<String> craft(
+    public Optional<CraftedItem> craft(
             String worldId,
             WorldId regionWorldId,
             String characterId,
@@ -265,8 +273,16 @@ public class CraftingService {
             }
         }
 
-        log.info("Crafting success: character={}, recipe={}, result={}", characterId, recipeName, resultItemId);
-        return Optional.of(resultItemId);
+        int experience = Math.max(0, recipe.getXpReward());
+        characterService.addSkillExperience(characterId, experience);
+
+        log.info(
+                "Crafting success: character={}, recipe={}, result={}, experience={}",
+                characterId,
+                recipeName,
+                resultItemId,
+                experience);
+        return Optional.of(new CraftedItem(resultItemId, experience));
     }
 
     // ── Internal ────────────────────────────────────────────────────────

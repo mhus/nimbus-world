@@ -258,7 +258,6 @@ interface Recipe {
   materials: Record<string, number>;
   resultItemId: string;
   resultAmount: number;
-  successChance: number;
 }
 
 const recipes = ref<Recipe[]>([]);

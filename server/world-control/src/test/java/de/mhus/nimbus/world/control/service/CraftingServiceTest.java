@@ -3,6 +3,7 @@ package de.mhus.nimbus.world.control.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -58,6 +59,8 @@ class CraftingServiceTest {
                         1,
                         "minLevel",
                         2,
+                        "xpReward",
+                        20,
                         "allowSpells",
                         true,
                         "allowedSpellWords",
@@ -79,9 +82,10 @@ class CraftingServiceTest {
     void aUniqueItemIsUsedUpAsMaterial() {
         when(inventory.give("c1", REGION, "golden_sword", 1)).thenReturn(true);
 
-        assertThat(craft()).contains("golden_sword");
+        assertThat(craft()).contains(new CraftingService.CraftedItem("golden_sword", 20));
 
         verify(inventory).discard("r1", OLD_SWORD);
+        verify(characterService).addSkillExperience("c1", 20);
     }
 
     @Test
@@ -92,6 +96,7 @@ class CraftingServiceTest {
 
         verify(inventory).giveBack("c1", OLD_SWORD);
         verify(inventory, never()).discard(any(), any());
+        verify(characterService, never()).addSkillExperience(anyString(), anyLong());
     }
 
     @Test
@@ -122,14 +127,15 @@ class CraftingServiceTest {
         when(inventory.give("c1", REGION, "golden_sword", 1)).thenReturn(true);
 
         assertThat(craft(new CraftingService.Station("smithing", false), List.of("fire")))
+                .map(CraftingService.CraftedItem::itemId)
                 .contains("golden_sword");
     }
 
-    private Optional<String> craft() {
+    private Optional<CraftingService.CraftedItem> craft() {
         return craft(SMITHY, null);
     }
 
-    private Optional<String> craft(CraftingService.Station station, List<String> spellWords) {
+    private Optional<CraftingService.CraftedItem> craft(CraftingService.Station station, List<String> spellWords) {
         return crafting.craft("r1:w1", REGION, "c1", "@p:c1", station, "golden_sword", spellWords);
     }
 }
